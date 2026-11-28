@@ -486,6 +486,7 @@ export class Hero {
     this.shadow.position.x = offX;
     this.shadow.position.z = offZ;
     this.shadow.material.opacity = 0.9 - offY;
+    this.shadow.userData.lift = offY; // it slides away from the sun with the silhouette (src/shadows.js)
   }
 
   // Called right before the sprite is drawn, with the camera that draws it:

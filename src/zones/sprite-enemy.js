@@ -484,6 +484,7 @@ export class PixelSprite {
       const h = Math.max(0, m[13]);
       sh.position.y = (0.02 - pm[13]) / ps;
       sh.scale.setScalar(this._shadowBase / (1 + h * 0.3));
+      sh.userData.lift = h; // it slides away from the sun with the silhouette (src/shadows.js)
     }
   }
 }
