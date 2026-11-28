@@ -1,0 +1,1102 @@
+// Zone 1 – "Plains". Follows src/CONTRACT.md §2 (Zones).
+// Enemies: Dewdrop Slime, Slimelet (minion), Ragfang (wolf), Buzzlet (a wasp-like bee),
+// Bale Bully (living haystack) and the zone boss King Gustmill (a crowned windmill on root arms).
+// All of them are pixel-art sprites driven by ./sprite-enemy.js:
+//   slime, slimelet, bee, haystack: art/plains-enemies.px.js (npm run enemies)
+//   wolf, boss:                     art/wolf.px.js, art/boss-gustmill.px.js (npm run enemies-big)
+// Puffcap moved out: it lives in the Forest now (./forest.js).
+import * as THREE from 'three';
+import {
+  ease, lerp, squash, settle,
+  front, chest, anim, rootTo, recoil, fire, pick, seeded,
+} from './kit.js';
+import { PX, loadScenery, SpriteBatch, makeGround, makeSky, makeHills } from './scenery.js';
+import { loadSpriteSheet, spriteEnemy, spriteLayer, spriteProp } from './sprite-enemy.js';
+
+// sprite sheets: public/sprites/<name>.png + .json
+const SHEET = 'plains-enemies', WOLF = 'wolf', BOSS = 'gustmill';
+for (const n of [SHEET, WOLF, BOSS]) loadSpriteSheet(n);
+
+const PI = Math.PI;
+const dodged = (r) => r === 'dodge' || r === 'perfectDodge';
+
+// fx colours (fx.burst wants a THREE.Color)
+const COL = {
+  white: new THREE.Color(1, 1, 1),
+  dust: new THREE.Color(0.85, 0.75, 0.55),
+  slime: new THREE.Color(0.45, 0.9, 0.4),
+  straw: new THREE.Color(1, 0.85, 0.3),
+  sting: new THREE.Color(1, 0.9, 0.4),
+  flour: new THREE.Color(1, 0.97, 0.9),
+  gold: new THREE.Color(1, 0.8, 0.2),
+};
+const WARN = 0xff3040; // cue colour for unavoidable moves
+
+// =================================================================================================
+// SLIME + SLIMELET – pixel-art jelly domes with a leaf sprout and no face (sheet: plains-enemies)
+// frames: idle_0..2, crouch, rise, land, lean, lunge, hurt
+// =================================================================================================
+function idleSlime(e) {
+  e.sprite.play('idle');
+  e.body.position.set(0, 0, 0);
+  e.body.scale.set(1, 1, 1);
+}
+
+/** a hop with its frames: stretched in the air, flat on landing */
+async function slimeHop(ctx, to, dur, height) {
+  const sp = ctx.e.sprite;
+  sp.show('rise');
+  await ctx.hop(to, dur, height);
+  sp.show('land');
+}
+const slimeHome = (ctx) => slimeHop(ctx, ctx.e.home, 0.5, 1.2);
+
+const slimeBigBounce = {
+  id: 'bigBounce', name: 'Big Bounce', weight: 2,
+  // two warm-up hops, a deep crouch, then a long high arc. Heavy landing: step aside, don't block.
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    ctx.sfx('slimeHop');
+    await slimeHop(ctx, front(ctx, 4.2), 0.3, 0.5);
+    ctx.sfx('slimeHop');
+    await slimeHop(ctx, front(ctx, 3.1), 0.3, 0.5);
+    await anim(ctx, 0.4, (k) => {
+      sp.show(k < 0.25 ? 'idle_2' : 'crouch');
+      squash(e, 1 - 0.15 * ease.out(k));
+    });
+    ctx.hint('DODGE!');
+    ctx.sfx('jump');
+    const land = front(ctx, 0.35);
+    ctx.cue(chest(ctx), 0.75);
+    anim(ctx, 0.74, (k) => sp.show(k < 0.3 || k > 0.72 ? 'rise' : 'idle_0')); // rounds off at the top of the arc
+    await ctx.hop(land, 0.75, 3.2);
+    const res = await ctx.strike({ damage: e.atk + 1, dodge: 1.5, block: 0.5, label: 'Big Bounce' });
+    ctx.sfx('slam');
+    ctx.shake(0.3);
+    ctx.fx.ring(land, 1.6, 0xffffff, 0.35);
+    ctx.fx.burst(land, COL.slime, 8, 4);
+    sp.show('land');
+    await anim(ctx, 0.2, (k) => squash(e, 0.75 + 0.25 * ease.back(k)));
+    if (res === 'parry') { sp.show('hurt'); await recoil(ctx); }
+    await slimeHome(ctx);
+    settle(e);
+  },
+};
+
+const slimeSneakyLunge = {
+  id: 'sneakyLunge', name: 'Sneaky Lunge', weight: 1.5,
+  // creeps close, leans back, twitches once or twice (fake-outs), then really lunges.
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    ctx.sfx('slimeHop');
+    await slimeHop(ctx, front(ctx, 2.4), 0.4, 0.6);
+    await anim(ctx, 0.35, (k) => {
+      sp.show(k < 0.3 ? 'idle_1' : 'lean');
+      e.body.position.z = -0.2 * ease.out(k);
+    });
+    const fakes = ctx.rand(0, 1) < 0.45 ? 2 : 1;
+    for (let i = 0; i < fakes; i++) {
+      await ctx.wait(ctx.rand(0.12, 0.4));
+      ctx.sfx('slimeHop');
+      await anim(ctx, 0.17, (k) => {
+        const s = Math.sin(k * PI);
+        sp.show(s > 0.5 ? 'idle_1' : 'lean');
+        e.body.position.z = -0.2 + 0.4 * s;
+      });
+    }
+    await ctx.wait(ctx.rand(0.1, 0.3));
+    ctx.cue(chest(ctx), 0.42);
+    ctx.sfx('bounce');
+    await rootTo(ctx, front(ctx, 0.75), 0.42, ease.in, (k) => {
+      sp.show(k < 0.3 ? 'lean' : 'lunge');
+      e.body.position.z = lerp(-0.2, 0.2, k);
+    });
+    const res = await ctx.strike({ damage: e.atk, dodge: 1, block: 1.2, label: 'Sneaky Lunge' });
+    if (res === 'parry') { sp.show('hurt'); await recoil(ctx); }
+    else { sp.show('land'); await anim(ctx, 0.15, (k) => squash(e, 0.85 + 0.15 * k)); }
+    await slimeHome(ctx);
+    settle(e);
+  },
+};
+
+const slimeletBump = {
+  id: 'hopBump', name: 'Hop Bump', weight: 1,
+  // the tutorial attack: one hop in, a wiggle, one honest hop onto the hero.
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    ctx.sfx('slimeHop');
+    await slimeHop(ctx, front(ctx, 2.5), 0.35, 0.6);
+    await anim(ctx, 0.35, (k) => {
+      sp.show(k < 0.2 ? 'idle_2' : 'crouch');
+      squash(e, 1 - 0.12 * Math.sin(k * PI * 0.5));
+    });
+    ctx.sfx('slimeHop');
+    ctx.cue(chest(ctx), 0.55);
+    await slimeHop(ctx, front(ctx, 0.5), 0.55, 1.4);
+    const res = await ctx.strike({ damage: e.atk, dodge: 1.25, block: 1.25, label: 'Hop Bump' });
+    if (res === 'parry') { sp.show('hurt'); await recoil(ctx); }
+    await slimeHome(ctx);
+    settle(e);
+  },
+};
+
+const slime = {
+  name: 'Dewdrop Slime', hp: 9, atk: 2, radius: 0.72, height: 1.35, boss: false,
+  build(e) { spriteEnemy(e, SHEET, 'slime', { burst: 0x3cc06a }).play('idle'); },
+  idle: idleSlime,
+  attacks: [slimeBigBounce, slimeSneakyLunge],
+};
+
+const slimelet = {
+  name: 'Slimelet', hp: 5, atk: 2, radius: 0.48, height: 0.95, boss: false,
+  build(e) { spriteEnemy(e, SHEET, 'slimelet', { burst: 0x7be3ad }).play('idle'); },
+  idle: idleSlime,
+  attacks: [slimeletBump],
+};
+
+// =================================================================================================
+// RAGFANG – a lean plains wolf (sprite sheet: wolf, art/wolf.px.js; it replaced Cloverhop the hare)
+// frames: idle_0..2, crouch, claw_a, claw_b, bite_0, bite_1, leap, land, howl_0/1, hurt
+// The art is long and looks screen-left (the muzzle is ~2.5 units in front of the feet), so he does not
+// line up along the hero-enemy line like the others: he attacks from the hero's screen-right.
+// =================================================================================================
+const WOLF_REACH = 2.6; // feet this far to the right of the hero: claws and jaws are on him
+/** ground spot `gap` units to the screen-right of the hero, a little behind him so he draws in front */
+function wolfSpot(ctx, gap) {
+  const h = ctx.heroHome;
+  return new THREE.Vector3(h.x + gap, 0, h.z - 0.45);
+}
+
+function wolfSettle(e) {
+  const sp = e.sprite;
+  sp.rot = 0;
+  sp.flip = false;
+  settle(e);
+}
+
+/** knocked back after a parry */
+async function wolfRecoil(ctx) {
+  const e = ctx.e;
+  e.sprite.show('hurt');
+  const from = e.root.position.clone(), to = wolfSpot(ctx, WOLF_REACH + 1.6);
+  await anim(ctx, 0.32, (k) => {
+    e.root.position.lerpVectors(from, to, ease.out(k));
+    e.root.position.y = Math.sin(k * PI) * 0.5;
+  });
+  e.root.position.y = 0;
+}
+
+/** bound to a spot: stretched out in the air, crouched on landing */
+async function wolfBound(ctx, to, dur, height) {
+  const sp = ctx.e.sprite;
+  sp.show('leap');
+  await ctx.hop(to, dur, height);
+  sp.show('land');
+}
+
+const wolf = {
+  name: 'Ragfang', hp: 8, atk: 2, radius: 0.8, height: 1.9, boss: false,
+  build(e) { spriteEnemy(e, WOLF, 'wolf', { burst: 0x7a6a5e }).play('idle'); },
+  idle(e) {
+    e.sprite.play('idle');
+    e.body.position.set(0, 0, 0);
+    e.body.scale.set(1, 1, 1);
+  },
+  attacks: [
+    {
+      id: 'clawClawBite', name: 'Claw-Claw-Bite', weight: 2,
+      // rhythm: quick – quick – (rears back, jaws open…) – hard. Light swipes, built to be blocked.
+      async run(ctx) {
+        const e = ctx.e, sp = e.sprite;
+        ctx.hint('BLOCK!');
+        ctx.sfx('jump');
+        await wolfBound(ctx, wolfSpot(ctx, WOLF_REACH + 1.5), 0.28, 0.6);
+        await wolfBound(ctx, wolfSpot(ctx, WOLF_REACH), 0.28, 0.6);
+        const hits = [
+          { wind: 0.46, dmg: 1, pre: 'crouch', hit: 'claw_a', back: 0.25 },
+          { wind: 0.4, dmg: 1, pre: 'idle_0', hit: 'claw_b', back: 0.2 },
+          { wind: 0.95, dmg: e.atk, pre: 'bite_0', hit: 'bite_1', back: 0.5, big: true },
+        ];
+        let res;
+        for (const h of hits) {
+          ctx.cue(chest(ctx), h.wind);
+          if (h.big) ctx.sfx('jump');
+          sp.show(h.pre);
+          const z0 = e.body.position.z;
+          await anim(ctx, h.wind - 0.1, (k) => {
+            e.body.position.z = lerp(z0, -h.back, ease.out(k));
+            if (h.big) e.body.position.x = Math.sin(k * 40) * 0.025 * k; // quivers before the snap
+          });
+          e.body.position.x = 0;
+          sp.show(h.hit);
+          await anim(ctx, 0.1, (k) => { e.body.position.z = lerp(-h.back, 0.5, k); });
+          res = await ctx.strike({ damage: h.dmg, dodge: 0.8, block: 1.3, label: h.big ? 'Bite' : 'Claw' });
+          if (h.big) { ctx.sfx('crit'); ctx.shake(0.2); }
+          if (res === 'parry') break;
+          await anim(ctx, 0.12, (k) => { e.body.position.z = lerp(0.5, 0, k); });
+        }
+        e.body.position.set(0, 0, 0);
+        if (res === 'parry') { sp.show('hurt'); await wolfRecoil(ctx); }
+        await wolfBound(ctx, e.home, 0.5, 1.2);
+        wolfSettle(e);
+      },
+    },
+    {
+      id: 'pounce', name: 'Pounce', weight: 1.2,
+      // sinks low and holds it for an unpredictable moment, then one long leap. Step aside.
+      async run(ctx) {
+        const e = ctx.e, sp = e.sprite;
+        await wolfBound(ctx, wolfSpot(ctx, WOLF_REACH + 2.8), 0.3, 0.5);
+        sp.show('crouch');
+        await anim(ctx, ctx.rand(0.5, 0.95), (k) => {
+          e.body.position.z = -0.3 * ease.out(k);
+          e.body.position.x = Math.sin(k * 50) * 0.02;
+        });
+        e.body.position.x = 0;
+        ctx.hint('DODGE!');
+        ctx.sfx('jump');
+        ctx.cue(chest(ctx), 0.5);
+        sp.show('leap');
+        await rootTo(ctx, wolfSpot(ctx, WOLF_REACH - 0.6), 0.5, ease.in, (k) => {
+          e.body.position.y = Math.sin(k * PI) * 1.2; // the leap frame is drawn near the ground
+          e.body.position.z = lerp(-0.3, 0, k);
+        });
+        e.body.position.set(0, 0, 0);
+        const res = await ctx.strike({ damage: e.atk + 1, dodge: 1.2, block: 0.8, label: 'Pounce' });
+        sp.show('land');
+        if (res === 'parry') { sp.show('hurt'); await wolfRecoil(ctx); }
+        else if (dodged(res)) {
+          // lands where the hero was and skids on
+          ctx.fx.burst(e.root.position, COL.dust, 6, 3);
+          await rootTo(ctx, wolfSpot(ctx, WOLF_REACH - 2.6), 0.3, ease.out);
+        } else {
+          ctx.sfx('slam');
+          ctx.shake(0.25);
+          await ctx.wait(0.15);
+        }
+        await wolfBound(ctx, e.home, 0.5, 1.2);
+        wolfSettle(e);
+      },
+    },
+  ],
+};
+
+// =================================================================================================
+// BUZZLET – a wasp-like bee that hovers (sprite; anims: fly, aim, shot · frame: hurt)
+// =================================================================================================
+const BEE_Y = 1.25; // hover height of the body's centre (the sprite is anchored at its centre)
+
+const bee = {
+  name: 'Buzzlet', hp: 7, atk: 2, radius: 0.5, height: 2.1, boss: false,
+  build(e) {
+    spriteEnemy(e, SHEET, 'bee', { burst: 0xf0b63a }).play('fly');
+    e.body.position.y = BEE_Y;
+  },
+  idle(e) {
+    const sp = e.sprite;
+    sp.play('fly');
+    sp.rot = 0;
+    e.body.position.set(Math.sin(e.t * 1.7) * 0.1, BEE_Y + Math.sin(e.t * 3) * 0.12, 0);
+    e.body.scale.set(1, 1, 1);
+  },
+  attacks: [
+    {
+      id: 'stingerShot', name: 'Stinger Shot', weight: 2,
+      // fast, straight projectile: easy to block, juicy to parry (it flies back). Two shots when hurt.
+      async run(ctx) {
+        const e = ctx.e, sp = e.sprite;
+        const shots = e.hp <= e.maxHp * 0.5 ? 2 : 1;
+        ctx.hint('BLOCK!');
+        for (let i = 0; i < shots; i++) {
+          // rears back, curls the abdomen under and aims
+          sp.play('aim');
+          await anim(ctx, i ? ctx.rand(0.25, 0.6) : 0.45, (k) => {
+            e.body.position.z = -0.3 * ease.out(k);
+            e.body.position.y = BEE_Y + 0.3 * ease.out(k);
+          });
+          ctx.sfx('shoot');
+          const sting = spriteProp(SHEET, 'bee_sting');
+          const from = e.root.position.clone();
+          from.y = e.body.position.y - 0.55; // the stinger's tip in the aim pose
+          const to = chest(ctx);
+          sting.aim(from, to);
+          sp.play('shot'); // the stinger is gone until it grows back
+          anim(ctx, 0.15, (k) => { e.body.position.z = lerp(-0.3, 0.15, k); });
+          const res = await fire(ctx, sting.object, from, to, {
+            dur: 0.44, color: COL.sting,
+            strike: { damage: e.atk, dodge: 0.7, block: 1.5, label: 'Stinger' },
+          });
+          sting.dispose();
+          if (res === 'parry') break;
+        }
+        const y0 = e.body.position.y, z0 = e.body.position.z;
+        await anim(ctx, 0.2, (k) => {
+          e.body.position.z = z0 * (1 - k);
+          e.body.position.y = lerp(y0, BEE_Y, k);
+        });
+        sp.play('fly');
+      },
+    },
+    {
+      id: 'loopDive', name: 'Loop-de-Dive', weight: 1.5,
+      // climbs over the hero, flies one or two loops (count them!), then dives. Dodge, don't block.
+      async run(ctx) {
+        const e = ctx.e, sp = e.sprite;
+        const top = 3.1;
+        sp.play('fly');
+        await rootTo(ctx, front(ctx, 2.6), 0.6, ease.inOut, (k) => {
+          e.body.position.y = lerp(BEE_Y, top, ease.inOut(k));
+        });
+        const loops = ctx.rand(0, 1) < 0.5 ? 1 : 2;
+        for (let i = 0; i < loops; i++) {
+          ctx.sfx('bounce');
+          await anim(ctx, 0.5, (k) => {
+            const a = k * PI * 2;
+            e.body.position.y = top + 0.45 * (1 - Math.cos(a)) - 0.45;
+            e.body.position.z = -0.5 * Math.sin(a);
+            sp.rot = -a; // a backwards loop: nose up and over
+          });
+        }
+        sp.rot = 0;
+        await ctx.wait(0.08);
+        ctx.hint('DODGE!');
+        ctx.sfx('charge');
+        ctx.cue(chest(ctx), 0.45);
+        sp.play('aim'); // stinger first
+        await rootTo(ctx, front(ctx, 0.45), 0.45, ease.in, (k) => {
+          e.body.position.y = lerp(top - 0.45, 0.95, ease.in(k));
+          sp.rot = 0.6 * Math.min(1, k * 3);
+        });
+        const res = await ctx.strike({ damage: e.atk + 1, dodge: 1.4, block: 0.6, label: 'Dive' });
+        if (res === 'parry') { sp.rot = 0; sp.show('hurt'); await recoil(ctx); }
+        else if (dodged(res)) {
+          // overshoots and bonks the ground
+          ctx.fx.burst(e.root.position, COL.dust, 6, 3);
+          sp.rot = 0;
+          sp.show('hurt');
+          await anim(ctx, 0.25, (k) => { e.body.position.y = 0.5 + 0.3 * Math.sin(k * PI); });
+        }
+        sp.play('fly');
+        const y0 = e.body.position.y, r0 = sp.rot;
+        await anim(ctx, 0.3, (k) => {
+          e.body.position.y = lerp(y0, BEE_Y, ease.out(k));
+          sp.rot = r0 * (1 - k);
+        });
+        sp.rot = 0;
+        e.body.position.z = 0;
+        await rootTo(ctx, e.home, 0.55, ease.inOut);
+      },
+    },
+  ],
+};
+
+// =================================================================================================
+// BALE BULLY – a living haystack in a farmer's hat. Owns the zone's regular charge move.
+// sprite frames: idle_0/1, lean, whipA_up/down, whipB_up/down, hurt · anims: idle, roll, whirl
+// =================================================================================================
+const haystack = {
+  name: 'Bale Bully', hp: 14, atk: 3, radius: 0.85, height: 2.15, boss: false,
+  build(e) {
+    const d = e.data;
+    spriteEnemy(e, SHEET, 'haystack', { burst: 0xecc04a }).play('idle');
+    d.charging = false;
+    d.turn = 0;
+    d.lastCharge = 0;
+  },
+  idle(e) {
+    const d = e.data, sp = e.sprite;
+    sp.rot = 0;
+    sp.flip = false;
+    e.body.scale.set(1, 1, 1);
+    if (d.charging) {
+      // winding up: spins on the spot, trembling, arms flung out
+      sp.play('whirl');
+      e.body.position.set(Math.sin(e.t * 55) * 0.04, 0, 0);
+    } else {
+      sp.play('idle');
+      e.body.position.set(0, 0, 0);
+    }
+  },
+  chooseAttack(e, ctx) {
+    const d = e.data;
+    d.turn++;
+    if (d.turn >= 2 && d.turn - d.lastCharge >= 3 && ctx.rand(0, 1) < 0.4) {
+      d.lastCharge = d.turn;
+      return haystack.attacks[2];
+    }
+    return pick(ctx, haystack.attacks);
+  },
+  attacks: [
+    {
+      id: 'tumbleRoll', name: 'Tumble Roll', weight: 2,
+      // rocks back twice to rev up, then tucks into a ball and barrels through. Heavy: sidestep it.
+      async run(ctx) {
+        const e = ctx.e, sp = e.sprite;
+        for (let i = 0; i < 2; i++) {
+          ctx.sfx('bounce');
+          await anim(ctx, 0.3, (k) => {
+            const s = Math.sin(k * PI);
+            sp.show(s > 0.35 ? 'lean' : 'idle_1');
+            e.body.position.z = -0.25 * s;
+          });
+        }
+        e.body.position.z = 0;
+        ctx.hint('DODGE!');
+        ctx.sfx('charge');
+        ctx.cue(chest(ctx), 0.75);
+        sp.play('roll', { restart: true, speed: 0.4 });
+        await rootTo(ctx, front(ctx, 0.7), 0.75, ease.in, (k) => { sp.speed = 0.4 + 1.5 * k; });
+        const res = await ctx.strike({ damage: e.atk + 1, dodge: 1.5, block: 0.5, label: 'Tumble Roll' });
+        ctx.fx.burst(e.root.position.clone().setY(0.6), COL.straw, 10, 4);
+        if (dodged(res)) {
+          // keeps rolling past the hero and skids to a stop
+          await rootTo(ctx, front(ctx, -2.2), 0.4, ease.out, (k) => { sp.speed = 1.9 - 1.5 * k; });
+          sp.show('idle_1');
+        } else {
+          ctx.sfx('slam');
+          ctx.shake(0.3);
+          if (res === 'parry') { sp.show('hurt'); await recoil(ctx); }
+          sp.show('idle_1');
+        }
+        await ctx.goHome();
+        settle(e);
+      },
+    },
+    {
+      id: 'oneTwoWhip', name: 'One-Two Whip', weight: 1.5,
+      // slow overhead whip with one arm… and the other arm follows almost at once.
+      async run(ctx) {
+        const e = ctx.e, sp = e.sprite;
+        ctx.sfx('slimeHop');
+        sp.show('idle_1');
+        await ctx.hop(front(ctx, 2.9), 0.3, 0.5);
+        await ctx.hop(front(ctx, 1.75), 0.3, 0.5);
+        ctx.hint('BLOCK!');
+        const winds = [0.78, 0.3];
+        let res;
+        for (let i = 0; i < 2; i++) {
+          const arm = i ? 'whipB' : 'whipA';
+          ctx.cue(chest(ctx), winds[i]);
+          sp.show(arm + '_up');
+          const z0 = e.body.position.z;
+          await anim(ctx, winds[i] - 0.1, (k) => { e.body.position.z = lerp(z0, -0.15, ease.out(k)); });
+          sp.show(arm + '_down');
+          await anim(ctx, 0.1, (k) => { e.body.position.z = lerp(-0.15, 0.45, k); });
+          res = await ctx.strike({ damage: Math.max(1, e.atk - 1), dodge: 1, block: 1.2, label: i ? 'Two' : 'One' });
+          ctx.sfx('punch');
+          ctx.fx.burst(chest(ctx), COL.straw, 4, 3);
+          if (res === 'parry') break;
+        }
+        if (res === 'parry') sp.show('hurt');
+        const z1 = e.body.position.z;
+        await anim(ctx, 0.2, (k) => { e.body.position.z = z1 * (1 - k); });
+        if (res === 'parry') await recoil(ctx);
+        sp.show('idle_1');
+        await ctx.goHome();
+        settle(e);
+      },
+    },
+    {
+      id: 'harvestWhirl', name: 'Harvest Whirl', weight: 0, charge: true,
+      // turn 1: spins itself up (⚠). turn 2: a straw tornado nobody can avoid. Cleave it to stop it.
+      async chargeUp(ctx) {
+        const e = ctx.e, d = e.data, sp = e.sprite;
+        ctx.sfx('charge');
+        ctx.hint('⚠ Bale Bully is winding up!');
+        sp.play('whirl', { restart: true, speed: 0.3 });
+        await anim(ctx, 0.9, (k) => {
+          squash(e, 1 - 0.12 * Math.sin(k * PI));
+          sp.speed = 0.3 + 0.7 * k;
+        });
+        ctx.fx.burst(e.root.position.clone().setY(1), COL.straw, 12, 4);
+        d.charging = true;
+        settle(e);
+      },
+      async chargeCancel(ctx) {
+        const e = ctx.e, d = e.data, sp = e.sprite;
+        d.charging = false;
+        ctx.sfx('miss');
+        ctx.fx.burst(e.root.position.clone().setY(1.2), COL.straw, 14, 5);
+        sp.play('whirl');
+        await anim(ctx, 0.9, (k) => { // spins down, then a dizzy wobble to a stop
+          if (k < 0.5) sp.speed = 1 - 1.5 * k;
+          else {
+            sp.show('hurt');
+            e.body.position.x = Math.sin(k * PI * 8) * 0.12 * (1 - k);
+          }
+        });
+        settle(e);
+      },
+      async run(ctx) {
+        const e = ctx.e, d = e.data, sp = e.sprite;
+        d.charging = false;
+        ctx.hint('BRACE!');
+        ctx.sfx('charge');
+        sp.play('whirl');
+        sp.speed = 1.6;
+        await anim(ctx, 0.35, (k) => { e.body.position.y = 0.4 * ease.out(k); });
+        ctx.cue(chest(ctx), 0.8, WARN);
+        await rootTo(ctx, front(ctx, 0.6), 0.8, ease.in, (k) => {
+          if (k > 0.3) ctx.fx.burst(e.root.position, COL.straw, 1, 4);
+        });
+        await ctx.strike({ damage: Math.round(e.atk * 2), dodge: 0, block: 0, parry: false, label: 'Harvest Whirl' });
+        ctx.sfx('slam');
+        ctx.shake(0.5);
+        ctx.fx.ring(e.root.position, 2.4, 0xffe066, 0.4);
+        ctx.fx.burst(chest(ctx), COL.straw, 18, 6);
+        await rootTo(ctx, front(ctx, -1.8), 0.45, ease.out, (k) => { e.body.position.y = 0.4 * (1 - k); });
+        await anim(ctx, 0.4, (k) => { sp.speed = 1.6 - 1.3 * k; });
+        sp.show('idle_1');
+        await ctx.goHome();
+        settle(e);
+      },
+    },
+  ],
+};
+
+// =================================================================================================
+// BOSS – KING GUSTMILL, a crowned windmill on root arms (sprite sheet: gustmill, art/boss-gustmill.px.js)
+// Four layers on one billboard: sails (behind, riding on the tower frame's `hub`), tower (e.sprite),
+// armR and armL (in front, on the tower's shoulders). Phase 2 swaps to the tower2_* frames and red sails.
+// =================================================================================================
+const gT = (d, anim) => (d.enraged ? anim + '_p2' : anim);               // tower anim for the phase
+const gF = (d, frame) => (d.enraged ? 'tower2_' : 'tower_') + frame;     // tower frame for the phase
+
+/** let the sails run: 'calm' | 'howl' (charging) */
+function gustSails(d, mode = 'calm') {
+  const s = d.sails;
+  s.play(d.enraged ? 'sails_p2' : 'sails');
+  s.speed = mode === 'howl' ? (d.enraged ? 2.2 : 3.6) : 0.45;
+}
+/** take the sails by hand: returns step(n) that turns them n frames (22.5° each, - = backwards) */
+function gustGrip(d) {
+  const s = d.sails;
+  const set = s.def ? s.def.sets[d.enraged ? 'red' : 'normal'] : null;
+  let i = set ? Math.max(0, set.indexOf(s.frame)) : 0;
+  return (n) => {
+    if (!set) return;
+    i = (((i + n) % set.length) + set.length) % set.length;
+    s.show(set[i]);
+  };
+}
+/** turn the gripped sails `steps` frames, spread evenly over `dur` */
+function gustCrank(ctx, step, dur, steps, each) {
+  let done = 0;
+  return anim(ctx, dur, (k) => {
+    const want = Math.round(k * steps);
+    while (done !== want) { const s = Math.sign(want - done); step(s); done += s; }
+    if (each) each(k);
+  });
+}
+function gustArms(d, pose) {
+  d.armL.show('armL_' + pose);
+  d.armR.show('armR_' + pose);
+}
+function gustSettle(e) {
+  const d = e.data;
+  settle(e);
+  gustArms(d, 'rest');
+  e.sprite.hurtFrame = gF(d, 'hurt');
+  e.sprite.play(gT(d, 'idle'));
+  gustSails(d, d.charging ? 'howl' : 'calm');
+}
+
+const gustSailSaw = {
+  id: 'sailSaw', name: 'Sail Saw', weight: 2,
+  // Stomps up close and saws at the hero: each chop cranks the sails backwards first, then they snap
+  // round as a root arm swipes. Phase 2 adds a stutter fake-out.
+  async run(ctx) {
+    const e = ctx.e, d = e.data;
+    const step = gustGrip(d);
+    ctx.sfx('jump');
+    await rootTo(ctx, front(ctx, 2.5), 0.75, ease.inOut, (k) => { e.root.position.y = Math.sin(k * PI) * 0.7; });
+    e.root.position.y = 0;
+    ctx.sfx('slam');
+    ctx.shake(0.2);
+    const plan = d.enraged ? [0.62, 0.42, 'fake', 0.5, 0.36] : [0.72, 0.5, 0.9];
+    let res;
+    for (const wind of plan) {
+      d.armL.show('armL_raise');
+      if (wind === 'fake') {
+        await gustCrank(ctx, step, 0.32, -2);
+        await gustCrank(ctx, step, 0.08, 1);
+        await ctx.wait(ctx.rand(0.25, 0.6));
+        await gustCrank(ctx, step, 0.12, 1);
+        continue;
+      }
+      ctx.cue(chest(ctx), wind);
+      await gustCrank(ctx, step, wind - 0.1, -2, (k) => { e.body.position.z = -0.25 * ease.out(k); });
+      ctx.sfx('shoot');
+      d.armL.show('armL_throw'); // the swipe
+      await gustCrank(ctx, step, 0.1, 4, (k) => { e.body.position.z = lerp(-0.25, 0.3, k); });
+      res = await ctx.strike({ damage: Math.max(1, e.atk - 1), dodge: 1, block: 1.1, label: 'Sail Saw' });
+      if (res === 'parry') {
+        // the wheel is knocked backwards
+        ctx.shake(0.25);
+        d.armL.show('armL_raise');
+        await gustCrank(ctx, step, 0.35, -4, (k) => { e.body.position.x = 0.12 * Math.sin(k * PI); });
+        break;
+      }
+      d.armL.show('armL_slam');
+      await gustCrank(ctx, step, 0.12, 2, (k) => { e.body.position.z = 0.3 * (1 - k); });
+    }
+    e.body.position.set(0, 0, 0);
+    gustArms(d, 'rest');
+    gustSails(d);
+    await rootTo(ctx, e.home, 0.7, ease.inOut, (k) => { e.root.position.y = Math.sin(k * PI) * 0.7; });
+    e.root.position.copy(e.home);
+    gustSettle(e);
+  },
+};
+
+const gustSacks = {
+  id: 'flourSacks', name: 'Flour Sacks', weight: 2,
+  // grabs sacks and hurls them, arm after arm: fast – slow lob – (phase 2) very fast. Block or parry them back.
+  async run(ctx) {
+    const e = ctx.e, d = e.data;
+    ctx.hint('BLOCK!');
+    const plan = d.enraged
+      ? [{ dur: 0.5, arc: 0.3 }, { dur: 1.05, arc: 3.2 }, { dur: 0.4, arc: 0.2 }]
+      : [{ dur: 0.55, arc: 0.3 }, { dur: 1.1, arc: 3.2 }];
+    let side = 0;
+    for (const shot of plan) {
+      const key = side ? 'armR' : 'armL', arm = d[key];
+      side ^= 1;
+      // grab – raise – throw: the sack leaves the hand on the throw frame (700 ms in at speed 1)
+      const lead = ctx.rand(0.45, 0.65);
+      const sack = spriteProp(BOSS, 'sack');
+      sack.object.visible = false;
+      ctx.scene.add(sack.object);
+      arm.play(key + '_throw', { restart: true, speed: 0.7 / lead });
+      await anim(ctx, lead, (k) => {
+        squash(e, 1 - 0.05 * ease.out(k));
+        const held = arm.frame === key + '_grab' || arm.frame === key + '_raise';
+        sack.object.visible = held;
+        if (held) arm.worldPoint('hand', sack.object.position);
+      });
+      ctx.sfx('shoot');
+      arm.speed = 1;
+      const from = arm.worldPoint('hand').clone();
+      sack.object.visible = true;
+      const spin = shot.arc > 1 ? 7 : 3;
+      anim(ctx, shot.dur, (k) => { sack.rot = k * spin; });
+      anim(ctx, 0.25, (k) => squash(e, lerp(0.95, 1, ease.back(k))));
+      const res = await fire(ctx, sack.object, from, chest(ctx), {
+        dur: shot.dur, arc: shot.arc, color: COL.flour,
+        strike: { damage: Math.max(1, e.atk - 1), dodge: 0.8, block: 1.5, label: 'Flour Sack' },
+      });
+      sack.dispose();
+      if (res === 'hit') ctx.fx.burst(chest(ctx), COL.flour, 10, 3);
+    }
+    gustSettle(e);
+  },
+};
+
+const gustStomp = {
+  id: 'millstoneStomp', name: 'Millstone Stomp', weight: 1.5,
+  // long crouch, huge slow leap with both arms up, shockwave on landing. Easy to dodge, crushing to block.
+  async run(ctx) {
+    const e = ctx.e, d = e.data;
+    e.sprite.play(gT(d, 'stomp'), { restart: true }); // crouch 550 ms – airborne 1050 ms – the stomp frame
+    await anim(ctx, 0.55, (k) => squash(e, 1 - 0.08 * ease.out(k)));
+    ctx.hint('DODGE!');
+    ctx.sfx('jump');
+    const land = front(ctx, 2.5);
+    ctx.cue(chest(ctx), 1.05);
+    gustArms(d, 'raise');
+    await ctx.hop(land, 1.05, 4.6);
+    gustArms(d, 'slam');
+    const res = await ctx.strike({ damage: e.atk + 1, dodge: 1.5, block: 0.4, label: 'Millstone Stomp' });
+    ctx.sfx('slam');
+    ctx.shake(0.6);
+    ctx.fx.ring(land, 3.4, 0xffffff, 0.45);
+    ctx.fx.ring(land, 2.2, 0xffe066, 0.3);
+    ctx.fx.burst(land, COL.dust, 16, 6);
+    await anim(ctx, 0.3, (k) => squash(e, 0.85 + 0.15 * ease.back(k)));
+    gustArms(d, 'rest');
+    e.sprite.play(gT(d, 'idle'));
+    if (res === 'parry') { e.sprite.show(gF(d, 'hurt')); await recoil(ctx, 3.6); }
+    await ctx.goHome(0.7);
+    ctx.sfx('slam');
+    ctx.shake(0.25);
+    gustSettle(e);
+  },
+};
+
+const DEBRIS = ['debris_a', 'debris_b', 'debris_c', 'debris_d'];
+const gustHurricane = {
+  id: 'harvestHurricane', name: 'Harvest Hurricane', weight: 0, charge: true,
+  // turn 1: roars, the sails spin up to a howl (⚠). turn 2: a gale of rubble that cannot be dodged or blocked.
+  async chargeUp(ctx) {
+    const e = ctx.e, d = e.data;
+    ctx.sfx('charge');
+    ctx.hint('⚠ The sails are howling!');
+    d.charging = true;
+    gustSails(d, 'howl');
+    e.sprite.play(gT(d, 'roar'), { restart: true });
+    const hub = new THREE.Vector3();
+    await anim(ctx, 1.0, (k) => {
+      squash(e, 1 + 0.05 * Math.sin(k * PI));
+      if (k > 0.4) ctx.fx.burst(e.sprite.worldPoint('hub', hub), COL.white, 1, 3);
+    });
+    gustSettle(e);
+  },
+  async chargeCancel(ctx) {
+    const e = ctx.e, d = e.data;
+    d.charging = false;
+    ctx.sfx('miss');
+    ctx.shake(0.3);
+    e.sprite.show(gF(d, 'hurt'));
+    gustArms(d, 'raise');
+    const step = gustGrip(d);
+    gustCrank(ctx, step, 0.5, -5); // the sails jolt backwards
+    await anim(ctx, 1.0, (k) => {
+      e.body.position.x = Math.sin(k * PI * 8) * 0.14 * (1 - k);
+      if (k > 0.55) gustArms(d, 'rest');
+    });
+    gustSettle(e);
+  },
+  async run(ctx) {
+    const e = ctx.e, d = e.data;
+    d.charging = false;
+    ctx.hint('BRACE!');
+    ctx.sfx('charge');
+    gustSails(d, 'howl');
+    gustArms(d, 'raise');
+    e.sprite.play(gT(d, 'roar'), { restart: true, speed: 0.6 }); // mouth open through the whole gale
+    await anim(ctx, 0.5, (k) => { e.body.position.z = -0.25 * ease.out(k); });
+    const from = e.sprite.worldPoint('mouth').clone();
+    const to = chest(ctx);
+    const bits = [];
+    for (let i = 0; i < 8; i++) {
+      const p = spriteProp(BOSS, DEBRIS[i % DEBRIS.length]);
+      p.object.visible = false;
+      ctx.scene.add(p.object);
+      bits.push(p);
+    }
+    ctx.cue(to, 0.9, WARN);
+    await anim(ctx, 0.9, (k) => {
+      e.body.position.z = lerp(-0.25, 0.3, ease.out(Math.min(1, k * 3)));
+      for (let i = 0; i < bits.length; i++) {
+        const o = bits[i].object;
+        const t = k * 1.9 - i * 0.12;
+        o.visible = t > 0 && t < 1.25;
+        if (!o.visible) continue;
+        const a = t * 9 + i * 2.1, w = 0.9 * Math.sin(Math.min(1, t) * PI);
+        o.position.lerpVectors(from, to, t);
+        o.position.x += Math.cos(a) * w;
+        o.position.y += Math.sin(a) * w;
+        bits[i].rot = a * 1.5;
+      }
+    });
+    await ctx.strike({ damage: Math.round(e.atk * 1.75), dodge: 0, block: 0, parry: false, label: 'Harvest Hurricane' });
+    ctx.sfx('slam');
+    ctx.shake(0.7);
+    ctx.fx.burst(to, COL.white, 20, 7);
+    ctx.fx.ring(ctx.heroPos(), 2.6, 0xffffff, 0.45);
+    for (const p of bits) { ctx.scene.remove(p.object); p.dispose(); }
+    gustSails(d);
+    gustArms(d, 'rest');
+    await anim(ctx, 0.5, (k) => { e.body.position.z = 0.3 * (1 - ease.out(k)); });
+    gustSettle(e);
+  },
+};
+
+function gustCall(ctx, ids) {
+  let n = 0;
+  for (const id of ids) {
+    const m = ctx.summon(id);
+    if (m) {
+      n++;
+      ctx.fx.burst(m.root.position.clone().setY(1), COL.white, 10, 4);
+      ctx.fx.ring(m.root.position, 1.2, 0xffffff, 0.4);
+    }
+  }
+  return n;
+}
+
+const gustDecree = {
+  id: 'royalDecree', name: 'Royal Tantrum', weight: 0,
+  // phase change at 50% hp: a roaring tantrum, then the cracked, glowing tower and red sails; two minions blow in.
+  async run(ctx) {
+    const e = ctx.e, d = e.data;
+    ctx.hint('King Gustmill is furious!');
+    ctx.sfx('charge');
+    e.sprite.show('tower_roar');
+    for (let i = 0; i < 3; i++) {
+      gustArms(d, 'raise');
+      await anim(ctx, 0.28, (k) => {
+        e.body.position.y = 0.45 * Math.sin(k * PI);
+        squash(e, 1 + 0.08 * Math.sin(k * PI));
+        if (k > 0.7) gustArms(d, 'slam');
+      });
+      ctx.sfx('slam');
+      ctx.shake(0.4);
+      ctx.fx.ring(e.root.position, 2.6, 0xff7a5c, 0.3);
+    }
+    d.enraged = true; // from here on: tower2_* frames, red sails
+    e.sprite.hurtFrame = gF(d, 'hurt');
+    e.sprite.play('roar_p2', { restart: true });
+    gustSails(d);
+    ctx.fx.burst(e.sprite.worldPoint('eyes').clone(), COL.gold, 16, 6);
+    gustCall(ctx, ['bee', 'slimelet']);
+    gustArms(d, 'raise');
+    await anim(ctx, 0.4);
+    await ctx.wait(0.5);
+    gustSettle(e);
+  },
+};
+
+const gustRally = {
+  id: 'rally', name: 'Call the Breeze', weight: 0,
+  // phase 2 only, when he stands alone: roars with an arm up and one helper blows in.
+  async run(ctx) {
+    const e = ctx.e, d = e.data;
+    ctx.hint('King Gustmill calls for help!');
+    e.sprite.play(gT(d, 'roar'), { restart: true });
+    d.armR.show('armR_raise');
+    await anim(ctx, 0.5, (k) => squash(e, 1 + 0.06 * Math.sin(k * PI)));
+    ctx.sfx('heal');
+    gustCall(ctx, [ctx.rand(0, 1) < 0.5 ? 'bee' : 'slimelet']);
+    await anim(ctx, 0.3);
+    gustSettle(e);
+  },
+};
+
+const boss = {
+  // about 76 px (5.2 units) from the ground to the crown, the sail tips reach higher. `height` is where
+  // the HP bar goes: kept on the roof, or it would sit under the player's HUD in portrait.
+  name: 'King Gustmill', hp: 70, atk: 4, radius: 1.8, height: 4.1, boss: true,
+  build(e) {
+    const d = e.data;
+    const tower = spriteEnemy(e, BOSS, 'tower', { burst: 0xecd0ad, hurtFrame: 'tower_hurt' });
+    d.sails = spriteLayer(e, BOSS, 'sails', { layer: -1, attach: { to: tower, point: 'hub' } });
+    d.armR = spriteLayer(e, BOSS, 'armR', { layer: 1, attach: { to: tower, point: 'shoulderR' } });
+    d.armL = spriteLayer(e, BOSS, 'armL', { layer: 2, attach: { to: tower, point: 'shoulderL' } });
+    d.enraged = false;
+    d.charging = false;
+    d.turn = 0;
+    d.lastCharge = -1;
+    d.lastSummon = 0;
+    d.last = null;
+    tower.play('idle');
+    gustArms(d, 'rest');
+    gustSails(d);
+  },
+  idle(e) {
+    const d = e.data, tower = e.sprite;
+    tower.hurtFrame = gF(d, 'hurt');
+    tower.play(gT(d, 'idle'));
+    gustSails(d, d.charging ? 'howl' : 'calm');
+    if (d.armL.frame !== 'armL_rest') d.armL.show('armL_rest');
+    if (d.armR.frame !== 'armR_rest') d.armR.show('armR_rest');
+    e.body.scale.set(1, 1, 1);
+    e.body.position.set(d.charging ? Math.sin(e.t * 60) * 0.05 : 0, 0, 0);
+  },
+  chooseAttack(e, ctx) {
+    const d = e.data;
+    d.turn++;
+    if (!d.enraged && e.hp <= e.maxHp * 0.5) { d.last = gustDecree; return gustDecree; }
+    if (d.turn - d.lastCharge >= (d.enraged ? 3 : 4)) {
+      d.lastCharge = d.turn;
+      d.last = gustHurricane;
+      return gustHurricane;
+    }
+    if (d.enraged && ctx.enemies().length <= 1 && d.turn - d.lastSummon >= 4 && ctx.rand(0, 1) < 0.5) {
+      d.lastSummon = d.turn;
+      d.last = gustRally;
+      return gustRally;
+    }
+    const pool = [];
+    for (const a of BOSS_BASIC) if (a !== d.last) pool.push(a);
+    d.last = pick(ctx, pool);
+    return d.last;
+  },
+  attacks: [gustSailSaw, gustSacks, gustStomp, gustHurricane, gustDecree, gustRally],
+};
+const BOSS_BASIC = [gustSailSaw, gustSacks, gustStomp];
+
+// =================================================================================================
+// ARENA DECORATION – all pixel art (art/plains.px.js -> public/sprites/plains*.png, npm run plains)
+// =================================================================================================
+// Nothing may stand on the fight (hero home -0.9,3.0; enemy slots; boss 0.8,-3.2) or between it and the
+// two cameras (battle 1.6,8.6,15.5; title -0.7,2.2,10.5).
+const MILL = [4.6, -19]; // beyond the gate: the track leads the eye to it
+function blocked(x, z, tall) {
+  if (x > -4.8 && x < 5.8 && z > -5.8 && z < 5.6) return true; // the fight
+  if (x > -3.8 && x < 2.4 && z >= 3 && z < 14) return true; // title camera -> hero
+  if (Math.abs(z + 13.5) < 1.3) return true; // the path
+  if (Math.abs(x - 4.4) < 1.5 && z < -7.5 && z > -13) return true; // gate track
+  if (!tall) return false;
+  if (z > 5) return true; // nothing big next to the cameras
+  if (z > -6.6 && Math.abs(x - 0.5) < 8) return true; // keeps the battle view open
+  if (Math.abs(z + 9.5) < 0.8) return true; // fence line
+  if (Math.abs(x - MILL[0]) < 3.4 && z < MILL[1] + 3 && z > MILL[1] - 3) return true; // windmill
+  return false;
+}
+
+function buildScenery(root, s) {
+  const rnd = seeded(1187);
+  const snap = (v) => Math.round(v / PX) * PX;
+  root.add(makeSky(null, { bottom: -17 }), makeHills(s.tex.hills, { repeats: 15 }), makeGround(s.tex.ground, PX * 64 * 34));
+
+  const decals = new SpriteBatch(s, { depthWrite: false, renderOrder: -4 });
+  const props = new SpriteBatch(s);
+  const clouds = new SpriteBatch(s, { fog: false, tilt: 0, px: 0.26, renderOrder: -8, tint: 'cloud' });
+  // night: the mill's window (its dark-window colour, art key "x") lights up
+  const lights = new SpriteBatch(s, { fog: false, renderOrder: 1, glow: { key: 0x3a2a3a, color: 0xffd36a } });
+  const flat = (name, x, z, scale = 1) => decals.add(name, snap(x), 0.01, snap(z), { mode: 'flat', scale });
+  const taken = []; // [x, z, r] of big props
+  const free = (x, z, r) => !taken.some((t) => Math.hypot(t[0] - x, t[1] - z) < t[2] + r);
+
+  // ---- path behind the fence, a gate track down to the arena, a few bare patches ----
+  for (let i = -9; i <= 9; i++) flat('path', i * PX * 64, -13.5);
+  flat('dirt_a', 4.4, -12.1); flat('dirt_a', 4.3, -10.8); flat('dirt_b', 4.5, -9.5); flat('dirt_b', 4.1, -8.4);
+  for (const [n, x, z] of [['dirt_c', -9.5, 1.5], ['dirt_b', 8.2, 2.6], ['dirt_a', 9.5, -3.4], ['dirt_b', -7.2, -6.6],
+    ['dirt_c', 16, -6], ['dirt_a', -17, -4], ['dirt_b', 6.5, 8.5], ['dirt_a', -6.5, 9], ['dirt_c', -22, -19], ['dirt_a', 19, -18]]) flat(n, x, z);
+
+  // ---- fence along the back with a gate ----
+  const FW = PX * 32;
+  for (let i = -13; i <= 12; i++) {
+    const x = (i + 0.5) * FW;
+    if (x > 2.2 && x < 6.6) continue;
+    props.add('fence', x, 0, -9.5, { mode: 'panel' });
+  }
+  for (const x of [FW, FW * 3]) props.add('fence_post', x, 0, -9.49, { mode: 'panel' });
+  props.add('sign', 7.3, 0, -9.1);
+  flat('shadow_s', 7.3, -9.05);
+
+  // ---- the windmill (a hint of who rules these plains) ----
+  const [MX, MZ] = MILL;
+  flat('shadow', MX + 0.2, MZ + 0.2, 1.7);
+  props.add('mill', MX, 0, MZ);
+  lights.add('mill', MX, 0, MZ + 0.04);
+  props.add('sails', MX, (50 - 32) * PX, MZ + 0.15, { frames: 4, fps: 5 });
+
+  // ---- hay ----
+  for (const [x, y, z] of [[7.0, 0, -7.4], [8.7, 0, -6.9], [7.85, 17 * PX, -7.2], [-8.9, 0, -4.2], [-13.5, 0, -11.2]]) {
+    props.add('hay', x, y, z);
+    if (!y) flat('shadow', x, z + 0.15, 1.0);
+    taken.push([x, z, 1.2]);
+  }
+
+  // ---- trees ----
+  const TREES = [['tree_oak', 1.9, 1.35], ['tree_round', 1.3, 1.0], ['tree_poplar', 0.9, 0.7]];
+  const tree = (x, z, kind) => {
+    const [name, r, sh] = TREES[kind ?? (rnd() < 0.45 ? 0 : rnd() < 0.65 ? 1 : 2)];
+    if (blocked(x, z, true) || !free(x, z, r * 0.8)) return false;
+    props.add(name, x, 0, z, { sway: 1.2 });
+    flat('shadow', x + 0.15, z + 0.1, sh);
+    taken.push([x, z, r * 0.8]);
+    return true;
+  };
+  // framing trees, placed by hand
+  for (const [x, z, k] of [[-9.6, -11.4, 0], [10.4, -11.2, 1], [-11.5, -5.5, 1], [12.6, -2.6, 0], [-13.4, 1.2, 0],
+    [10.2, 2.4, 2], [-19, -11.5, 2], [17.5, -11.3, 0], [0.6, -16.6, 1], [9, -16.5, 2], [-11, -17, 0]]) tree(x, z, k);
+  // the back, beyond the path
+  for (let n = 0, tries = 0; n < 34 && tries < 600; tries++) if (tree(lerp(-40, 40, rnd()), lerp(-34, -15.2, rnd()))) n++;
+  // the sides
+  for (let n = 0, tries = 0; n < 16 && tries < 400; tries++) {
+    const side = rnd() < 0.5 ? -1 : 1;
+    if (tree(side * lerp(10, 36, rnd()), lerp(-8.4, 4.5, rnd()))) n++;
+  }
+
+  // ---- bushes and rocks ----
+  const bush = (x, z, name) => {
+    props.add(name, x, 0, z, { sway: 0.8 });
+    flat('shadow', x + 0.1, z + 0.05, name === 'bush_a' ? 0.8 : 0.6);
+    taken.push([x, z, 0.9]);
+  };
+  for (const [x, z] of [[-6.6, -8.9], [9.2, -8.8], [-3.2, -10.6], [12.8, -10.4]]) if (free(x, z, 0.6)) bush(x, z, 'bush_a'); // along the fence
+  for (let n = 0, tries = 0; n < 26 && tries < 500; tries++) {
+    const x = lerp(-34, 34, rnd()), z = lerp(-30, 4.8, rnd());
+    if (blocked(x, z, true) || !free(x, z, 0.9)) continue;
+    bush(x, z, rnd() < 0.6 ? 'bush_a' : 'bush_b');
+    n++;
+  }
+  for (let n = 0, tries = 0; n < 22 && tries < 500; tries++) {
+    const x = lerp(-32, 32, rnd()), z = lerp(-28, 4.8, rnd());
+    const big = rnd() < 0.25;
+    if (blocked(x, z, true) || !free(x, z, 0.7)) continue; // rocks keep out of the view lines like the tall props
+    const name = big ? 'rock_c' : rnd() < 0.55 ? 'rock_a' : 'rock_b';
+    props.add(name, x, 0, z);
+    flat(name === 'rock_b' ? 'shadow_s' : 'shadow', x + 0.1, z + 0.05, name === 'rock_c' ? 0.95 : name === 'rock_a' ? 0.65 : 1);
+    taken.push([x, z, 0.7]);
+    n++;
+  }
+
+  // ---- grass tufts and flowers (short: allowed anywhere but the fight itself) ----
+  const GRASS = ['grass_a', 'grass_b', 'grass_c'];
+  for (let n = 0, tries = 0; n < 300 && tries < 2000; tries++) {
+    // denser around the arena, thinning out with distance
+    const a = rnd() * PI * 2, r = 5 + 34 * rnd() ** 1.6;
+    const x = Math.cos(a) * r * 1.25, z = Math.sin(a) * r - 4;
+    if (z > 6 || blocked(x, z, false)) continue; // not right under the (title) camera
+    props.add(GRASS[Math.floor(rnd() * 3)], x, 0, z, { sway: 1 });
+    n++;
+  }
+  const FLOWERS = ['flower_white', 'flower_pink', 'flower_yellow', 'flower_purple', 'flower_red', 'flower_blue'];
+  for (let n = 0, tries = 0; n < 46 && tries < 600; tries++) {
+    const a = rnd() * PI * 2, r = 5.5 + 26 * rnd() ** 1.5;
+    const cx = Math.cos(a) * r * 1.2, cz = Math.sin(a) * r - 3;
+    if (cz > 5.5 || blocked(cx, cz, false)) continue;
+    const name = FLOWERS[Math.floor(rnd() * FLOWERS.length)];
+    const count = 1 + Math.floor(rnd() * 4);
+    for (let i = 0; i < count; i++) {
+      const x = cx + (rnd() - 0.5) * 1.3, z = cz + (rnd() - 0.5) * 0.9;
+      if (!blocked(x, z, false)) props.add(name, x, 0, z, { sway: 1 });
+    }
+    n++;
+  }
+
+  // ---- clouds: low over the horizon, drifting in whole pixels ----
+  const CLOUDS = ['cloud_c', 'cloud_a', 'cloud_a', 'cloud_b', 'cloud_b', 'cloud_d'];
+  for (let i = 0; i < 13; i++) {
+    const k = i % CLOUDS.length;
+    clouds.add(CLOUDS[k], lerp(-74, 74, rnd()), lerp(4.5, 9, rnd()) + k * 2.2 + (i > 6 ? 9 : 0), lerp(-60, -78, rnd()),
+      { drift: 0.22 + rnd() * 0.3 + k * 0.03, range: 76 });
+  }
+
+  root.add(decals.build(), props.build(), clouds.build(), lights.build());
+}
+
+let scenery = null; // built once, re-attached on every setupZone
+function decorate(group) {
+  if (!scenery) {
+    scenery = new THREE.Group();
+    const root = scenery;
+    loadScenery('plains', ['ground', 'hills']) // the sky is painted per time of day: src/daytime.js
+      .then((s) => buildScenery(root, s))
+      .catch((err) => console.error('plains scenery failed', err));
+  }
+  group.add(scenery);
+}
+
+// =================================================================================================
+// ZONE
+// =================================================================================================
+// One new face every battle or two; 1 → 2 → 2 → 3 → 2-3 → 3 enemies.
+const ENCOUNTERS = [
+  [['slime']],
+  [['slime', 'wolf']],
+  [['bee', 'wolf'], ['bee', 'slime']],
+  [['slime', 'bee', 'slimelet'], ['bee', 'wolf', 'slimelet']],
+  [['haystack', 'wolf'], ['haystack', 'bee', 'slimelet']],
+  [['haystack', 'slime', 'bee'], ['haystack', 'wolf', 'bee']],
+];
+
+export default {
+  id: 'plains',
+  name: 'Plains',
+  // sky = the horizon colour of the day sky; src/daytime.js repaints sky and fog for the time of day
+  theme: { grass: 0x7cc45a, grass2: 0x72bb55, rock: 0x9c98a0, tree: 0x43984a, sky: 0xd8f0fc },
+  pixelScenery: true, // decorate() brings its own ground, sky and hills
+  decorate,
+  battles: 6,
+  encounter(n) {
+    const row = ENCOUNTERS[Math.max(1, Math.min(ENCOUNTERS.length, n | 0)) - 1];
+    return row[Math.floor(Math.random() * row.length)].slice();
+  },
+  boss: 'gustmill',
+  enemies: { slime, slimelet, wolf, bee, haystack, gustmill: boss },
+};

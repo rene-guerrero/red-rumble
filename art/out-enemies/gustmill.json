@@ -1,0 +1,694 @@
+{
+ "frames": {
+  "tower_idle_0": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 84
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 84
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 84
+   }
+  },
+  "tower_idle_1": {
+   "frame": {
+    "x": 96,
+    "y": 0,
+    "w": 96,
+    "h": 84
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 84
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 84
+   }
+  },
+  "tower_hurt": {
+   "frame": {
+    "x": 192,
+    "y": 0,
+    "w": 96,
+    "h": 84
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 84
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 84
+   }
+  },
+  "tower_stomp": {
+   "frame": {
+    "x": 288,
+    "y": 0,
+    "w": 96,
+    "h": 84
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 84
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 84
+   }
+  },
+  "tower_roar": {
+   "frame": {
+    "x": 384,
+    "y": 0,
+    "w": 96,
+    "h": 84
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 84
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 84
+   }
+  },
+  "tower2_idle_0": {
+   "frame": {
+    "x": 0,
+    "y": 84,
+    "w": 96,
+    "h": 84
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 84
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 84
+   }
+  },
+  "tower2_idle_1": {
+   "frame": {
+    "x": 96,
+    "y": 84,
+    "w": 96,
+    "h": 84
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 84
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 84
+   }
+  },
+  "tower2_hurt": {
+   "frame": {
+    "x": 192,
+    "y": 84,
+    "w": 96,
+    "h": 84
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 84
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 84
+   }
+  },
+  "tower2_stomp": {
+   "frame": {
+    "x": 288,
+    "y": 84,
+    "w": 96,
+    "h": 84
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 84
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 84
+   }
+  },
+  "tower2_roar": {
+   "frame": {
+    "x": 384,
+    "y": 84,
+    "w": 96,
+    "h": 84
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 84
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 84
+   }
+  },
+  "sails_0": {
+   "frame": {
+    "x": 0,
+    "y": 168,
+    "w": 88,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 88,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 88,
+    "h": 88
+   }
+  },
+  "sails_red_0": {
+   "frame": {
+    "x": 88,
+    "y": 168,
+    "w": 88,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 88,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 88,
+    "h": 88
+   }
+  },
+  "sails_1": {
+   "frame": {
+    "x": 176,
+    "y": 168,
+    "w": 88,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 88,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 88,
+    "h": 88
+   }
+  },
+  "sails_red_1": {
+   "frame": {
+    "x": 264,
+    "y": 168,
+    "w": 88,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 88,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 88,
+    "h": 88
+   }
+  },
+  "sails_2": {
+   "frame": {
+    "x": 352,
+    "y": 168,
+    "w": 88,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 88,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 88,
+    "h": 88
+   }
+  },
+  "sails_red_2": {
+   "frame": {
+    "x": 0,
+    "y": 256,
+    "w": 88,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 88,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 88,
+    "h": 88
+   }
+  },
+  "sails_3": {
+   "frame": {
+    "x": 88,
+    "y": 256,
+    "w": 88,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 88,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 88,
+    "h": 88
+   }
+  },
+  "sails_red_3": {
+   "frame": {
+    "x": 176,
+    "y": 256,
+    "w": 88,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 88,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 88,
+    "h": 88
+   }
+  },
+  "armL_rest": {
+   "frame": {
+    "x": 264,
+    "y": 256,
+    "w": 96,
+    "h": 80
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 80
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 80
+   }
+  },
+  "armL_raise": {
+   "frame": {
+    "x": 360,
+    "y": 256,
+    "w": 96,
+    "h": 80
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 80
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 80
+   }
+  },
+  "armL_slam": {
+   "frame": {
+    "x": 0,
+    "y": 344,
+    "w": 96,
+    "h": 80
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 80
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 80
+   }
+  },
+  "armL_grab": {
+   "frame": {
+    "x": 96,
+    "y": 344,
+    "w": 96,
+    "h": 80
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 80
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 80
+   }
+  },
+  "armL_throw": {
+   "frame": {
+    "x": 192,
+    "y": 344,
+    "w": 96,
+    "h": 80
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 80
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 80
+   }
+  },
+  "armR_rest": {
+   "frame": {
+    "x": 288,
+    "y": 344,
+    "w": 96,
+    "h": 80
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 80
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 80
+   }
+  },
+  "armR_raise": {
+   "frame": {
+    "x": 384,
+    "y": 344,
+    "w": 96,
+    "h": 80
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 80
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 80
+   }
+  },
+  "armR_slam": {
+   "frame": {
+    "x": 0,
+    "y": 424,
+    "w": 96,
+    "h": 80
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 80
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 80
+   }
+  },
+  "armR_grab": {
+   "frame": {
+    "x": 96,
+    "y": 424,
+    "w": 96,
+    "h": 80
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 80
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 80
+   }
+  },
+  "armR_throw": {
+   "frame": {
+    "x": 192,
+    "y": 424,
+    "w": 96,
+    "h": 80
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 96,
+    "h": 80
+   },
+   "sourceSize": {
+    "w": 96,
+    "h": 80
+   }
+  },
+  "sack": {
+   "frame": {
+    "x": 288,
+    "y": 424,
+    "w": 14,
+    "h": 14
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 14,
+    "h": 14
+   },
+   "sourceSize": {
+    "w": 14,
+    "h": 14
+   }
+  },
+  "millstone": {
+   "frame": {
+    "x": 302,
+    "y": 424,
+    "w": 18,
+    "h": 18
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 18,
+    "h": 18
+   },
+   "sourceSize": {
+    "w": 18,
+    "h": 18
+   }
+  },
+  "debris_a": {
+   "frame": {
+    "x": 0,
+    "y": 504,
+    "w": 8,
+    "h": 6
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 8,
+    "h": 6
+   },
+   "sourceSize": {
+    "w": 8,
+    "h": 6
+   }
+  },
+  "debris_b": {
+   "frame": {
+    "x": 8,
+    "y": 504,
+    "w": 7,
+    "h": 5
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 7,
+    "h": 5
+   },
+   "sourceSize": {
+    "w": 7,
+    "h": 5
+   }
+  },
+  "debris_c": {
+   "frame": {
+    "x": 15,
+    "y": 504,
+    "w": 6,
+    "h": 6
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 6
+   },
+   "sourceSize": {
+    "w": 6,
+    "h": 6
+   }
+  },
+  "debris_d": {
+   "frame": {
+    "x": 21,
+    "y": 504,
+    "w": 7,
+    "h": 5
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 7,
+    "h": 5
+   },
+   "sourceSize": {
+    "w": 7,
+    "h": 5
+   }
+  }
+ },
+ "meta": {
+  "app": "pxl",
+  "image": "gustmill.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 480,
+   "h": 510
+  },
+  "scale": "1"
+ }
+}

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Power-up card mockups</title>
+  <link rel="stylesheet" href="/src/style.css" />
+  <style>
+    html, body { overflow: auto; touch-action: auto; background: #3a2a33; }
+    .wrap { display: flex; gap: 28px; padding: 20px; align-items: flex-start; }
+    .col { width: 380px; display: flex; flex-direction: column; gap: 12px; }
+    .col > h2 { color: var(--gold-l); font-size: var(--fs-l); text-shadow: var(--ol3); text-align: center; margin-bottom: 2px; }
+    .col > p { color: var(--cream); font-size: var(--fs-m); text-align: center; margin-bottom: 8px; line-height: 1.4; }
+
+    /* shared: same height for every card, bigger description, no NEW label */
+    .col .card { position: relative; height: 104px; animation: none; overflow: visible;
+      flex: none; flex-direction: row; text-align: left; padding: 6px 8px 6px 6px; }
+    .card .name { font-size: var(--fs-m); }
+    .card .desc { font-size: var(--fs-m); line-height: 1.25; color: var(--wood); margin-top: 4px; }
+
+    /* ---------- A: corner tabs ---------- */
+    .A .rar { position: absolute; top: -14px; left: 10px; font-size: var(--fs-s); line-height: 1; color: var(--white);
+      padding: 4px 6px 3px; text-transform: uppercase; box-shadow: 0 0 0 2px var(--ink), 0 4px 0 var(--ink); }
+    .A .rare .rar { background: var(--blue-d); }
+    .A .epic .rar { background: var(--purple-d); }
+    .A .lv { position: absolute; top: -12px; right: -8px; display: flex; align-items: center; gap: 4px;
+      background: var(--ink); color: var(--gold-l); font-size: var(--fs-m); line-height: 1; padding: 4px 6px 3px; box-shadow: 0 3px 0 var(--ink2); }
+    .A .lv .now { color: var(--cream-d); }
+
+    /* ---------- B: rarity gems, level chips ---------- */
+    .B .left { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: none; width: 48px; }
+    .B .gems { display: flex; gap: 2px; --pi-s: 1; height: 16px; }
+    .B .gem { width: 8px; height: 8px; margin: 4px 1px; transform: rotate(45deg); box-shadow: 0 0 0 2px var(--ink); }
+    .B .rare .gem { background: var(--blue-l); }
+    .B .epic .gem { background: #c9a6ff; }
+    .B .lv { position: absolute; top: 8px; right: 10px; display: flex; align-items: center; gap: 3px; font-size: var(--fs-m); line-height: 1; color: var(--ink); }
+    .B .chip { width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; padding-top: 2px;
+      background: var(--cream-d); box-shadow: 0 0 0 2px var(--ink); }
+    .B .chip.next { background: var(--gold); }
+    .B .arrow { color: var(--wood); }
+    .B .name { padding-right: 70px; }
+
+    /* ---------- C: bottom-right ribbon, level plate ---------- */
+    .C .rar { position: absolute; right: -6px; bottom: -6px; font-size: var(--fs-s); line-height: 1; color: var(--white);
+      padding: 4px 8px 3px; text-transform: uppercase; box-shadow: 0 0 0 2px var(--ink), 0 3px 0 var(--ink); }
+    .C .rare .rar { background: var(--blue-d); }
+    .C .epic .rar { background: var(--purple-d); }
+    .C .lv { position: absolute; top: 6px; right: 8px; font-size: var(--fs-m); line-height: 1; color: var(--wood); }
+    .C .lv b { color: var(--red); }
+    .C .name { padding-right: 60px; }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="wrap"></div>
+  <script type="module">
+    const ico = (n) => `<i class="pi pi-${n}"></i>`;
+    const CARDS = [
+      { icon: 'feet', name: 'Light Feet', desc: 'Dodge windows 25% wider', rarity: 'common' },
+      { icon: 'thorns', name: 'Spiked Pauldrons', desc: 'Enemies you block or parry take 2 damage', rarity: 'rare', lvl: 1 },
+      { icon: 'battery', name: 'Second Heart', desc: '+1 EP regen every turn', rarity: 'epic' },
+      { icon: 'cleave', name: 'Cleave', desc: 'New move', rarity: 'rare' },
+    ];
+    const V = {
+      A: { title: 'A · Corner tabs', note: 'Rarity tab on the top-left edge, level chip on the top-right corner', card: (c) =>
+        `${c.rarity !== 'common' ? `<span class="rar">${c.rarity}</span>` : ''}${c.lvl ? `<span class="lv"><span class="now">${c.lvl}</span>→${c.lvl + 1}</span>` : ''}
+         <div class="icon">${ico(c.icon)}</div><div><div class="name">${c.name}</div><div class="desc">${c.desc}</div></div>` },
+      B: { title: 'B · Gems', note: 'No rarity word: frame colour + gems under the icon. Level as two chips', card: (c) => {
+        const n = { common: 0, rare: 2, epic: 3 }[c.rarity];
+        return `${c.lvl ? `<span class="lv"><span class="chip">${c.lvl}</span><span class="arrow">▶</span><span class="chip next">${c.lvl + 1}</span></span>` : ''}
+         <div class="left"><div class="icon">${ico(c.icon)}</div><div class="gems">${'<span class="gem"></span>'.repeat(n)}</div></div>
+         <div><div class="name">${c.name}</div><div class="desc">${c.desc}</div></div>`; } },
+      C: { title: 'C · Ribbon', note: 'Rarity ribbon on the bottom-right corner, "Lv 1 → 2" top-right', card: (c) =>
+        `${c.rarity !== 'common' ? `<span class="rar">${c.rarity}</span>` : ''}${c.lvl ? `<span class="lv">Lv ${c.lvl} → <b>${c.lvl + 1}</b></span>` : ''}
+         <div class="icon">${ico(c.icon)}</div><div><div class="name">${c.name}</div><div class="desc">${c.desc}</div></div>` },
+    };
+    document.getElementById('wrap').innerHTML = Object.entries(V).map(([k, v]) =>
+      `<div class="col ${k}"><h2>${v.title}</h2><p>${v.note}</p>${CARDS.map((c) => `<button class="card ${c.rarity}">${v.card(c)}</button>`).join('')}</div>`).join('');
+  </script>
+</body>
+</html>

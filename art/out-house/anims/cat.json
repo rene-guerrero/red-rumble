@@ -1,0 +1,64 @@
+{
+ "frames": {
+  "cat_0": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 20,
+    "h": 11
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 20,
+    "h": 11
+   },
+   "sourceSize": {
+    "w": 20,
+    "h": 11
+   },
+   "duration": 1000
+  },
+  "cat_1": {
+   "frame": {
+    "x": 20,
+    "y": 0,
+    "w": 20,
+    "h": 11
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 20,
+    "h": 11
+   },
+   "sourceSize": {
+    "w": 20,
+    "h": 11
+   },
+   "duration": 1000
+  }
+ },
+ "meta": {
+  "app": "pxl",
+  "image": "cat.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 40,
+   "h": 11
+  },
+  "scale": "1",
+  "frameTags": [
+   {
+    "name": "cat",
+    "from": 0,
+    "to": 1,
+    "direction": "forward"
+   }
+  ]
+ }
+}

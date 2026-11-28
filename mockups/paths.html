@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Paths, events, relics mockups</title>
+  <link rel="stylesheet" href="/src/style.css" />
+  <style>
+    html, body { overflow: auto; touch-action: auto; background: #3a2a33; }
+    .wrap { display: flex; gap: 22px; padding: 18px; align-items: flex-start; }
+    .phone { width: 360px; height: 640px; position: relative; overflow: hidden; flex: none;
+      background: #79c35a url(/sprites/plains-ground.png) 0 0 / 128px 128px; image-rendering: pixelated; box-shadow: 0 0 0 3px var(--ink); }
+    .phone .dim { position: absolute; inset: 0; background: url(/ui/dither.png) 0 0 / 4px 4px, rgba(43, 29, 26, 0.62); image-rendering: pixelated;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 18px; text-align: center; }
+    .lbl { color: var(--gold-l); font-size: var(--fs-m); text-align: center; margin-bottom: 6px; text-shadow: var(--ol2); }
+    h2 { font-size: var(--fs-l); color: var(--gold-l); text-shadow: var(--ol3); }
+    p.t { font-size: var(--fs-m); color: var(--cream); text-shadow: var(--ol2); line-height: 1.4; }
+
+    /* route strip: where you are in the run */
+    .route { display: flex; align-items: center; gap: 4px; --pi-s: 1; margin-bottom: 4px; }
+    .route .n { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; background: var(--ink2); box-shadow: 0 0 0 2px var(--ink); }
+    .route .n.done { background: var(--wood); opacity: 0.6; }
+    .route .n.here { background: var(--gold); box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--gold-l); }
+    .route .l { width: 8px; height: 2px; background: var(--ink); }
+
+    /* path choice cards */
+    .paths { display: flex; gap: 12px; width: 100%; }
+    .path { --frame: url(/ui/frame-paper.png); --fz: 3; border-style: solid; border-color: transparent; border-width: 9px 9px 15px;
+      border-image: var(--frame) 3 3 5 3 fill / 9px 9px 15px stretch; image-rendering: pixelated;
+      flex: 1; height: 190px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 8px; padding: 10px 4px; position: relative; color: var(--ink); }
+    .path .big { --pi-s: 3; }
+    .path .nm { font-size: var(--fs-m); }
+    .path .rw { display: flex; gap: 4px; align-items: center; --pi-s: 1; font-size: var(--fs-m); color: var(--wood); margin-top: auto; }
+    .path.elite { --frame: url(/ui/frame-red.png); color: var(--white); }
+    .path.elite .rw { color: var(--cream); }
+    .path.rest { --frame: url(/ui/frame-green.png); }
+    .path .tag { position: absolute; top: -14px; left: 8px; font-size: var(--fs-s); line-height: 1; color: var(--white); padding: 4px 6px 3px;
+      background: var(--red-d); box-shadow: 0 0 0 2px var(--ink), 0 4px 0 var(--ink); text-transform: uppercase; }
+
+    /* event */
+    .event-art { width: 120px; height: 120px; display: flex; align-items: center; justify-content: center; --pi-s: 6;
+      background: var(--ink2); box-shadow: 0 0 0 3px var(--ink), 0 6px 0 var(--ink); }
+    .choice { --frame: url(/ui/frame-paper.png); --fz: 3; border-style: solid; border-color: transparent; border-width: 9px 9px 15px;
+      border-image: var(--frame) 3 3 5 3 fill / 9px 9px 15px stretch; image-rendering: pixelated;
+      width: 100%; display: flex; align-items: center; gap: 8px; padding: 4px 8px 2px; color: var(--ink); font-size: var(--fs-m); --pi-s: 1; text-align: left; }
+    .choice .cost { margin-left: auto; display: flex; align-items: center; gap: 3px; color: var(--red-d); }
+    .choice.leave { --frame: url(/ui/frame-gray.png); }
+
+    /* relics */
+    .hud-relics { position: absolute; top: 76px; left: 10px; display: flex; gap: 4px; --pi-s: 1; }
+    .hud-relics span { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; background: var(--ink2); box-shadow: 0 0 0 2px var(--ink); }
+    .relic-card { --frame: url(/ui/frame-epic.png); --fz: 3; border-style: solid; border-color: transparent; border-width: 9px 9px 15px;
+      border-image: var(--frame) 3 3 5 3 fill / 9px 9px 15px stretch; image-rendering: pixelated;
+      width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px; color: var(--ink); }
+    .relic-card .big { --pi-s: 4; }
+    .relic-card .nm { font-size: var(--fs-l); }
+    .relic-card .ds { font-size: var(--fs-m); color: var(--wood); line-height: 1.3; }
+    .note { color: var(--cream); font-size: var(--fs-s); text-align: center; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div>
+      <div class="lbl">1 · Choose your path</div>
+      <div class="phone"><div class="dim">
+        <div class="route">
+          <span class="n done"><i class="pi pi-sword"></i></span><span class="l"></span>
+          <span class="n done"><i class="pi pi-sword"></i></span><span class="l"></span>
+          <span class="n here"><i class="pi pi-target"></i></span><span class="l"></span>
+          <span class="n">?</span><span class="l"></span><span class="n">?</span><span class="l"></span>
+          <span class="n"><i class="pi pi-skull"></i></span>
+        </div>
+        <h2>Choose a path</h2>
+        <div class="paths">
+          <button class="path elite"><span class="tag">Elite</span><i class="pi pi-skull big"></i><span class="nm">Tough fight</span><span class="rw"><i class="pi pi-star"></i>Relic</span></button>
+          <button class="path rest"><i class="pi pi-heal big"></i><span class="nm">Campfire</span><span class="rw"><i class="pi pi-heart"></i>Heal</span></button>
+        </div>
+        <div class="paths">
+          <button class="path"><i class="pi pi-seller big"></i><span class="nm">Seller</span><span class="rw"><i class="pi pi-coin"></i>Shop</span></button>
+          <button class="path"><span class="big" style="font-size:48px;line-height:48px;color:var(--purple)">?</span><span class="nm">Mystery</span><span class="rw">???</span></button>
+        </div>
+      </div></div>
+      <div class="note">Usually 2 choices (here all 4 kinds shown). Route strip on top.</div>
+    </div>
+
+    <div>
+      <div class="lbl">2 · Event</div>
+      <div class="phone"><div class="dim">
+        <div class="event-art"><i class="pi pi-star"></i></div>
+        <h2>Old Shrine</h2>
+        <p class="t">A mossy shrine hums softly.</p>
+        <button class="choice"><i class="pi pi-heart"></i>Offer blood<span class="cost">-6<i class="pi pi-heart"></i></span></button>
+        <button class="choice"><i class="pi pi-coin"></i>Offer gold<span class="cost">-15<i class="pi pi-coin"></i></span></button>
+        <button class="choice leave"><i class="pi pi-back"></i>Walk away</button>
+      </div></div>
+      <div class="note">Rewards stay a surprise. Fable draws the scene art.</div>
+    </div>
+
+    <div>
+      <div class="lbl">3 · Relic found + in the HUD</div>
+      <div class="phone">
+        <div class="hud-relics"><span><i class="pi pi-clover"></i></span><span><i class="pi pi-feather"></i></span><span><i class="pi pi-trophy"></i></span></div>
+        <div class="dim" style="background: url(/ui/dither.png) 0 0 / 4px 4px, rgba(43,29,26,.5)">
+          <h2>Relic!</h2>
+          <div class="relic-card"><i class="pi pi-trophy big"></i><span class="nm">Opening Fang</span><span class="ds">Your first hit each battle is always a crit</span></div>
+          <button class="big-btn">TAKE</button>
+        </div>
+      </div>
+      <div class="note">Relics show as small squares under the HP bar; tap one to read it.</div>
+    </div>
+  </div>
+</body>
+</html>

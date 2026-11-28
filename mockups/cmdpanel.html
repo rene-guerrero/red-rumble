@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Move menu mockup</title>
+  <link rel="stylesheet" href="/src/style.css" />
+  <style>
+    html, body { overflow: auto; touch-action: auto; background: #3a2a33; }
+    .wrap { display: flex; flex-direction: column; gap: 16px; padding: 14px; align-items: flex-start; }
+    .lbl { color: var(--gold-l); font-size: var(--fs-m); text-shadow: var(--ol2); margin-bottom: 4px; }
+    .scene { position: relative; overflow: hidden; box-shadow: 0 0 0 3px var(--ink);
+      background: url(/sprites/plains-ground.png) 0 0 / 128px 128px; image-rendering: pixelated; }
+    .dark { --frame: url(/ui/frame-dark.png); --fz: 2; border-style: solid; border-color: transparent; border-width: 6px 6px 10px;
+      border-image: var(--frame) 3 3 5 3 fill / 6px 6px 10px stretch; image-rendering: pixelated; }
+    .paper { --frame: url(/ui/frame-paper.png); --fz: 2; border-style: solid; border-color: transparent; border-width: 6px 6px 10px;
+      border-image: var(--frame) 3 3 5 3 fill / 6px 6px 10px stretch; image-rendering: pixelated; }
+    /* the menu shrinks to its buttons; the message is a small tab on its top edge */
+    .menu { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); padding: 10px 6px 4px; display: grid;
+      grid-template-columns: repeat(2, auto); gap: 6px; }
+    .tab { position: absolute; left: 50%; top: -20px; transform: translateX(-50%); padding: 2px 12px 0; white-space: nowrap;
+      font-size: var(--fs-s); color: var(--gold-l); }
+    .cmd2 { position: relative; display: flex; align-items: center; gap: 8px; padding: 3px 14px 1px 6px; min-height: 44px; color: var(--ink); font-size: var(--fs-m); --pi-s: 2; }
+    .cost { position: absolute; top: -8px; right: -6px; display: flex; align-items: center; gap: 1px; background: var(--ink); color: var(--gold-l);
+      font-size: var(--fs-m); line-height: 1; padding: 2px 2px 1px 5px; --pi-s: 1; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div>
+      <div class="lbl">Portrait (400 wide)</div>
+      <div class="scene" style="width:400px;height:170px">
+        <div class="menu dark">
+          <div class="tab dark">Your turn — choose</div>
+          <button class="cmd2 paper"><i class="pi pi-slash"></i>Slash Combo</button>
+          <button class="cmd2 paper"><i class="pi pi-lunge"></i>Lunge<span class="cost">2<i class="pi pi-ep"></i></span></button>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="lbl">Portrait with 4 moves</div>
+      <div class="scene" style="width:400px;height:220px">
+        <div class="menu dark">
+          <div class="tab dark">Your turn — choose</div>
+          <button class="cmd2 paper"><i class="pi pi-slash"></i>Slash Combo</button>
+          <button class="cmd2 paper"><i class="pi pi-lunge"></i>Lunge<span class="cost">2<i class="pi pi-ep"></i></span></button>
+          <button class="cmd2 paper"><i class="pi pi-cleave"></i>Cleave<span class="cost">3<i class="pi pi-ep"></i></span></button>
+          <button class="cmd2 paper"><i class="pi pi-stance"></i>Counter Stance</button>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="lbl">Landscape (800 x 360), Spanish</div>
+      <div class="scene" style="width:800px;height:150px">
+        <div class="menu dark">
+          <div class="tab dark">Tu turno — elige</div>
+          <button class="cmd2 paper"><i class="pi pi-slash"></i>Tajos</button>
+          <button class="cmd2 paper"><i class="pi pi-lunge"></i>Estocada<span class="cost">2<i class="pi pi-ep"></i></span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

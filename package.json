@@ -1,0 +1,30 @@
+{
+  "name": "red-rumble",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "sprites": "node art/build-hero.mjs",
+    "plains": "node art/build-plains.mjs",
+    "forest": "node art/build-forest.mjs",
+    "seller": "node art/build-seller.mjs",
+    "enemies": "node art/build-plains-enemies.mjs",
+    "preview": "vite preview --host",
+    "ui": "node art/build-ui.mjs",
+    "enemies-big": "node art/build-enemies-big.mjs",
+    "forest-enemies": "node art/build-forest-enemies.mjs",
+    "house": "node art/build-house.mjs",
+    "desert-enemies": "node art/build-desert-enemies.mjs",
+    "snow-enemies": "node art/build-snow-enemies.mjs",
+    "desert": "node art/build-desert.mjs",
+    "snow": "node art/build-snow.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.0"
+  }
+}

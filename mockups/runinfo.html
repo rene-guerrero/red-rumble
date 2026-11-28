@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Run status panel mockup</title>
+  <link rel="stylesheet" href="/src/style.css" />
+  <style>
+    html, body { overflow: auto; touch-action: auto; background: #3a2a33; }
+    .wrap { display: flex; gap: 22px; padding: 18px; align-items: flex-start; }
+    .lbl { color: var(--gold-l); font-size: var(--fs-m); text-align: center; margin-bottom: 6px; text-shadow: var(--ol2); }
+    .note { color: var(--cream); font-size: var(--fs-s); text-align: center; margin-top: 6px; max-width: 400px; line-height: 1.4; }
+    .phone { width: 400px; height: 700px; position: relative; overflow: hidden; flex: none; box-shadow: 0 0 0 3px var(--ink);
+      background: #79c35a url(/sprites/plains-ground.png) 0 0 / 128px 128px; image-rendering: pixelated; }
+    .hero { position: absolute; left: 150px; top: 150px; width: 168px; height: 140px;
+      background: url(/sprites/hero.png) no-repeat; image-rendering: pixelated; }
+
+    .panel { position: absolute; left: 8px; right: 8px; bottom: 10px;
+      --frame: url(/ui/frame-dark.png); --fz: 3; border-style: solid; border-color: transparent; border-width: 9px 9px 15px;
+      border-image: var(--frame) 3 3 5 3 fill / 9px 9px 15px stretch; image-rendering: pixelated;
+      padding: 6px 8px 4px; display: flex; flex-direction: column; gap: 8px; }
+    .back { position: absolute; top: -18px; right: -6px; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center;
+      --frame: url(/ui/frame-gold.png); --fz: 2; border-style: solid; border-color: transparent; border-width: 6px 6px 10px;
+      border-image: var(--frame) 3 3 5 3 fill / 6px 6px 10px stretch; --pi-s: 1; }
+    .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .pair h4 { font-size: var(--fs-s); color: var(--gold-l); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 4px; }
+    .row { display: flex; flex-wrap: wrap; gap: 5px; --pi-s: 2; }
+    .slot { position: relative; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center;
+      background: var(--ink2); box-shadow: 0 0 0 2px var(--ink); }
+    .slot b { position: absolute; right: -4px; bottom: -4px; font-size: var(--fs-s); color: var(--white); background: var(--ink); padding: 2px 3px 1px; line-height: 1; }
+    .slot.sel { background: #5a4630; box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--gold-l), 0 0 0 6px var(--ink); }
+    .desc { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 6px 2px; background: var(--ink2); box-shadow: inset 0 0 0 2px var(--ink); --pi-s: 2; }
+    .desc .nm { font-size: var(--fs-m); color: var(--white); }
+    .desc .ds { font-size: var(--fs-s); color: var(--cream-d); margin-top: 3px; line-height: 1.3; }
+    .empty { font-size: var(--fs-s); color: var(--gray); padding-top: 12px; }
+    .strip { display: flex; gap: 6px; margin-top: 10px; }
+    .strip div { width: 120px; height: 90px; position: relative; overflow: hidden; background: #79c35a; box-shadow: 0 0 0 2px var(--ink); }
+    .strip span { position: absolute; left: 6px; right: 6px; height: 40px; background: #3a2622; box-shadow: 0 0 0 2px var(--ink); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div>
+      <div class="lbl">Run status (tap Miro on your turn)</div>
+      <div class="phone">
+        <div class="hero" id="hero"></div>
+        <div class="panel">
+          <button class="back"><i class="pi pi-back"></i></button>
+          <div class="pair">
+            <div><h4>Gear</h4><div class="row"><span class="slot"><i class="pi pi-sword"></i></span><span class="slot"><i class="pi pi-vest"></i></span><span class="slot"><i class="pi pi-clover"></i></span></div></div>
+            <div><h4>Moves</h4><div class="row"><span class="slot"><i class="pi pi-slash"></i></span><span class="slot"><i class="pi pi-lunge"></i></span><span class="slot"><i class="pi pi-cleave"></i></span></div></div>
+          </div>
+          <div class="pair">
+            <div><h4>Power-ups</h4><div class="row"><span class="slot sel"><i class="pi pi-sharp"></i><b>2</b></span><span class="slot"><i class="pi pi-combo"></i></span><span class="slot"><i class="pi pi-feet"></i></span></div></div>
+            <div><h4>Relics</h4><div class="row"><span class="slot"><i class="pi pi-relic-keeper"></i></span><span class="slot"><i class="pi pi-relic-heart"></i></span></div></div>
+          </div>
+          <div class="desc"><i class="pi pi-sharp"></i><div><div class="nm">Sharpened Blade · Lv 2</div><div class="ds">+1 damage on every attack</div></div></div>
+        </div>
+      </div>
+      <div class="note">No dark overlay: the battle stays visible. Miro faces right in the close-up. The panel slides up from the bottom like the move menu.</div>
+    </div>
+    <div>
+      <div class="lbl">How it works</div>
+      <div class="note" style="text-align:left; max-width:330px; font-size: var(--fs-m); line-height:1.6">
+        · Arrow keys move the gold highlight between items (and onto the back button).<br>
+        · Hover or highlight an item: its name and a one-line description show in the strip at the bottom.<br>
+        · Back button (top-right), Esc, or a tap outside the panel closes it and the camera returns.<br>
+        · Gear + Moves share the first row, Power-ups + Relics the second; the panel is wider.<br>
+        · Empty sections just show a dash.
+      </div>
+      <div class="lbl" style="margin-top:18px">Slide-up animation</div>
+      <div class="strip"><div><span style="top:96px"></span></div><div><span style="top:60px"></span></div><div><span style="top:44px"></span></div></div>
+    </div>
+  </div>
+  <script type="module">
+    // draw Miro's E idle frame from the sheet
+    const meta = await (await fetch('/sprites/hero.json')).json();
+    const f = meta.frames['E_idle_0'];
+    const el = document.getElementById('hero');
+    if (f) {
+      const s = 3.5;
+      el.style.backgroundSize = `${meta.size[0] * s}px ${meta.size[1] * s}px`;
+      el.style.backgroundPosition = `${-f[0] * s}px ${-f[1] * s}px`;
+      el.style.width = f[2] * s + 'px';
+      el.style.height = f[3] * s + 'px';
+    }
+  </script>
+</body>
+</html>

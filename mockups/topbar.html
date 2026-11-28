@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Top bar mockups</title>
+  <link rel="stylesheet" href="/src/style.css" />
+  <style>
+    html, body { overflow: auto; touch-action: auto; background: #3a2a33; }
+    .wrap { display: flex; flex-direction: column; gap: 14px; padding: 10px; align-items: flex-start; zoom: 1.5; }
+    .lbl { color: var(--gold-l); font-size: var(--fs-m); text-shadow: var(--ol2); margin-bottom: 4px; }
+    .lbl small { color: var(--cream); font-size: var(--fs-s); margin-left: 8px; }
+    .phone { width: 360px; height: 116px; position: relative; overflow: hidden; box-shadow: 0 0 0 3px var(--ink);
+      background: url(/sprites/plains-ground.png) 0 60px / 128px 128px, linear-gradient(#8fd0f0 0 45%, #bfe6f7 45% 52%, #79c35a 52%); image-rendering: pixelated; }
+    .frame { --frame: url(/ui/frame-dark.png); --fz: 2; border-style: solid; border-color: transparent; border-width: 6px 6px 10px;
+      border-image: var(--frame) 3 3 5 3 fill / 6px 6px 10px stretch; image-rendering: pixelated; }
+    .gearbtn { position: absolute; top: 6px; right: 8px; width: 40px; height: 42px; display: flex; align-items: center; justify-content: center; --pi-s: 2; }
+    .bar { position: relative; background: var(--ink2); box-shadow: 0 0 0 2px var(--ink), 0 4px 0 var(--ink); }
+    .bar .fill { height: 100%; }
+    .hp .fill { width: 80%; background: var(--red); box-shadow: inset 0 3px 0 var(--red-l), inset 0 -3px 0 var(--red-d); }
+    .ep .fill { width: 60%; background: var(--gold); box-shadow: inset 0 2px 0 var(--gold-l), inset 0 -2px 0 var(--gold-d); }
+    .ep .ticks { position: absolute; inset: 0; background: repeating-linear-gradient(to right, transparent 0 calc(20% - 2px), var(--ink) calc(20% - 2px) 20%); }
+    .num { position: absolute; right: 6px; top: 0; bottom: 0; display: flex; align-items: center; padding-top: 2px; font-size: var(--fs-m); color: var(--white); text-shadow: var(--ol1); }
+    .badge { position: absolute; left: -24px; top: 50%; transform: translateY(-50%); --pi-s: 2;
+      filter: drop-shadow(2px 0 0 var(--ink)) drop-shadow(-2px 0 0 var(--ink)) drop-shadow(0 2px 0 var(--ink)) drop-shadow(0 -2px 0 var(--ink)); }
+    .ep .badge { --pi-s: 1; left: -18px; }
+    .gold { display: inline-flex; align-items: center; gap: 4px; color: var(--gold-l); font-size: var(--fs-m); text-shadow: var(--ol2); --pi-s: 1;
+  filter: drop-shadow(0 2px 0 var(--ink)); }
+    .zone { font-size: var(--fs-m); color: var(--white); text-shadow: var(--ol2); white-space: nowrap; }
+    .zone small { color: var(--gold-l); }
+
+    /* A: stats panel takes the full width left of the gear; zone moves to a small chip under the panel */
+    .A .stats { position: absolute; top: 6px; left: 8px; right: 56px; padding: 4px 8px 2px 4px; display: flex; flex-direction: column; gap: 7px; }
+    .A .hp { height: 24px; margin-left: 20px; }
+    .A .row2 { display: flex; align-items: center; gap: 10px; margin-left: 20px; }
+    .A .ep { flex: 1; height: 11px; }
+    .A .chip { position: absolute; top: 66px; left: 12px; font-size: var(--fs-s); color: var(--cream); text-shadow: var(--ol2); }
+
+    /* B: zone on its own centred line at the very top; stats + gear underneath */
+    .B .zonebar { position: absolute; top: 4px; left: 0; right: 0; text-align: center; font-size: var(--fs-s); color: var(--cream); text-shadow: var(--ol2); }
+    .B .stats { position: absolute; top: 20px; left: 8px; right: 56px; padding: 4px 8px 2px 4px; display: flex; flex-direction: column; gap: 7px; }
+    .B .gearbtn { top: 20px; }
+    .B .hp { height: 24px; margin-left: 20px; }
+    .B .row2 { display: flex; align-items: center; gap: 10px; margin-left: 20px; }
+    .B .ep { flex: 1; height: 11px; }
+
+    /* C: one slim full-width strip: hearts-bar + energy + gold in a line, zone under the gear */
+    .C .stats { position: absolute; top: 6px; left: 8px; right: 56px; height: 42px; padding: 2px 8px 0 4px; display: flex; align-items: center; gap: 10px; }
+    .C .hp { flex: 1.4; height: 20px; margin-left: 20px; }
+    .C .epwrap { flex: 1; display: flex; flex-direction: column; gap: 5px; }
+    .C .ep { height: 9px; margin-left: 14px; }
+    .C .gold { margin-left: 14px; font-size: var(--fs-s); }
+    .C .zone2 { position: absolute; top: 54px; right: 8px; font-size: var(--fs-s); color: var(--cream); text-shadow: var(--ol2); }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="wrap"></div>
+  <script type="module">
+    const ico = (n) => `<i class="pi pi-${n}"></i>`;
+    const hp = `<div class="bar hp"><i class="pi pi-heart badge"></i><div class="fill"></div><span class="num">16/20</span></div>`;
+    const ep = `<div class="bar ep"><i class="pi pi-ep badge"></i><div class="fill"></div><div class="ticks"></div></div>`;
+    const gold = `<span class="gold">${ico('coin')}7</span>`;
+    const gear = `<div class="gearbtn frame">${ico('gear')}</div>`;
+    const V = [
+      ['A', 'Wide stats', 'the bars get the whole width; "LLANURAS - 3" becomes a small chip under them',
+        `<div class="stats">${hp}<div class="row2">${ep}${gold}</div></div>${gear}<div class="chip">LLANURAS - 3</div>`],
+      ['B', 'Zone on top', 'a thin centred line at the very top for the zone; stats and gear below it',
+        `<div class="zonebar">LLANURAS - 3</div><div class="stats">${hp}<div class="row2">${ep}${gold}</div></div>${gear}`],
+      ['C', 'One slim strip', 'HP and energy side by side in one short strip; zone in small text under the gear',
+        `<div class="stats">${hp}<div class="epwrap">${ep}${gold}</div></div>${gear}<div class="zone2">LLANURAS - 3</div>`],
+    ];
+    document.getElementById('wrap').innerHTML = V.map(([k, t, n, h]) =>
+      `<div><div class="lbl">${k} · ${t}<small>${n}</small></div><div class="phone ${k}">${h}</div></div>`).join('');
+  </script>
+</body>
+</html>

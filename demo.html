@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Red Rumble – Hero Sprite Viewer</title>
+  <link rel="stylesheet" href="/src/style.css" />
+  <style>
+    /* demo only: pixel UI, rounded squares with chunky borders and a hard bevel */
+    #demo-ui, #view-panel, .demo-title, #demo-readout { font-family: var(--font); -webkit-font-smoothing: none; }
+    .demo-title a { border-radius: 4px; border: 2px solid #2b1a16; box-shadow: 0 3px 0 #2b1a16; }
+    #demo-ui { gap: 6px; padding-top: 22px; }
+    #demo-ui .row { gap: 6px; }
+    #demo-ui button, #view-panel button, #view-toggle {
+      padding: 6px 9px; font-size: 12px; font-weight: 700; touch-action: manipulation;
+      background: #f7ecd6; color: #2b1a16; border: 2px solid #2b1a16; border-radius: 4px;
+      box-shadow: 0 3px 0 #2b1a16; font-family: inherit;
+    }
+    #demo-ui button:active, #view-panel button:active { transform: translateY(2px); box-shadow: 0 1px 0 #2b1a16; }
+    #demo-ui #actions button { background: #e9b949; }
+    #demo-ui #dirs button, #demo-ui #weapons button { background: #c7d8e8; }
+    #demo-ui button.on, #demo-ui #actions button.on, #demo-ui #dirs button.on, #demo-ui #weapons button.on, #view-panel button.on { background: #a03c2e; color: #f7ecd6; }
+    #demo-readout {
+      position: absolute; top: 48px; left: 0; right: 0; text-align: center; pointer-events: none;
+      font-weight: 700; font-size: 12px; color: #2b1a16;
+    }
+    #view-toggle { position: absolute; top: 44px; right: 10px; z-index: 6; background: #e9b949; }
+    #view-panel {
+      position: absolute; top: 84px; right: 8px; left: 8px; max-height: 52%; overflow-y: auto; z-index: 6;
+      background: #3a2a33; border: 2px solid #2b1a16; border-radius: 4px; box-shadow: 0 4px 0 #2b1a16;
+      padding: 10px 12px; display: none; color: #f7ecd6; touch-action: pan-y;
+    }
+    #view-panel.show { display: block; }
+    #view-panel h4, #demo-ui h4 { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: #e9b949; margin: 8px 0 4px; }
+    #view-panel label { display: grid; grid-template-columns: 1fr 48px; gap: 2px 8px; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
+    #view-panel input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: #e9b949; }
+    #view-panel .v { text-align: right; opacity: 0.8; }
+    #view-panel canvas, #view-panel img { image-rendering: pixelated; display: block; background: #55414a; border: 2px solid #2b1a16; border-radius: 4px; }
+    #view-panel #frame-zoom { position: static; width: 256px; height: 224px; margin: 0 auto; }
+    #frame-name { text-align: center; font-size: 12px; margin: 4px 0 8px; }
+    #sheet { width: 100%; height: auto; }
+    #view-panel .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    #demo-keys { display: none; }
+    #demo-ui h4 { display: none; }
+
+    /* ---------- desktop: full width, buttons on the left, viewer on the right ---------- */
+    @media (min-width: 900px) and (min-aspect-ratio: 1/1) {
+      #app { width: 100vw; }
+      .demo-title { padding: 14px 20px; font-size: 20px; }
+      #demo-ui {
+        top: 58px; bottom: 14px; left: 14px; right: auto; width: 300px; padding: 12px;
+        justify-content: flex-start; overflow-y: auto; gap: 4px;
+        background: #3a2a33; border: 2px solid #2b1a16; border-radius: 4px; box-shadow: 0 4px 0 #2b1a16;
+      }
+      #demo-ui .row { justify-content: flex-start; }
+      #demo-ui button { font-size: 13px; padding: 7px 10px; }
+      #demo-ui button:hover, #view-panel button:hover { filter: brightness(1.08); }
+      #demo-ui h4 { display: block; }
+      #demo-keys { display: block; font-size: 11.5px; line-height: 1.7; color: #f7ecd6; opacity: 0.8; margin-top: 10px; }
+      #demo-keys b { background: #55414a; border-radius: 2px; padding: 0 5px; }
+      #view-toggle { display: none; }
+      #view-panel { display: block; top: 58px; bottom: 14px; right: 14px; left: auto; width: 320px; max-height: none; }
+      #demo-readout { top: 64px; font-size: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div class="demo-title">Hero sprite viewer <a href="/">play ▶</a></div>
+    <div id="demo-readout"></div>
+    <button id="view-toggle">Sprite</button>
+    <div id="view-panel">
+      <h4>Current frame</h4>
+      <canvas id="frame-zoom" width="64" height="56"></canvas>
+      <div id="frame-name"></div>
+      <h4>View</h4>
+      <div id="sliders"></div>
+      <div class="row" id="cams"></div>
+      <h4>Sprite sheet</h4>
+      <img id="sheet" alt="hero sprite sheet" />
+    </div>
+    <div id="demo-ui">
+      <h4>Expression</h4>
+      <div class="row" id="expr"></div>
+      <h4>Direction</h4>
+      <div class="row" id="dirs"></div>
+      <h4>Weapon</h4>
+      <div class="row" id="weapons"></div>
+      <h4>Animations</h4>
+      <div class="row" id="actions"></div>
+      <div id="demo-keys">
+        Keys: <b>Q</b> slash · <b>W</b> thrust · <b>E</b> overhead · <b>R</b> spin · <b>G</b> guard · <b>F</b> parry ·
+        <b>A</b>/<b>D</b> dodge · <b>H</b> hurt · <b>C</b> celebrate · <b>K</b> K.O. · <b>X</b> reset · <b>M</b> walk/run · <b>T</b> turn · <b>1–7</b> expressions<br />
+        Mouse: drag to orbit · wheel to zoom
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/src/demo.js"></script>
+</body>
+</html>

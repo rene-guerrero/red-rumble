@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>HUD mockups</title>
+  <link rel="stylesheet" href="/src/style.css" />
+  <style>
+    html, body { overflow: auto; touch-action: auto; background: #3a2a33; }
+    .wrap { display: flex; flex-direction: column; gap: 14px; padding: 10px; align-items: flex-start; zoom: 2; }
+    .col > p { min-height: 0 !important; }
+    .col { width: 390px; display: flex; flex-direction: column; gap: 10px; }
+    .col > h2 { color: var(--gold-l); font-size: var(--fs-l); text-shadow: var(--ol3); text-align: center; }
+    .col > p { color: var(--cream); font-size: var(--fs-m); text-align: center; line-height: 1.4; min-height: 44px; }
+    .scene { height: 120px; padding: 10px; background: #79c35a url(/sprites/plains-ground.png) 0 0 / 128px 128px; image-rendering: pixelated; position: relative; }
+    .pi { image-rendering: pixelated; }
+    .chip-dark { --frame: url(/ui/frame-dark.png); --fz: 2; border-style: solid; border-color: transparent;
+      border-width: 6px 6px 10px; border-image: var(--frame) 3 3 5 3 fill / 6px 6px 10px stretch; image-rendering: pixelated; }
+
+    /* ---------- A: heart badge + socket bolts ---------- */
+    .A .m-panel { width: 250px; padding: 4px 8px 2px 4px; display: flex; flex-direction: column; gap: 6px; }
+    .A .m-hp { position: relative; height: 26px; margin-left: 18px; background: var(--ink2); box-shadow: 0 0 0 2px var(--ink); }
+    .A .m-hp .m-fill { height: 100%; background: var(--red); box-shadow: inset 0 3px 0 var(--red-l), inset 0 -3px 0 var(--red-d); }
+    .A .m-hp .m-ticks { position: absolute; inset: 0; background: repeating-linear-gradient(to right, transparent 0 calc(10% - 2px), rgba(43,29,26,.45) calc(10% - 2px) 10%); }
+    .A .m-hp .m-num { position: absolute; right: 6px; top: 0; bottom: 0; display: flex; align-items: center; padding-top: 2px; color: var(--white); text-shadow: var(--ol1); font-size: var(--fs-m); }
+    .A .m-heart { position: absolute; left: -26px; top: -5px; --pi-s: 2; filter: drop-shadow(2px 0 0 var(--ink)) drop-shadow(-2px 0 0 var(--ink)) drop-shadow(0 2px 0 var(--ink)) drop-shadow(0 -2px 0 var(--ink)); }
+    .A .m-row2 { display: flex; align-items: center; justify-content: space-between; margin-left: 18px; }
+    .A .m-sockets { display: flex; gap: 4px; }
+    .A .m-sock { width: 22px; height: 22px; background: var(--ink2); box-shadow: inset 0 0 0 2px var(--ink); display: flex; align-items: center; justify-content: center; --pi-s: 1; }
+    .A .m-sock.on { background: #5a4630; box-shadow: inset 0 0 0 2px var(--ink), inset 0 2px 0 4px #6e5638; }
+    .A .m-gold { display: flex; align-items: center; gap: 4px; color: var(--gold-l); font-size: var(--fs-m); text-shadow: var(--ol1); --pi-s: 1; padding-top: 2px; }
+
+    /* ---------- B: chunky segments, separate gold chip ---------- */
+    .B .m-bar { display: flex; gap: 10px; align-items: flex-start; }
+    .B .m-panel { width: 236px; padding: 4px 6px 2px; display: flex; flex-direction: column; gap: 6px; }
+    .B .m-hp { display: flex; align-items: center; gap: 6px; --pi-s: 1; }
+    .B .m-segs { display: flex; gap: 2px; flex: 1; }
+    .B .m-seg { flex: 1; height: 18px; background: var(--ink2); box-shadow: 0 0 0 2px var(--ink); }
+    .B .m-seg.on { background: var(--red); box-shadow: 0 0 0 2px var(--ink), inset 0 3px 0 var(--red-l), inset 0 -3px 0 var(--red-d); }
+    .B .m-seg.m-half { background: linear-gradient(to right, var(--red) 0 50%, var(--ink2) 50%); box-shadow: 0 0 0 2px var(--ink), inset 0 3px 0 rgba(240,138,110,.6); }
+    .B .m-num { font-size: var(--fs-m); color: var(--white); text-shadow: var(--ol1); min-width: 34px; text-align: right; padding-top: 2px; }
+    .B .m-gems { display: flex; gap: 6px; padding-left: 22px; }
+    .B .m-gem { width: 12px; height: 12px; margin: 4px 2px; transform: rotate(45deg); background: var(--ink2); box-shadow: 0 0 0 2px var(--ink); }
+    .B .m-gem.on { background: var(--gold); box-shadow: 0 0 0 2px var(--ink), inset 3px 3px 0 var(--gold-l); }
+    .B .m-goldchip { display: flex; align-items: center; gap: 4px; padding: 2px 8px 0 4px; color: var(--gold-l); font-size: var(--fs-m); --pi-s: 1; }
+
+    /* ---------- C: no panel, floating with outlines ---------- */
+    .C .m-float { display: flex; flex-direction: column; gap: 4px; width: 220px; }
+    .C .m-top { display: flex; align-items: center; gap: 6px; }
+    .C .m-heart { --pi-s: 2; filter: drop-shadow(2px 0 0 var(--ink)) drop-shadow(-2px 0 0 var(--ink)) drop-shadow(0 2px 0 var(--ink)) drop-shadow(0 -2px 0 var(--ink)); }
+    .C .m-big { font-size: var(--fs-l); color: var(--white); text-shadow: var(--ol2); line-height: 1; padding-top: 4px; }
+    .C .m-big small { font-size: var(--fs-m); color: var(--cream-d); }
+    .C .m-hp { height: 10px; margin-left: 38px; background: var(--ink2); box-shadow: 0 0 0 2px var(--ink), 0 4px 0 var(--ink); }
+    .C .m-hp div { height: 100%; background: var(--red); box-shadow: inset 0 2px 0 var(--red-l); }
+    .C .m-bolts { display: flex; margin-left: 30px; --pi-s: 2; }
+    .C .m-bolts .pi { margin: -6px -5px; filter: drop-shadow(0 2px 0 var(--ink)); }
+    .C .m-gold { position: absolute; top: 12px; right: 12px; display: flex; align-items: center; gap: 4px; --pi-s: 2; font-size: var(--fs-l); color: var(--gold-l); text-shadow: var(--ol2); }
+    .C .m-gold .pi { filter: drop-shadow(2px 0 0 var(--ink)) drop-shadow(-2px 0 0 var(--ink)) drop-shadow(0 2px 0 var(--ink)) drop-shadow(0 -2px 0 var(--ink)); }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="wrap"></div>
+  <script type="module">
+    const ico = (n) => `<i class="pi pi-${n}"></i>`;
+    const hp = 21, max = 30, ep = 3, maxEp = 5, gold = 37;
+    const pct = (hp / max) * 100;
+    const A = `<div class="m-panel chip-dark"><div class="m-hp"><span class="m-heart">${ico('heart')}</span><div class="m-fill" style="width:${pct}%"></div><div class="m-ticks"></div><span class="m-num">${hp}/${max}</span></div>
+      <div class="m-row2"><div class="m-sockets">${Array.from({ length: maxEp }, (_, i) => `<span class="m-sock ${i < ep ? 'on' : ''}">${i < ep ? ico('ep') : ''}</span>`).join('')}</div>
+      <span class="m-gold">${ico('coin')}${gold}</span></div></div>`;
+    const segN = 6, per = max / segN;
+    const B = `<div class="m-bar"><div class="m-panel chip-dark"><div class="m-hp">${ico('heart')}<div class="m-segs">${Array.from({ length: segN }, (_, i) => {
+        const v = hp - i * per; return `<span class="m-seg ${v >= per ? 'on' : v > 0 ? 'half' : ''}"></span>`; }).join('')}</div><span class="m-num">${hp}</span></div>
+      <div class="m-gems">${Array.from({ length: maxEp }, (_, i) => `<span class="m-gem ${i < ep ? 'on' : ''}"></span>`).join('')}</div></div>
+      <div class="m-goldchip chip-dark">${ico('coin')}${gold}</div></div>`;
+    const C = `<div class="m-float"><div class="m-top"><span class="m-heart">${ico('heart')}</span><span class="m-big">${hp}<small>/${max}</small></span></div>
+      <div class="m-hp"><div style="width:${pct}%"></div></div>
+      <div class="m-bolts">${Array.from({ length: maxEp }, (_, i) => ico(i < ep ? 'ep' : 'ep-off')).join('')}</div></div>
+      <div class="m-gold">${ico('coin')}${gold}</div>`;
+    const V = [
+      ['A · Heart badge', 'Big heart on the bar, ticks every 10%. Bolts sit in sockets, gold at the end', A],
+      ['B · Chunks + gems', 'HP in 6 chunks with the number; EP as gems. Gold in its own chip', B],
+      ['C · Floating', 'No box: big outlined numbers over the scene, thin bar, gold top-right', C],
+    ];
+    document.getElementById('wrap').innerHTML = V.map(([t, n, h]) => `<div class="col ${t[0]}"><h2>${t}</h2><p>${n}</p><div class="scene">${h}</div></div>`).join('');
+  </script>
+</body>
+</html>

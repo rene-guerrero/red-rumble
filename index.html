@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#2b1d1a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Red Rumble</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app">
+    <div class="hud" id="hud">
+      <div class="hud-top">
+        <div class="pstats" id="pstats" style="display:none">
+          <div class="stat-bar hp"><i class="pi pi-heart badge"></i><div class="fill" id="hp-fill"></div><div class="ticks"></div><span class="num" id="hp-text"></span></div>
+          <div class="ep-row"><div class="stat-bar ep" id="ep"><i class="pi pi-ep badge"></i><div class="fill" id="ep-fill"></div><div class="ticks" id="ep-ticks"></div></div><span class="gold" id="gold"></span></div>
+        </div>
+        <div class="room-label" id="room-label"></div>
+        <button class="mute-btn" id="settings-btn" aria-label="Settings" data-i18n-aria="aria.settings"><i class="pi pi-gear"></i></button>
+        <button class="mute-btn menu-btn" id="menu-btn" aria-label="Pause menu" data-i18n-aria="aria.pause" style="display:none"><i class="pi pi-pause"></i></button>
+      </div>
+      <div id="ehp"></div>
+      <div class="streak" id="streak"></div>
+      <div class="cold" id="cold"></div>
+      <div class="riddle" id="riddle"></div>
+      <div class="weather" id="weather"></div>
+      <div class="toast" id="toast"></div>
+      <div class="hint" id="hint"></div>
+      <div id="numbers"></div>
+      <div class="meter" id="meter"><div class="meter-fill" id="meter-fill"></div><div class="meter-zone"></div><span data-i18n="meter">HOLD <i class="pi pi-attack"></i> · release when FULL</span></div>
+    </div>
+
+    <div class="cmd-panel" id="cmd-panel">
+      <div class="cmd-title" id="cmd-title">Your turn</div>
+      <div class="cmd-grid" id="cmd-grid"></div>
+    </div>
+
+    <div class="act-btns" id="act-btns">
+      <button class="act jump" id="btn-dodge"><i class="pi pi-dodge"></i><span data-i18n="dodge">DODGE</span></button>
+      <button class="act punch" id="btn-act"><i class="pi pi-attack" id="btn-act-icon"></i><span id="btn-act-label">ATTACK</span></button>
+    </div>
+
+    <!-- main menu -->
+    <div class="overlay title-overlay show" id="title">
+      <h1>RED<br />RUMBLE</h1>
+      <button class="big-btn" id="continue-btn" data-i18n="menu.continue" style="display:none">CONTINUE</button>
+      <button class="big-btn" id="play-btn" data-i18n="menu.newRun">NEW RUN</button>
+      <button class="mid-btn" id="gear-btn"><i class="pi pi-bag"></i> <span data-i18n="menu.gear">GEAR</span></button>
+      <div class="links">
+        <a class="link-btn" href="demo.html" data-i18n="menu.demo">character demo</a> ·
+        <a class="link-btn" href="realtime.html" data-i18n="menu.realtime">real-time prototype</a>
+      </div>
+    </div>
+
+    <div class="overlay menu-overlay" id="gear">
+      <h2 data-i18n="gear.title">Gear</h2>
+      <div class="gear-sections" id="gear-sections"></div>
+      <button class="big-btn" id="gear-back" data-i18n="gear.done">DONE</button>
+    </div>
+
+    <div class="overlay menu-overlay" id="zones">
+      <h2 data-i18n="zones.title">Choose a zone</h2>
+      <div class="zone-list" id="zone-list"></div>
+      <button class="mid-btn" id="zones-back"><i class="pi pi-back"></i> <span data-i18n="back">BACK</span></button>
+    </div>
+
+    <div class="overlay" id="pause">
+      <h2 data-i18n="pause.title">Paused</h2>
+      <p data-i18n="pause.text">Your run is saved.</p>
+      <button class="big-btn" id="resume-btn" data-i18n="pause.resume">KEEP PLAYING</button>
+      <button class="mid-btn" id="quit-btn" data-i18n="pause.quit">MAIN MENU</button>
+    </div>
+
+    <div class="overlay" id="confirm-new">
+      <h2 data-i18n="confirm.title">New run?</h2>
+      <p data-i18n="confirm.text"><b>Your saved run will be lost.</b></p>
+      <button class="big-btn" id="confirm-no" data-i18n="confirm.no">KEEP IT</button>
+      <button class="mid-btn danger-btn" id="confirm-yes" data-i18n="confirm.yes">START OVER</button>
+    </div>
+
+    <div class="overlay" id="shop">
+      <h2><i class="pi pi-seller"></i><span data-i18n="shop.title">Nomad Seller</span></h2>
+      <div class="shop-gold" id="shop-gold"></div>
+      <div class="offers" id="offers"></div>
+      <button class="mid-btn" id="shop-leave" data-i18n="shop.leave">MOVE ON</button>
+    </div>
+
+    <div class="overlay runinfo" id="runinfo">
+      <div class="runinfo-zone" id="runinfo-zone"></div>
+      <div class="runinfo-box" id="runinfo-box"></div>
+    </div>
+
+    <div class="overlay" id="paths">
+      <div class="route" id="route"></div>
+      <h2 data-i18n="path.title">Choose a path</h2>
+      <div class="path-list" id="path-list"></div>
+    </div>
+
+    <div class="overlay" id="event">
+      <div class="event-art"><img id="event-art" alt="" onerror="this.style.visibility='hidden'" onload="this.style.visibility=''" /></div>
+      <h2 id="event-title"></h2>
+      <p id="event-text"></p>
+      <div class="event-choices" id="event-choices"></div>
+    </div>
+
+    <div class="overlay" id="relic">
+      <h2 data-i18n="relic.title">Relic!</h2>
+      <div class="relic-card" id="relic-card"></div>
+      <button class="big-btn" id="relic-take" data-i18n="relic.take">TAKE</button>
+    </div>
+
+    <div class="overlay" id="choice">
+      <h2 data-i18n="choice.title">Pick a power-up</h2>
+      <div class="cards" id="cards"></div>
+    </div>
+
+    <div class="overlay" id="gameover">
+      <h1 data-i18n="over.title">GAME OVER</h1>
+      <div class="stats" id="final-stats"></div>
+      <button class="big-btn" id="retry-btn" data-i18n="mainMenu">MAIN MENU</button>
+    </div>
+
+    <div class="overlay" id="zoneclear">
+      <h1 data-i18n="clear.title">ZONE<br />CLEAR!</h1>
+      <div class="stats" id="clear-stats"></div>
+      <div class="rewards" id="rewards"></div>
+      <button class="big-btn" id="clear-btn" data-i18n="mainMenu">MAIN MENU</button>
+    </div>
+  </div>
+  <script type="module" src="/src/battle.js"></script>
+</body>
+</html>

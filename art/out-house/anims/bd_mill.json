@@ -1,0 +1,64 @@
+{
+ "frames": {
+  "bd_mill_0": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 9,
+    "h": 11
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 9,
+    "h": 11
+   },
+   "sourceSize": {
+    "w": 9,
+    "h": 11
+   },
+   "duration": 125
+  },
+  "bd_mill_1": {
+   "frame": {
+    "x": 9,
+    "y": 0,
+    "w": 9,
+    "h": 11
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 9,
+    "h": 11
+   },
+   "sourceSize": {
+    "w": 9,
+    "h": 11
+   },
+   "duration": 125
+  }
+ },
+ "meta": {
+  "app": "pxl",
+  "image": "bd_mill.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 18,
+   "h": 11
+  },
+  "scale": "1",
+  "frameTags": [
+   {
+    "name": "bd_mill",
+    "from": 0,
+    "to": 1,
+    "direction": "forward"
+   }
+  ]
+ }
+}

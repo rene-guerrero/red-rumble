@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Timing ring mockups</title>
+  <link rel="stylesheet" href="/src/style.css" />
+  <style>
+    html, body { overflow: auto; touch-action: auto; background: #3a2a33; }
+    .wrap { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+    .row { display: flex; align-items: center; gap: 10px; }
+    .row h3 { width: 210px; color: var(--gold-l); font-size: var(--fs-m); text-shadow: var(--ol2); line-height: 1.3; }
+    .row h3 small { display: block; color: var(--cream); font-size: var(--fs-s); margin-top: 4px; }
+    canvas { image-rendering: pixelated; width: 160px; height: 160px; box-shadow: 0 0 0 2px var(--ink);
+      background: #79c35a url(/sprites/plains-ground.png) 0 0 / 64px 64px; }
+    .cap { color: var(--cream); font-size: var(--fs-s); text-align: center; margin-top: 4px; }
+    .cell { display: flex; flex-direction: column; }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="wrap"></div>
+  <script type="module">
+    const S = 40; // low-res canvas, shown at 4x
+    const INK = '#2b1d1a', GOLD = '#f2b63d', GOLDL = '#ffe08a', WHITE = '#fffaf0', CREAM = '#f4e3c1', RED = '#c8463a';
+    const px = (c, x, y, col) => { c.fillStyle = col; c.fillRect(Math.round(x), Math.round(y), 1, 1); };
+    function circle(c, r, col, thick = 1, dash = 0) {
+      const cx = S / 2, cy = S / 2;
+      const steps = Math.max(24, Math.round(r * 8));
+      for (let i = 0; i < steps; i++) {
+        if (dash && Math.floor(i / dash) % 2) continue;
+        const a = (i / steps) * Math.PI * 2;
+        for (let k = 0; k < thick; k++) px(c, cx - 0.5 + Math.cos(a) * (r - k), cy - 0.5 + Math.sin(a) * (r - k), col);
+      }
+    }
+    function outlined(c, r, col, thick) { circle(c, r + 1, INK, 1); circle(c, r, col, thick); circle(c, r - thick, INK, 1); }
+
+    // A: chunky pixel ring that shrinks in steps; dashed gold target; flash at the end
+    function A(c, k) {
+      const target = 6, from = 17;
+      const r = Math.round(from - (from - target) * Math.min(1, k) );
+      circle(c, target, GOLD, 1, 2);
+      if (k < 1) outlined(c, r, WHITE, 2);
+      else { outlined(c, target + 1, GOLDL, 2); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; px(c, 19.5 + Math.cos(a) * 12, 19.5 + Math.sin(a) * 12, WHITE); } }
+    }
+    // B: four corner brackets (rounded-square UI) closing on a small square
+    function B(c, k) {
+      const t = 6, from = 17, d = Math.round(from - (from - t) * Math.min(1, k));
+      const cx = S / 2, len = 4;
+      const sq = (h, col) => { c.fillStyle = col; c.fillRect(cx - h, cx - h, h * 2, 1); c.fillRect(cx - h, cx + h - 1, h * 2, 1); c.fillRect(cx - h, cx - h, 1, h * 2); c.fillRect(cx + h - 1, cx - h, 1, h * 2); };
+      sq(t, GOLD);
+      const col = k < 1 ? WHITE : GOLDL;
+      for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        const x0 = cx + sx * d - (sx > 0 ? 2 : 0), y0 = cx + sy * d - (sy > 0 ? 2 : 0);
+        c.fillStyle = INK;
+        c.fillRect(x0 - (sx > 0 ? len - 2 : 1) - (sx > 0 ? 0 : 0), y0 - 1, len + 1, 4);
+        c.fillRect(x0 - 1, y0 - (sy > 0 ? len - 2 : 1), 4, len + 1);
+        c.fillStyle = col;
+        c.fillRect(sx > 0 ? x0 - len + 2 : x0, y0, len, 2);
+        c.fillRect(x0, sy > 0 ? y0 - len + 2 : y0, 2, len);
+      }
+      if (k >= 1) { c.fillStyle = WHITE; c.fillRect(cx - 1, cx - 1, 2, 2); }
+    }
+    // C: 8 diamonds spiralling inward, popping into a star
+    function C(c, k) {
+      const cx = S / 2, t = 5, from = 17;
+      const r = from - (from - t) * Math.min(1, k);
+      const spin = k * 1.2;
+      circle(c, t, GOLD, 1, 3);
+      if (k < 1) {
+        for (let i = 0; i < 8; i++) {
+          const a = i * Math.PI / 4 + spin;
+          const x = Math.round(cx - 0.5 + Math.cos(a) * r), y = Math.round(cx - 0.5 + Math.sin(a) * r);
+          c.fillStyle = INK; c.fillRect(x - 2, y - 1, 5, 3); c.fillRect(x - 1, y - 2, 3, 5);
+          c.fillStyle = i % 2 ? CREAM : WHITE; c.fillRect(x - 1, y, 3, 1); c.fillRect(x, y - 1, 1, 3);
+        }
+      } else {
+        c.fillStyle = INK; c.fillRect(cx - 6, cx - 2, 12, 4); c.fillRect(cx - 2, cx - 6, 4, 12);
+        c.fillStyle = GOLDL; c.fillRect(cx - 5, cx - 1, 10, 2); c.fillRect(cx - 1, cx - 5, 2, 10);
+      }
+    }
+    const STYLES = [
+      ['A · Pixel ring', 'Chunky outlined ring shrinking in steps onto a dashed gold target; flashes at the perfect moment', A],
+      ['B · Brackets', 'Four corner brackets (like the rounded-square UI) close on a small square', B],
+      ['C · Star swirl', '8 little diamonds spiral in and pop into a gold star', C],
+    ];
+    const FR = [0, 0.3, 0.6, 0.85, 1];
+    const wrap = document.getElementById('wrap');
+    for (const [title, note, fn] of STYLES) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.innerHTML = `<h3>${title}<small>${note}</small></h3>`;
+      for (const k of FR) {
+        const cell = document.createElement('div'); cell.className = 'cell';
+        const cv = document.createElement('canvas'); cv.width = cv.height = S;
+        fn(cv.getContext('2d'), k);
+        cell.append(cv);
+        const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = k === 1 ? 'PRESS!' : Math.round(k * 100) + '%';
+        cell.append(cap);
+        row.append(cell);
+      }
+      // live loop
+      const cell = document.createElement('div'); cell.className = 'cell';
+      const live = document.createElement('canvas'); live.width = live.height = S; cell.append(live);
+      const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = 'live'; cell.append(cap);
+      row.append(cell);
+      const ctx = live.getContext('2d');
+      let t0 = performance.now();
+      (function loop(now) { const k = ((now - t0) / 900) % 1.35; ctx.clearRect(0, 0, S, S); fn(ctx, Math.min(1, k)); requestAnimationFrame(loop); })(t0);
+      wrap.append(row);
+    }
+  </script>
+</body>
+</html>

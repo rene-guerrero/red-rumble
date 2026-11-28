@@ -1,0 +1,64 @@
+{
+ "frames": {
+  "flame_0": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 3,
+    "h": 5
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 3,
+    "h": 5
+   },
+   "sourceSize": {
+    "w": 3,
+    "h": 5
+   },
+   "duration": 250
+  },
+  "flame_1": {
+   "frame": {
+    "x": 3,
+    "y": 0,
+    "w": 3,
+    "h": 5
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 3,
+    "h": 5
+   },
+   "sourceSize": {
+    "w": 3,
+    "h": 5
+   },
+   "duration": 250
+  }
+ },
+ "meta": {
+  "app": "pxl",
+  "image": "flame.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 6,
+   "h": 5
+  },
+  "scale": "1",
+  "frameTags": [
+   {
+    "name": "flame",
+    "from": 0,
+    "to": 1,
+    "direction": "forward"
+   }
+  ]
+ }
+}

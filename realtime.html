@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1b1430" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Red Rumble (real-time prototype)</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app">
+    <div class="hud" id="hud">
+      <div class="hud-top">
+        <div class="hearts" id="hearts"></div>
+        <div class="room-label" id="room-label"></div>
+      </div>
+      <div class="boss-bar" id="boss-bar"><div></div></div>
+      <div class="toast" id="toast"></div>
+      <div id="numbers"></div>
+    </div>
+    <button class="dash-btn" id="dash-btn" style="display:none"><div class="cd"></div><span>DASH</span></button>
+
+    <div class="overlay title-overlay show" id="title">
+      <h1>RED<br />RUMBLE</h1>
+      <p>Drag anywhere to move. You punch automatically.<br />Clear rooms, pick power-ups, survive.</p>
+      <button class="big-btn" id="play-btn">PLAY</button>
+      <a class="link-btn" href="/demo.html">character demo</a> <a class="link-btn" href="/">turn-based version</a>
+    </div>
+
+    <div class="overlay" id="choice">
+      <h2>Pick a power-up</h2>
+      <div class="cards" id="cards"></div>
+    </div>
+
+    <div class="overlay" id="gameover">
+      <h1>K.O.</h1>
+      <div class="stats" id="final-stats"></div>
+      <button class="big-btn" id="retry-btn">TRY AGAIN</button>
+    </div>
+  </div>
+  <script type="module" src="/src/realtime.js"></script>
+</body>
+</html>

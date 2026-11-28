@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Monster close-up mockup</title>
+  <link rel="stylesheet" href="/src/style.css" />
+  <style>
+    html, body { overflow: auto; touch-action: auto; background: #3a2a33; }
+    .wrap { display: flex; gap: 22px; padding: 18px; align-items: flex-start; flex-wrap: wrap; }
+    .lbl { color: var(--gold-l); font-size: var(--fs-m); text-align: center; margin-bottom: 6px; text-shadow: var(--ol2); }
+    .note { color: var(--cream); font-size: var(--fs-s); text-align: center; margin-top: 6px; max-width: 400px; line-height: 1.4; }
+    .phone { width: 400px; height: 700px; position: relative; overflow: hidden; flex: none; box-shadow: 0 0 0 3px var(--ink);
+      background: #dfeef7 url(/sprites/snow-ground.png) 0 0 / 128px 128px; image-rendering: pixelated; }
+    .phone.land { width: 800px; height: 360px; }
+    .mon { position: absolute; image-rendering: pixelated; background: url(/sprites/snow-enemies.png) no-repeat; }
+
+    .panel { position: absolute; left: 8px; right: 8px; bottom: 10px;
+      --frame: url(/ui/frame-dark.png); border-style: solid; border-color: transparent; border-width: 9px 9px 15px;
+      border-image: var(--frame) 3 3 5 3 fill / 9px 9px 15px stretch; image-rendering: pixelated;
+      padding: 6px 8px 4px; display: flex; flex-direction: column; gap: 8px; }
+    .land .panel { left: auto; right: 12px; top: 12px; bottom: auto; width: 360px; }
+    .back { position: absolute; top: -18px; right: -6px; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center;
+      --frame: url(/ui/frame-gold.png); border-style: solid; border-color: transparent; border-width: 6px 6px 10px;
+      border-image: var(--frame) 3 3 5 3 fill / 6px 6px 10px stretch; --pi-s: 1; }
+    .name { font-size: var(--fs-l); color: var(--white); text-shadow: var(--ol2); padding-right: 40px; }
+    .name.elite { color: #ff6b5a; }
+    .hpbar { position: relative; height: 18px; background: var(--ink2); box-shadow: 0 0 0 2px var(--ink); margin-left: 22px; }
+    .hpbar .fill { height: 100%; background: var(--red); box-shadow: inset 0 3px 0 var(--red-l), inset 0 -3px 0 var(--red-d); }
+    .hpbar .num { position: absolute; right: 6px; top: 0; bottom: 0; display: flex; align-items: center; padding-top: 2px; font-size: var(--fs-m); color: var(--white); text-shadow: var(--ol1); }
+    .hpbar .badge { position: absolute; left: -22px; top: 50%; transform: translateY(-50%); --pi-s: 1; }
+    h4 { font-size: var(--fs-s); color: var(--gold-l); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 4px; }
+    .row { display: flex; flex-wrap: wrap; gap: 5px; --pi-s: 2; }
+    .slot { position: relative; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center;
+      background: var(--ink2); box-shadow: 0 0 0 2px var(--ink); }
+    .slot b { position: absolute; right: -4px; bottom: -4px; font-size: var(--fs-s); color: var(--white); background: var(--ink); padding: 2px 3px 1px; line-height: 1; }
+    .slot.sel { background: #5a4630; box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--gold-l), 0 0 0 6px var(--ink); }
+    .slot.bad { background: #3b2a4a; }
+    .desc { display: flex; align-items: center; gap: 8px; height: 50px; padding: 4px 6px 2px; background: var(--ink2); box-shadow: inset 0 0 0 2px var(--ink); --pi-s: 2; }
+    .desc .nm { font-size: var(--fs-m); color: var(--white); }
+    .desc .ds { font-size: var(--fs-s); color: var(--cream-d); margin-top: 3px; line-height: 1.3; }
+    .q { font-size: 64px; color: var(--white); text-shadow: var(--ol2); text-align: center; padding: 8px 0 4px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div>
+      <div class="lbl">A · Tap a monster on your turn</div>
+      <div class="phone">
+        <div class="mon" data-s="golem" data-f="idle_0" data-k="5" style="left:40px; top:120px"></div>
+        <div class="panel">
+          <button class="back"><i class="pi pi-back"></i></button>
+          <div class="name elite">Frost Golem</div>
+          <div class="hpbar"><i class="pi pi-heart badge"></i><div class="fill" style="width:72%"></div><span class="num">29/40</span></div>
+          <div>
+            <div class="row">
+              <span class="slot sel"><i class="pi pi-frozen"></i></span>
+              <span class="slot"><i class="pi pi-block"></i><b>2</b></span>
+              <span class="slot"><i class="pi pi-fire"></i></span>
+              <span class="slot bad"><i class="pi pi-burn"></i><b>2</b></span>
+            </div>
+          </div>
+          <div class="desc"><i class="pi pi-frozen"></i><div><div class="nm">Ice armour</div><div class="ds">Hits deal 1. Cleave, Overhead or a x3 streak shatter it</div></div></div>
+        </div>
+      </div>
+      <div class="note">Same close-up and panel as Miro's. Name in red for elites. One row of icons: what it is (ice, armour 2, elite trait) and what's on it (burning 2 turns, purple).</div>
+    </div>
+
+    <div>
+      <div class="lbl">B · Hidden monster</div>
+      <div class="phone">
+        <div class="mon" data-s="wolf" data-f="idle_0" data-k="4" style="left:70px; top:170px; filter: brightness(0.35)"></div>
+        <div class="panel">
+          <button class="back"><i class="pi pi-back"></i></button>
+          <div class="name">???</div>
+          <div class="hpbar"><i class="pi pi-heart badge"></i><div class="fill" style="width:100%; background: var(--gray)"></div><span class="num">??</span></div>
+          <div class="desc"><i class="pi pi-warn"></i><div><div class="nm">Unknown</div><div class="ds">Watch it closely</div></div></div>
+        </div>
+      </div>
+      <div class="note">Enemies that hide their bar (or anything in the blizzard) stay a mystery.</div>
+    </div>
+
+    <div>
+      <div class="lbl">C · Landscape (800 × 360)</div>
+      <div class="phone land">
+        <div class="mon" data-s="golem" data-f="idle_0" data-k="4" style="left:110px; top:50px"></div>
+        <div class="panel">
+          <button class="back"><i class="pi pi-back"></i></button>
+          <div class="name elite">Frost Golem</div>
+          <div class="hpbar"><i class="pi pi-heart badge"></i><div class="fill" style="width:72%"></div><span class="num">29/40</span></div>
+          <div class="row">
+            <span class="slot"><i class="pi pi-frozen"></i></span>
+            <span class="slot sel"><i class="pi pi-block"></i><b>2</b></span>
+            <span class="slot"><i class="pi pi-fire"></i></span>
+            <span class="slot bad"><i class="pi pi-burn"></i><b>2</b></span>
+          </div>
+          <div class="desc"><i class="pi pi-block"></i><div><div class="nm">Armour 2</div><div class="ds">Every hit deals 2 less. Lunge and Overhead go through</div></div></div>
+        </div>
+      </div>
+      <div class="note">The panel sits top-right so the monster stays in view on the left.</div>
+    </div>
+  </div>
+  <script type="module">
+    const meta = await (await fetch('/sprites/snow-enemies.json')).json();
+    for (const el of document.querySelectorAll('.mon')) {
+      const sp = meta.sprites[el.dataset.s];
+      const f = sp && sp.frames[el.dataset.f];
+      if (!f) continue;
+      const k = +el.dataset.k;
+      el.style.backgroundSize = `${meta.size[0] * k}px ${meta.size[1] * k}px`;
+      el.style.backgroundPosition = `${-f[0] * k}px ${-f[1] * k}px`;
+      el.style.width = sp.cell[0] * k + 'px';
+      el.style.height = sp.cell[1] * k + 'px';
+    }
+  </script>
+</body>
+</html>
