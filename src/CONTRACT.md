@@ -70,6 +70,11 @@ export default {
 ```
 `kit` = `{ THREE, toonMat, blobShadow, addFace(group, opts) }`.
 
+Shiny monsters (engine-only, nothing to do in a zone file): about 1 in 40 normal monsters spawns shiny.
+The engine recolours it through its sprites (`sp.hue` + `sp.tint` on `e.sprite` and every `e.layers` sprite,
+see sprite-enemy.js), so build() must create its sprites synchronously. Fields: `e.shiny` (ability:
+'gilded' | 'mirror' | 'swift' | 'lucky'), `e.shinyRounds`, `e.shinyLook`. It flees after 3 rounds.
+
 ### AttackDef
 ```js
 {

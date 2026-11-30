@@ -11,6 +11,7 @@ import {
   front, chest, anim, rootTo, recoil, fire, pick, seeded,
 } from './kit.js';
 import { PX, loadScenery, SpriteBatch, makeGround, makeSky, makeHills } from './scenery.js';
+import { DAY } from '../daytime.js';
 import { loadSpriteSheet, spriteEnemy, spriteLayer, spriteProp } from './sprite-enemy.js';
 
 // sprite sheets: public/sprites/<name>.png + .json
@@ -148,6 +149,7 @@ const slime = {
 };
 
 const slimelet = {
+  entrance: 'dig',
   name: 'Slimelet', hp: 5, atk: 2, radius: 0.48, height: 0.95, boss: false,
   build(e) { spriteEnemy(e, SHEET, 'slimelet', { burst: 0x7be3ad }).play('idle'); },
   idle: idleSlime,
@@ -287,6 +289,7 @@ const wolf = {
 const BEE_Y = 1.25; // hover height of the body's centre (the sprite is anchored at its centre)
 
 const bee = {
+  entrance: 'fly',
   name: 'Buzzlet', hp: 7, atk: 2, radius: 0.5, height: 2.1, boss: false,
   build(e) {
     spriteEnemy(e, SHEET, 'bee', { burst: 0xf0b63a }).play('fly');
@@ -864,6 +867,7 @@ const gustRally = {
 };
 
 const boss = {
+  entrance: 'rise', // the mill grows out of the field
   // about 76 px (5.2 units) from the ground to the crown, the sail tips reach higher. `height` is where
   // the HP bar goes: kept on the roof, or it would sit under the player's HUD in portrait.
   name: 'King Gustmill', hp: 70, atk: 4, radius: 1.8, height: 4.1, boss: true,
@@ -921,152 +925,413 @@ const BOSS_BASIC = [gustSailSaw, gustSacks, gustStomp];
 // =================================================================================================
 // Nothing may stand on the fight (hero home -0.9,3.0; enemy slots; boss 0.8,-3.2) or between it and the
 // two cameras (battle 1.6,8.6,15.5; title -0.7,2.2,10.5).
-const MILL = [4.6, -19]; // beyond the gate: the track leads the eye to it
-function blocked(x, z, tall) {
-  if (x > -4.8 && x < 5.8 && z > -5.8 && z < 5.6) return true; // the fight
-  if (x > -3.8 && x < 2.4 && z >= 3 && z < 14) return true; // title camera -> hero
-  if (Math.abs(z + 13.5) < 1.3) return true; // the path
-  if (Math.abs(x - 4.4) < 1.5 && z < -7.5 && z > -13) return true; // gate track
+// The land is a row of strips (CHUNK deep) along the road into the distance (-z), generated from a seed: a new
+// seed every run, so no two runs look alike. Between fights the hero walks FORWARD: every strip slides one
+// CHUNK towards the camera, the one that passes behind it is dropped and a fresh one is made far ahead, in
+// the haze (zone.travel, src/battle.js). Each strip picks a mood (meadow / farm / grove / rocky).
+const CHUNK = 16;            // strip depth = how far one walk goes
+const BEHIND = 2, AHEAD = 5;
+const WALK = 2;               // strips walked between two fights // strips kept behind / ahead of the fight's strip
+const ROAD_X = 0.5;          // the road winds around this line (the fight's middle)
+// the road's x at distance u up the road: random bends every ROAD_STEP, some smooth, some sharp zig-zags,
+// the same function for every strip so the road joins up from one strip to the next
+const ROAD_STEP = 7;
+function roadPoint(k) {
+  const r = seeded((land.seed ^ Math.imul(k + 1013, 2654435761)) >>> 0);
+  const swing = r() < 0.25 ? 0.4 : 1; // now and then a long straight bit
+  return { x: ROAD_X + (r() - 0.5) * 7 * swing, sharp: r() < 0.4 };
+}
+function roadX(u) {
+  const k = Math.floor(u / ROAD_STEP), t = u / ROAD_STEP - k;
+  const a = roadPoint(k), b = roadPoint(k + 1);
+  const e = b.sharp ? t : (1 - Math.cos(t * Math.PI)) / 2; // zig-zag or a gentle bend
+  return a.x + (b.x - a.x) * e;
+}
+const WIDE = 70;             // strips reach this far to each side (the camera can turn a lot)
+const MOODS = {
+  meadow: { trees: 16, bushes: 8, rocks: 3, grass: 80, flowers: 24, hay: [1, 3], pens: [0, 1], pasture: 0.3, mill: 0.12 },
+  farm:   { trees: 10, bushes: 5, rocks: 2, grass: 60, flowers: 8,  hay: [4, 8], pens: [1, 2], pasture: 0.7, mill: 0.45 },
+  grove:  { trees: 30, bushes: 10, rocks: 4, grass: 60, flowers: 6, hay: [0, 2], pens: [0, 0], pasture: 0.05, mill: 0.05 },
+  rocky:  { trees: 8,  bushes: 4, rocks: 16, grass: 45, flowers: 5, hay: [1, 2], pens: [0, 1], pasture: 0.15, mill: 0.08 },
+};
+const MOOD_KEYS = Object.keys(MOODS);
+
+/** where nothing may stand, in strip-local coordinates (the fight happens on whichever strip is centred) */
+function blockedIn(f, x, z, tall) {
+  const rx = roadX(f.u - z);
+  if (x > -5.6 && x < 6.6 && z > -5.8 && z < 5.6) return true; // the fight
+  if (Math.abs(x - rx) < 1.6) return true; // the road
   if (!tall) return false;
-  if (z > 5) return true; // nothing big next to the cameras
-  if (z > -6.6 && Math.abs(x - 0.5) < 8) return true; // keeps the battle view open
-  if (Math.abs(z + 9.5) < 0.8) return true; // fence line
-  if (Math.abs(x - MILL[0]) < 3.4 && z < MILL[1] + 3 && z > MILL[1] - 3) return true; // windmill
+  if (Math.abs(x - ROAD_X) < 7 && z > -6.6) return true; // keeps the battle view open (every strip is the fight's once)
+  if (Math.abs(x - rx) < 3.2) return true; // trees keep off the road's edges
+  for (const p of [...f.pens, ...f.pastures]) { // fenced fields: nothing tall on their fences or inside them
+    if (x > p.x0 - 0.8 && x < p.x1 + 0.8 && z > p.z0 - 0.8 && z < p.z1 + 0.8) return true;
+  }
+  if (f.mill && Math.abs(x - f.mill[0]) < 3.4 && Math.abs(z - f.mill[1]) < 3) return true; // windmill
   return false;
 }
 
-function buildScenery(root, s) {
-  const rnd = seeded(1187);
+/** one strip of land, centred on z = 0 of its group; `bias` = this run's taste in moods */
+function buildChunk(s, seed, bias, idx) {
+  const rnd = seeded(seed);
   const snap = (v) => Math.round(v / PX) * PX;
-  root.add(makeSky(null, { bottom: -17 }), makeHills(s.tex.hills, { repeats: 15 }), makeGround(s.tex.ground, PX * 64 * 34));
+  const H = CHUNK / 2;
+  const rz = () => lerp(-H, H, rnd());
+  const side = () => (rnd() < 0.5 ? -1 : 1);
+  let r = rnd() * bias.reduce((a, b) => a + b, 0), mi = 0;
+  while (mi < bias.length - 1 && (r -= bias[mi]) > 0) mi++;
+  const M = MOODS[MOOD_KEYS[mi]];
+  const f = { mill: null, pens: [], pastures: [], u: idx * CHUNK }; // u: this strip's distance up the road
+  if (rnd() < M.mill) f.mill = [ROAD_X + side() * lerp(13, 22, rnd()), lerp(-4, 4, rnd())];
 
   const decals = new SpriteBatch(s, { depthWrite: false, renderOrder: -4 });
   const props = new SpriteBatch(s);
-  const clouds = new SpriteBatch(s, { fog: false, tilt: 0, px: 0.26, renderOrder: -8, tint: 'cloud' });
-  // night: the mill's window (its dark-window colour, art key "x") lights up
   const lights = new SpriteBatch(s, { fog: false, renderOrder: 1, glow: { key: 0x3a2a3a, color: 0xffd36a } });
-  const flat = (name, x, z, scale = 1) => decals.add(name, snap(x), 0.01, snap(z), { mode: 'flat', scale });
-  const taken = []; // [x, z, r] of big props
-  const free = (x, z, r) => !taken.some((t) => Math.hypot(t[0] - x, t[1] - z) < t[2] + r);
-
-  // ---- path behind the fence, a gate track down to the arena, a few bare patches ----
-  for (let i = -9; i <= 9; i++) flat('path', i * PX * 64, -13.5);
-  flat('dirt_a', 4.4, -12.1); flat('dirt_a', 4.3, -10.8); flat('dirt_b', 4.5, -9.5); flat('dirt_b', 4.1, -8.4);
-  for (const [n, x, z] of [['dirt_c', -9.5, 1.5], ['dirt_b', 8.2, 2.6], ['dirt_a', 9.5, -3.4], ['dirt_b', -7.2, -6.6],
-    ['dirt_c', 16, -6], ['dirt_a', -17, -4], ['dirt_b', 6.5, 8.5], ['dirt_a', -6.5, 9], ['dirt_c', -22, -19], ['dirt_a', 19, -18]]) flat(n, x, z);
-
-  // ---- fence along the back with a gate ----
+  const flat = (name, x, z, scale = 1, yaw = 0) => decals.add(name, snap(x), 0.01, snap(z), { mode: 'flat', scale, yaw });
+  const taken = [];
+  const free = (x, z, rr) => !taken.some((t) => Math.hypot(t[0] - x, t[1] - z) < t[2] + rr);
+  const blocked = (x, z, tall) => blockedIn(f, x, z, tall);
+  // a fence line: `keep(i)` says which panel slots stay; runs shorter than 3 panels are dropped (no lonely
+  // bits) and every run ends in an upright post at both ends. along = 'x' (across the land) or 'z'.
   const FW = PX * 32;
-  for (let i = -13; i <= 12; i++) {
-    const x = (i + 0.5) * FW;
-    if (x > 2.2 && x < 6.6) continue;
-    props.add('fence', x, 0, -9.5, { mode: 'panel' });
+  const fenceLine = (along, fixed, from, to, keep, minRun = 3) => {
+    const n = Math.floor((to - from) / FW);
+    const yaw = along === 'z' ? Math.PI / 2 : 0;
+    const at = (c) => (along === 'x' ? [c, fixed] : [fixed, c]);
+    let run = [];
+    const flush = () => {
+      if (run.length >= minRun) {
+        for (const c of run) { const [x, z] = at(c); props.add('fence', x, 0, z, { mode: 'panel', yaw }); }
+        for (const c of [run[0] - FW / 2, run[run.length - 1] + FW / 2]) { const [x, z] = at(c); props.add('fence_post', x, 0, z + (along === 'x' ? 0.01 : 0), { mode: 'panel', yaw }); }
+      }
+      run = [];
+    };
+    for (let i = 0; i < n; i++) {
+      const c = from + (i + 0.5) * FW;
+      if (keep(c)) run.push(c); else flush();
+    }
+    flush();
+  };
+
+  // the road into the distance (tiles line up from strip to strip) and bare patches
+  const PW = PX * 64;
+  for (let z = -H; z < H; z += PW * 0.3) {
+    const x = roadX(f.u - z), slope = (roadX(f.u - z - 0.5) - roadX(f.u - z + 0.5));
+    flat('path', x, z, 1, Math.PI / 2 + Math.atan2(slope, 1)); // overlapping tiles follow the bends
   }
-  for (const x of [FW, FW * 3]) props.add('fence_post', x, 0, -9.49, { mode: 'panel' });
-  props.add('sign', 7.3, 0, -9.1);
-  flat('shadow_s', 7.3, -9.05);
-
-  // ---- the windmill (a hint of who rules these plains) ----
-  const [MX, MZ] = MILL;
-  flat('shadow', MX + 0.2, MZ + 0.2, 1.7);
-  props.add('mill', MX, 0, MZ);
-  lights.add('mill', MX, 0, MZ + 0.04);
-  props.add('sails', MX, (50 - 32) * PX, MZ + 0.15, { frames: 4, fps: 5 });
-
-  // ---- hay ----
-  for (const [x, y, z] of [[7.0, 0, -7.4], [8.7, 0, -6.9], [7.85, 17 * PX, -7.2], [-8.9, 0, -4.2], [-13.5, 0, -11.2]]) {
-    props.add('hay', x, y, z);
-    if (!y) flat('shadow', x, z + 0.15, 1.0);
+  for (let i = 0, n = 2 + Math.floor(rnd() * 4); i < n; i++) {
+    const x = lerp(-WIDE, WIDE, rnd()), z = rz();
+    if (!blocked(x, z, false)) flat(['dirt_a', 'dirt_b', 'dirt_c'][Math.floor(rnd() * 3)], x, z);
+  }
+  // FENCES are always whole rectangles; where two meet it's a T, never an X.
+  // 1) a pasture the road runs through: one big field across the strip, with a wide gate front and back
+  //    where the road (and Miro, who walks at x = -0.9) goes through, and a side gate for the monsters
+  if (rnd() < M.pasture) {
+    const x0 = ROAD_X - lerp(9, 17, rnd()), x1 = ROAD_X + lerp(9, 17, rnd());
+    const z0 = lerp(-H + 0.2, -6.4, rnd()), z1 = lerp(5.9, H - 0.2, rnd());
+    const gateAt = (z) => { const r = roadX(f.u - z); return [Math.min(r, -0.9) - 1.9, Math.max(r, -0.9) + 1.9]; };
+    const [b0, b1] = gateAt(z0), [c0, c1] = gateAt(z1);
+    fenceLine('x', z0, x0, x1, (x) => x < b0 || x > b1, 1);
+    fenceLine('x', z1, x0, x1, (x) => x < c0 || x > c1, 1);
+    fenceLine('z', x0, z0, z1, () => true);
+    fenceLine('z', x1, z0, z1, (z) => z < -4.8 || z > 1.8, 1); // the side gate where monsters come in
+    // grazing hay inside, away from the road and the fight (placed before the field counts as taken)
+    for (let h = 0, k = 1 + Math.floor(rnd() * 4), tries = 0; h < k && tries < 20; tries++) {
+      const hx = lerp(x0 + 1.4, x1 - 1.4, rnd()), hz = lerp(z0 + 1.2, z1 - 1.2, rnd());
+      if (blocked(hx, hz, true)) continue;
+      props.add('hay', hx, 0, hz); flat('shadow', hx, hz + 0.15, 1.0);
+      h++;
+    }
+    f.pastures.push({ x0, x1, z0, z1 });
+  }
+  // 2) fields beside the road: big rectangles a few steps off the verge, gate facing the road;
+  //    big ones may get an inner fence that meets the outer one in a T
+  const pens = M.pens[0] + Math.floor(rnd() * (M.pens[1] - M.pens[0] + 1));
+  for (let i = 0, tries = 0; i < pens && tries < 40; tries++) {
+    const nx = 6 + Math.floor(rnd() * 7), nz = 4 + Math.floor(rnd() * 3); // 13-26 wide, 9-13 deep
+    const w = nx * FW, d = nz * FW;
+    const sd = side();
+    const z0 = lerp(-H + 0.2, H - 0.2 - d, rnd()), z1 = z0 + d;
+    // a few steps off the road's edge at its nearest point along the field
+    let edge = sd > 0 ? -1e9 : 1e9;
+    for (let z = z0; z <= z1; z += 0.8) { const r = roadX(f.u - z); edge = sd > 0 ? Math.max(edge, r) : Math.min(edge, r); }
+    const near = edge + sd * lerp(3.2, 5.5, rnd());
+    const x0 = sd > 0 ? near : near - w, x1 = x0 + w;
+    const hit = (ax0, ax1, az0, az1) => x1 > ax0 && x0 < ax1 && z1 > az0 && z0 < az1;
+    if (hit(-6.6, 7.6, -6.6, 6.4)) continue; // the fight
+    if (hit(-3.2, 1.4, -H, H)) continue; // Miro's own line
+    if ([...f.pens, ...f.pastures].some((q) => hit(q.x0 - 1.5, q.x1 + 1.5, q.z0 - 1.5, q.z1 + 1.5))) continue; // fields keep apart
+    if (f.mill && hit(f.mill[0] - 3.5, f.mill[0] + 3.5, f.mill[1] - 3.5, f.mill[1] + 3.5)) continue;
+    f.pens.push({ x0, x1, z0, z1 });
+    const gate = 1 + Math.floor(rnd() * (nz - 2)); // a panel left out of the side that faces the road
+    const gx = sd > 0 ? x0 : x1;
+    fenceLine('x', z0, x0, x1, () => true);
+    fenceLine('x', z1, x0, x1, () => true);
+    fenceLine('z', gx, z0, z1, (z) => Math.floor((z - z0) / FW) !== gate, 1);
+    fenceLine('z', sd > 0 ? x1 : x0, z0, z1, () => true);
+    if (nx >= 9 && rnd() < 0.5) fenceLine('z', x0 + Math.floor(nx / 2) * FW, z0, z1, () => true); // inner T fence
+    if (rnd() < 0.75) {
+      for (let h = 0, k = 2 + Math.floor(rnd() * 4); h < k; h++) {
+        const hx = lerp(x0 + 1.2, x1 - 1.2, rnd()), hz = lerp(z0 + 1.2, z1 - 1.2, rnd());
+        props.add('hay', hx, 0, hz); flat('shadow', hx, hz + 0.15, 1.0);
+      }
+    }
+    i++;
+  }
+  // a windmill off to one side
+  if (f.mill) {
+    const [mx, mz] = f.mill;
+    flat('shadow', mx + 0.2, mz + 0.2, 1.7);
+    props.add('mill', mx, 0, mz);
+    lights.add('mill', mx, 0, mz + 0.04);
+    props.add('sails', mx, (50 - 32) * PX, mz + 0.15, { frames: 4, fps: 4 + rnd() * 3 });
+    taken.push([mx, mz, 3]);
+  }
+  // hay, in little stacks by the road
+  const hayN = M.hay[0] + Math.floor(rnd() * (M.hay[1] - M.hay[0] + 1));
+  for (let i = 0, tries = 0; i < hayN && tries < 80; tries++) {
+    const x = ROAD_X + side() * lerp(7.5, 28, rnd() ** 1.3), z = rz();
+    if (blocked(x, z, true) || !free(x, z, 1.2)) continue;
+    props.add('hay', x, 0, z);
+    flat('shadow', x, z + 0.15, 1.0);
+    if (rnd() < 0.3) props.add('hay', x + 0.85, 17 * PX, z + 0.2);
     taken.push([x, z, 1.2]);
+    i++;
   }
-
-  // ---- trees ----
+  // trees: thicker near the road's edges, thinning out to the sides
   const TREES = [['tree_oak', 1.9, 1.35], ['tree_round', 1.3, 1.0], ['tree_poplar', 0.9, 0.7]];
-  const tree = (x, z, kind) => {
-    const [name, r, sh] = TREES[kind ?? (rnd() < 0.45 ? 0 : rnd() < 0.65 ? 1 : 2)];
-    if (blocked(x, z, true) || !free(x, z, r * 0.8)) return false;
+  const tree = (x, z) => {
+    const [name, rr, sh] = TREES[rnd() < 0.45 ? 0 : rnd() < 0.65 ? 1 : 2];
+    if (blocked(x, z, true) || !free(x, z, rr * 0.8)) return false;
     props.add(name, x, 0, z, { sway: 1.2 });
     flat('shadow', x + 0.15, z + 0.1, sh);
-    taken.push([x, z, r * 0.8]);
+    taken.push([x, z, rr * 0.8]);
     return true;
   };
-  // framing trees, placed by hand
-  for (const [x, z, k] of [[-9.6, -11.4, 0], [10.4, -11.2, 1], [-11.5, -5.5, 1], [12.6, -2.6, 0], [-13.4, 1.2, 0],
-    [10.2, 2.4, 2], [-19, -11.5, 2], [17.5, -11.3, 0], [0.6, -16.6, 1], [9, -16.5, 2], [-11, -17, 0]]) tree(x, z, k);
-  // the back, beyond the path
-  for (let n = 0, tries = 0; n < 34 && tries < 600; tries++) if (tree(lerp(-40, 40, rnd()), lerp(-34, -15.2, rnd()))) n++;
-  // the sides
-  for (let n = 0, tries = 0; n < 16 && tries < 400; tries++) {
-    const side = rnd() < 0.5 ? -1 : 1;
-    if (tree(side * lerp(10, 36, rnd()), lerp(-8.4, 4.5, rnd()))) n++;
-  }
-
-  // ---- bushes and rocks ----
+  for (let n = 0, tries = 0; n < M.trees && tries < 300; tries++) if (tree(ROAD_X + side() * lerp(7, 40, rnd() ** 1.4), rz())) n++;
+  // the far sides: a looser belt of woods so turning the camera never shows an empty world
+  for (let n = 0, tries = 0; n < 10 + M.trees * 0.4 && tries < 200; tries++) if (tree(ROAD_X + side() * lerp(38, WIDE, rnd()), rz())) n++;
+  // bushes and rocks
   const bush = (x, z, name) => {
     props.add(name, x, 0, z, { sway: 0.8 });
     flat('shadow', x + 0.1, z + 0.05, name === 'bush_a' ? 0.8 : 0.6);
     taken.push([x, z, 0.9]);
   };
-  for (const [x, z] of [[-6.6, -8.9], [9.2, -8.8], [-3.2, -10.6], [12.8, -10.4]]) if (free(x, z, 0.6)) bush(x, z, 'bush_a'); // along the fence
-  for (let n = 0, tries = 0; n < 26 && tries < 500; tries++) {
-    const x = lerp(-34, 34, rnd()), z = lerp(-30, 4.8, rnd());
+  for (let n = 0, tries = 0; n < M.bushes && tries < 200; tries++) {
+    const x = lerp(-WIDE, WIDE, rnd()), z = rz();
     if (blocked(x, z, true) || !free(x, z, 0.9)) continue;
     bush(x, z, rnd() < 0.6 ? 'bush_a' : 'bush_b');
     n++;
   }
-  for (let n = 0, tries = 0; n < 22 && tries < 500; tries++) {
-    const x = lerp(-32, 32, rnd()), z = lerp(-28, 4.8, rnd());
-    const big = rnd() < 0.25;
-    if (blocked(x, z, true) || !free(x, z, 0.7)) continue; // rocks keep out of the view lines like the tall props
-    const name = big ? 'rock_c' : rnd() < 0.55 ? 'rock_a' : 'rock_b';
+  for (let n = 0, tries = 0; n < M.rocks && tries < 200; tries++) {
+    const x = lerp(-WIDE, WIDE, rnd()), z = rz();
+    if (blocked(x, z, true) || !free(x, z, 0.7)) continue;
+    const name = rnd() < 0.25 ? 'rock_c' : rnd() < 0.55 ? 'rock_a' : 'rock_b';
     props.add(name, x, 0, z);
     flat(name === 'rock_b' ? 'shadow_s' : 'shadow', x + 0.1, z + 0.05, name === 'rock_c' ? 0.95 : name === 'rock_a' ? 0.65 : 1);
     taken.push([x, z, 0.7]);
     n++;
   }
-
-  // ---- grass tufts and flowers (short: allowed anywhere but the fight itself) ----
+  // grass and flowers (short: anywhere but the fight and the road), denser near the road
   const GRASS = ['grass_a', 'grass_b', 'grass_c'];
-  for (let n = 0, tries = 0; n < 300 && tries < 2000; tries++) {
-    // denser around the arena, thinning out with distance
-    const a = rnd() * PI * 2, r = 5 + 34 * rnd() ** 1.6;
-    const x = Math.cos(a) * r * 1.25, z = Math.sin(a) * r - 4;
-    if (z > 6 || blocked(x, z, false)) continue; // not right under the (title) camera
+  for (let n = 0, tries = 0; n < M.grass && tries < 600; tries++) {
+    const x = ROAD_X + side() * lerp(1.5, WIDE, rnd() ** 1.6), z = rz();
+    if (blocked(x, z, false)) continue;
     props.add(GRASS[Math.floor(rnd() * 3)], x, 0, z, { sway: 1 });
     n++;
   }
   const FLOWERS = ['flower_white', 'flower_pink', 'flower_yellow', 'flower_purple', 'flower_red', 'flower_blue'];
-  for (let n = 0, tries = 0; n < 46 && tries < 600; tries++) {
-    const a = rnd() * PI * 2, r = 5.5 + 26 * rnd() ** 1.5;
-    const cx = Math.cos(a) * r * 1.2, cz = Math.sin(a) * r - 3;
-    if (cz > 5.5 || blocked(cx, cz, false)) continue;
+  for (let n = 0, tries = 0; n < M.flowers && tries < 300; tries++) {
+    const cx = ROAD_X + side() * lerp(1.6, 30, rnd() ** 1.4), cz = rz();
+    if (blocked(cx, cz, false)) continue;
     const name = FLOWERS[Math.floor(rnd() * FLOWERS.length)];
-    const count = 1 + Math.floor(rnd() * 4);
-    for (let i = 0; i < count; i++) {
+    for (let i = 0, k = 1 + Math.floor(rnd() * 4); i < k; i++) {
       const x = cx + (rnd() - 0.5) * 1.3, z = cz + (rnd() - 0.5) * 0.9;
       if (!blocked(x, z, false)) props.add(name, x, 0, z, { sway: 1 });
     }
     n++;
   }
 
-  // ---- clouds: low over the horizon, drifting in whole pixels ----
-  const CLOUDS = ['cloud_c', 'cloud_a', 'cloud_a', 'cloud_b', 'cloud_b', 'cloud_d'];
-  for (let i = 0; i < 13; i++) {
-    const k = i % CLOUDS.length;
-    clouds.add(CLOUDS[k], lerp(-74, 74, rnd()), lerp(4.5, 9, rnd()) + k * 2.2 + (i > 6 ? 9 : 0), lerp(-60, -78, rnd()),
-      { drift: 0.22 + rnd() * 0.3 + k * 0.03, range: 76 });
+  // the road's verges: tufts, flowers and the odd bush right along both edges
+  for (let z = -H; z < H; z += 0.45) {
+    const rxz = roadX(f.u - z);
+    for (const sd of [-1, 1]) {
+      if (rnd() < 0.55) {
+        const x = rxz + sd * lerp(1.7, 3.4, rnd()), zz = z + (rnd() - 0.5) * 0.4;
+        if (blocked(x, zz, false)) continue;
+        const k = rnd();
+        if (k < 0.62) props.add(GRASS[Math.floor(rnd() * 3)], x, 0, zz, { sway: 1 });
+        else if (k < 0.9) props.add(FLOWERS[Math.floor(rnd() * FLOWERS.length)], x, 0, zz, { sway: 1 });
+        else if (!blocked(x + sd * 0.8, zz, true)) { props.add('bush_b', x + sd * 0.8, 0, zz, { sway: 0.8 }); flat('shadow', x + sd * 0.9, zz + 0.05, 0.6); }
+      }
+    }
   }
 
-  root.add(decals.build(), props.build(), clouds.build(), lights.build());
+  const g = new THREE.Group();
+  for (const b of [decals, props, lights]) if (b.items.length) g.add(b.build());
+  return g;
 }
+
+// sky, hills, ground and clouds stay; the strips come and go
+const land = { s: null, root: null, ground: null, hills: null, chunks: [], seed: 1, bias: [1, 1, 1, 1], next: 0 };
+function buildBackdrop(root, s) {
+  const rnd = seeded(1187);
+  land.ground = makeGround(s.tex.ground, PX * 64 * 56);
+  land.hills = makeHills(s.tex.hills, { radius: 96, repeats: 28 });
+  root.add(makeSky(null, { radius: 130, bottom: -24 }), land.hills, land.ground);
+}
+function disposeChunk(g) {
+  land.root.remove(g);
+  g.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+}
+// strip i (0 = the first kept, behind the camera) sits at z = (BEHIND - i) * CHUNK: behind is +z, ahead is -z
+const placeChunks = (d = 0) => land.chunks.forEach((g, i) => { g.position.z = (BEHIND - i) * CHUNK + d; });
+/** pixel clouds made up on the spot: a few puffy shapes per run, never the same set twice */
+function cloudAtlas(rnd) {
+  const W = 256, Hh = 128, c = document.createElement('canvas');
+  c.width = W; c.height = Hh;
+  const g = c.getContext('2d');
+  const frames = {};
+  let cx = 1, cy = 1, rowH = 0;
+  for (let n = 0; n < 9; n++) {
+    const w = 22 + Math.floor(rnd() * 36), h = 8 + Math.floor(rnd() * 10);
+    if (cx + w + 1 > W) { cx = 1; cy += rowH + 1; rowH = 0; }
+    // a row of overlapping puffs on a flat bottom
+    const puffs = [];
+    for (let x = 3; x < w - 3; x += 3 + rnd() * 5) puffs.push([x, h - 2 - rnd() * (h - 4) * Math.sin((x / w) * Math.PI), 2 + rnd() * (h * 0.45)]);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let inside = false;
+      for (const [px, py, pr] of puffs) if ((x - px) ** 2 + (y - py) ** 2 <= pr * pr) { inside = true; break; }
+      if (!inside || y > h - 2) continue;
+      g.fillStyle = y > h - 4 ? '#dfe8f4' : '#ffffff'; // a soft grey belly
+      g.fillRect(cx + x, cy + y, 1, 1);
+    }
+    frames['c' + n] = [cx, cy, w, h];
+    cx += w + 1;
+    rowH = Math.max(rowH, h);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return { atlas: tex, frames, size: [W, Hh] };
+}
+function buildClouds(rnd) {
+  if (land.clouds) { land.root.remove(land.clouds); land.clouds.geometry.dispose(); land.clouds.material.dispose(); land.cloudAtlas?.atlas.dispose(); }
+  land.cloudAtlas = cloudAtlas(rnd);
+  const b = new SpriteBatch(land.cloudAtlas, { fog: false, tilt: 0, px: 0.3, renderOrder: -8, tint: 'cloud' });
+  for (let i = 0; i < 16; i++) {
+    b.add('c' + Math.floor(rnd() * 9), lerp(-90, 90, rnd()), lerp(6, 24, rnd()), lerp(-70, -95, rnd()),
+      { drift: 0.2 + rnd() * 0.4, range: 92, scale: 0.7 + rnd() * 0.9 });
+  }
+  land.clouds = b.build();
+  land.root.add(land.clouds);
+}
+
+// ---- birds: now and then a little flock crosses the sky (daytime only) -------------------------------
+function birdTexture() {
+  const c = document.createElement('canvas');
+  c.width = 14; c.height = 5;
+  const g = c.getContext('2d');
+  g.fillStyle = '#3a3044';
+  // frame 0: wings up (a V), frame 1: wings level
+  for (const [x, y] of [[0, 0], [1, 1], [2, 2], [3, 3], [4, 2], [5, 1], [6, 0]]) g.fillRect(x, y, 1, 1);
+  for (const [x, y] of [[7, 2], [8, 2], [9, 3], [10, 3], [11, 2], [12, 2], [13, 3]]) g.fillRect(x, y, 1, 1);
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = t.minFilter = THREE.NearestFilter;
+  t.generateMipmaps = false;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+function buildBirds() {
+  const base = birdTexture();
+  const flock = [];
+  for (let i = 0; i < 6; i++) {
+    const tex = base.clone();
+    tex.repeat.set(0.5, 1);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, fog: false, transparent: true, alphaTest: 0.5 }));
+    sp.scale.set(1.4, 0.5, 1);
+    sp.visible = false;
+    sp.renderOrder = -7;
+    land.root.add(sp);
+    flock.push(sp);
+  }
+  let next = performance.now() / 1000 + 4, run = null;
+  // ticked from the ground's draw call (hidden sprites get none)
+  land.ground.onBeforeRender = () => {
+    const t = performance.now() / 1000;
+    if (!run && t > next && DAY.night.value < 0.5) {
+      const dir = Math.random() < 0.5 ? 1 : -1, n = 3 + Math.floor(Math.random() * 4);
+      run = { t0: t, dir, n, y: 12 + Math.random() * 10, z: -45 - Math.random() * 30, speed: 5 + Math.random() * 4, ph: Math.random() * 6 };
+    }
+    if (!run) return;
+    const age = t - run.t0, x = -run.dir * 110 + run.dir * age * run.speed;
+    flock.forEach((b, i) => {
+      b.visible = i < run.n;
+      const row = Math.ceil(i / 2), sideOff = i % 2 ? 1 : -1; // a loose V
+      b.position.set(x - run.dir * row * 2.2, run.y - row * 0.6 + Math.sin(age * 2 + i) * 0.3, run.z + sideOff * row * 1.6);
+      b.material.map.offset.x = Math.floor((age + i * 0.13) / 0.18) % 2 ? 0.5 : 0; // flap
+      b.material.map.repeat.x = run.dir > 0 ? 0.5 : -0.5;
+      if (run.dir < 0) b.material.map.offset.x += 0.5; // mirrored when flying left
+    });
+    if (Math.abs(x) > 115 && age > 2) { run = null; flock.forEach((b) => { b.visible = false; }); next = t + 10 + Math.random() * 25; }
+  };
+}
+
+/** a fresh land for a new run */
+function resetLand(seed) {
+  if (!land.s) return;
+  for (const g of land.chunks) disposeChunk(g);
+  land.seed = seed >>> 0;
+  buildClouds(seeded(land.seed ^ 0x51ed27));
+  const rnd = seeded(land.seed ^ 0x9e3779b9);
+  land.bias = MOOD_KEYS.map(() => 0.3 + rnd() * 1.4); // this run's taste
+  land.chunks = [];
+  land.next = 0;
+  for (let i = 0; i <= BEHIND + AHEAD; i++) {
+    const g = buildChunk(land.s, land.seed + 7919 * land.next, land.bias, land.next++);
+    land.root.add(g);
+    land.chunks.push(g);
+  }
+  placeChunks();
+}
+let walkBase = 0;
+/** walking on: start (adds the strip far ahead), k = 0..1 along the way, end (drops the one behind the camera) */
+const travel = {
+  ready: () => !!land.s,
+  distance: CHUNK * WALK, // how far one walk goes (src/battle.js moves the next monsters with the land)
+  start() {
+    if (!land.s) return;
+    for (let i = 0; i < WALK; i++) {
+      const g = buildChunk(land.s, land.seed + 7919 * land.next, land.bias, land.next++);
+      land.root.add(g);
+      land.chunks.push(g);
+    }
+    placeChunks();
+    walkBase = land.ground.material.map.offset.y;
+  },
+  step(k) {
+    if (!land.s) return;
+    const d = k * CHUNK * WALK;
+    placeChunks(d); // everything comes towards the camera
+    const tex = land.ground.material.map;
+    tex.offset.y = walkBase + d / (tex.image.width * PX); // the ground slides with the props
+  },
+  end() {
+    if (!land.s) return;
+    for (let i = 0; i < WALK; i++) disposeChunk(land.chunks.shift());
+    placeChunks();
+  },
+};
 
 let scenery = null; // built once, re-attached on every setupZone
 function decorate(group) {
   if (!scenery) {
     scenery = new THREE.Group();
     const root = scenery;
+    land.root = root;
     loadScenery('plains', ['ground', 'hills']) // the sky is painted per time of day: src/daytime.js
-      .then((s) => buildScenery(root, s))
+      .then((s) => { land.s = s; buildBackdrop(root, s); buildBirds(); resetLand(Math.random() * 2 ** 32); })
       .catch((err) => console.error('plains scenery failed', err));
   }
   group.add(scenery);
@@ -1092,6 +1357,10 @@ export default {
   theme: { grass: 0x7cc45a, grass2: 0x72bb55, rock: 0x9c98a0, tree: 0x43984a, sky: 0xd8f0fc },
   pixelScenery: true, // decorate() brings its own ground, sky and hills
   decorate,
+  fog: [40, 105], // see far down the road
+  // procedural land: a new one every run, and the hero walks on between fights (src/battle.js)
+  newLand: (seed) => resetLand(seed),
+  travel,
   battles: 6,
   encounter(n) {
     const row = ENCOUNTERS[Math.max(1, Math.min(ENCOUNTERS.length, n | 0)) - 1];

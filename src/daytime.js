@@ -220,6 +220,14 @@ const MOON = [
 ];
 const MOON_PAL = { k: [0xa9, 0xb4, 0xe6], a: [0xf8, 0xf4, 0xdc], b: [0xd2, 0xd6, 0xee] };
 let night = null;
+// walking on between fights (src/battle.js walkOn, zones with `travel`): the fireflies stay where they are
+// in the world, slide towards the camera with the land and leave as they pass it; once there, new ones blink in
+const walk = { off: 0, arrived: -Infinity, shown: [] };
+/** offset = how far the land has come (+z) so far; call with null when the walk is over */
+export function daytimeWalk(offset) {
+  if (offset == null) { walk.off = 0; walk.arrived = performance.now() / 1000; }
+  else walk.off = offset || 1e-6; // stays "walking" at the very first step too
+}
 function buildNight() {
   const g = new THREE.Group();
   // moon: a pixel disc at the sky's texel size, low enough to be in the battle view
@@ -242,12 +250,13 @@ function buildNight() {
   g.add(moon);
 
   // fireflies: square points that drift and blink, kept off the fight itself
-  const N = 22, pos = new Float32Array(N * 3), seeds = [];
+  const N = 34, pos = new Float32Array(N * 3), seeds = [];
   let s = 4711;
   const rnd = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
   while (seeds.length < N) {
-    const x = -15 + 30 * rnd(), z = -9 + 13 * rnd();
-    if (x > -4.5 && x < 5.5 && z > -5.5) continue;
+    // all around the fight, behind and in front of Miro too; only the camera's own spot stays clear
+    const x = -18 + 36 * rnd(), z = -12 + 22 * rnd();
+    if (z > 7 && Math.abs(x - 1.5) < 4) continue;
     seeds.push([x, 0.35 + 1.3 * rnd(), z, rnd() * 6.28, 0.5 + rnd(), 3 + 4 * rnd()]);
   }
   const geo = new THREE.BufferGeometry();
@@ -257,12 +266,15 @@ function buildNight() {
   const STEP = 2.2 / 32; // they move in whole sprite pixels
   flies.onBeforeRender = () => {
     const t = performance.now() / 1000;
+    const since = t - walk.arrived; // after a walk they come back one by one around the new spot
     for (let i = 0; i < N; i++) {
       const [x, y, z, ph, sp, per] = seeds[i];
-      const lit = ((t + ph * 3) % per) / per < 0.62;
+      const zz = z + Math.cos(t * 0.27 * sp + ph) * 0.8 + walk.off; // walking: they stay put, the land carries them
+      const lit = ((t + ph * 3) % per) / per < 0.62
+        && (walk.off ? walk.shown[i] && zz < 9 + ph * 0.4 : (walk.shown[i] = since > 0.4 + ph * 0.55));
       pos[i * 3] = Math.round((x + Math.sin(t * 0.31 * sp + ph) * 1.4) / STEP) * STEP;
       pos[i * 3 + 1] = lit ? Math.round((y + Math.sin(t * 0.83 * sp + ph * 2) * 0.3) / STEP) * STEP : -50;
-      pos[i * 3 + 2] = z + Math.cos(t * 0.27 * sp + ph) * 0.8;
+      pos[i * 3 + 2] = zz;
     }
     geo.attributes.position.needsUpdate = true;
   };

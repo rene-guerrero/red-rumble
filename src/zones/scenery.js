@@ -109,7 +109,7 @@ const _fwd = new THREE.Vector3();
  * Collects sprites, then build() returns one instanced mesh.
  * add(name, x, y, z, opts): opts = { scale = 1, mode = 'billboard' | 'flat' | 'panel', yaw = 0,
  *   sway = 0 (px), frames = 1, fps = 0, drift = 0 (units/s), range = 0, px (world units per pixel) }
- * Batch options: tint = 'scene' | 'cloud' (which time-of-day tint multiplies the sprites),
+ * Batch options: tint = 'scene' | 'cloud' | a THREE.Color (which time-of-day tint multiplies the sprites),
  *   glow = { key, color }: a night-light pass, draws only the texels of colour `key`, as `color`, at night.
  */
 export class SpriteBatch {
@@ -162,7 +162,8 @@ export class SpriteBatch {
         uRight: { value: new THREE.Vector3(1, 0, 0) },
         uUp: { value: new THREE.Vector3(0, 1, 0) },
         uTime: { value: 0 },
-        uTint: { value: DAY[tint] || DAY.scene }, // shared colour, src/daytime.js changes it in place
+        // shared colour, src/daytime.js changes it in place (or a zone's own THREE.Color it keeps up to date)
+        uTint: { value: tint && tint.isColor ? tint : DAY[tint] || DAY.scene },
         ...(glow ? { uKey: { value: new THREE.Color(glow.key) }, uGlow: { value: new THREE.Color(glow.color) }, uNight: DAY.night } : {}),
       },
       defines: glow ? { GLOW: 1 } : {},

@@ -111,6 +111,7 @@ const sandskipper = {
 // frames: idle_0/1, pinch_0..2, sting_0/1, hurt · anims pinch, sting_tell, sting · prop: venom
 // =================================================================================================
 const dunestinger = {
+  entrance: 'dig',
   name: 'Dunestinger', hp: 12, atk: 3, radius: 0.75, height: 1.4, boss: false, armor: 1,
   build(e) {
     spriteEnemy(e, SHEET, 'dunestinger', { burst: 0xe8dcc0 }).play('idle');
@@ -178,6 +179,7 @@ const dunestinger = {
 // frames: idle_0/1, spray_0/1, hug_0/1, hurt · prop: cneedle
 // =================================================================================================
 const cactling = {
+  entrance: 'dig',
   name: 'Cactling', hp: 10, atk: 2, radius: 0.6, height: 1.6, boss: false, prickly: 1,
   build(e) { spriteEnemy(e, SHEET, 'cactling', { burst: 0x6aa84a }).play('idle'); },
   idle: basicIdle,
@@ -370,6 +372,7 @@ const wormErupt = {
   },
 };
 const duneworm = {
+  entrance: 'dig',
   name: 'Dune Worm', hp: 15, atk: 3, radius: 0.85, height: 2.6, boss: false,
   build(e) {
     spriteEnemy(e, SHEET, 'duneworm', { burst: 0xc89a5a }).play('idle');
@@ -569,6 +572,7 @@ const sphinxStorm = {
 
 const SPHINX_BASIC = [sphinxRiddle, sphinxBreath, sphinxSlam];
 const sphinx = {
+  entrance: 'rise',
   name: 'Sand Sphinx', hp: 90, atk: 4, radius: 2.2, height: 4.1, boss: true,
   build(e) {
     const d = e.data;

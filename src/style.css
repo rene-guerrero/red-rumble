@@ -69,7 +69,8 @@ a { color: inherit; }
 
 /* ---------- 9-slice pixel frames ----------
    --frame picks the skin, --fz the integer scale (2 = 2px outline, 3 = 3px outline). */
-.cmd-panel, .cmd, .card, .big-btn, .mid-btn, .act, .mute-btn, .pstats, .gear-item, .zone, .reward, .offer, .path, .choice, .relic-card,
+.cmd-panel, .cmd, .card, .big-btn, .mid-btn, .act, .mute-btn, .pstats, .gear-item, .zone, .reward, .path, .choice, .relic-card,
+.shop-panel, .shop-item, .shop-btn, .shop-tip, .shop-buy, .shop-sellbar, .pay-box,
 .loadout span, .hint, .dash-btn, #demo-ui button, .demo-title a, #tune-toggle {
   --frame: url(/ui/frame-paper.png); --fz: 2;
   border-style: solid; border-color: transparent;
@@ -424,7 +425,7 @@ a { color: inherit; }
 .zone.locked { --frame: url(/ui/frame-gray.png); pointer-events: none; }
 .zone.locked .zn, .zone.locked .zd { color: var(--ink2); }
 .zone.locked .zi { filter: grayscale(1) brightness(0.7); }
-.rewards { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.rewards { display: flex; flex-direction: column; gap: 8px; align-items: stretch; width: fit-content; max-width: 100%; margin: 0 auto; } /* every row as wide as the widest */
 .reward {
   --frame: url(/ui/frame-paper.png);
   display: flex; align-items: center; gap: 8px; text-align: left; padding: 2px 8px 2px 2px;
@@ -485,6 +486,9 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
 @keyframes blizzard { from { background-position: 0 0, 0 0, 0 0; } to { background-position: -40px 190px, -60px 260px, 0 0; } }
 
 .ehp-item.elite .nm { color: var(--red-l); }
+/* shiny monsters: gold star + gold name (HUD, target list, close-up) */
+.ehp-item.shiny .nm, .shiny-nm, .runinfo-box .ename.shiny { color: var(--gold-l); }
+.dmg.shiny { color: var(--gold-l); font-size: var(--fs-m); text-shadow: var(--ol2); }
 .over-ups { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 10px; margin-top: 14px; --pi-s: 2; }
 
 /* run status panel: tap the hero on your turn */
@@ -514,7 +518,14 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
   padding: 2px 3px 1px; line-height: 1; }
 .runinfo-box .none { font-size: var(--fs-s); color: var(--cream-d); }
 /* monster close-up (same panel) */
-.runinfo-box .ename { font-size: var(--fs-l); color: var(--white); text-shadow: var(--ol2); padding-right: 40px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.runinfo-box .ehead { display: flex; align-items: center; gap: 6px; } /* ◀ name ▶: arrows at the far ends */
+.runinfo-box .ename { flex: 1; min-width: 0; font-size: var(--fs-l); color: var(--white); text-shadow: var(--ol2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.runinfo-box .ename { text-align: center; }
+.runinfo-box .enav { flex: none; width: 34px; height: 34px; padding: 0; display: flex; align-items: center; justify-content: center; --pi-s: 1;
+  --frame: url(/ui/frame-paper.png); border-style: solid; border-color: transparent; border-width: 6px 6px 10px;
+  border-image: var(--frame) 3 3 5 3 fill / 6px 6px 10px stretch; image-rendering: pixelated; touch-action: manipulation; }
+.runinfo-box .enav.next .pi { transform: scaleX(-1); }
+.runinfo-box .enav:active { transform: translateY(2px); }
 .runinfo-box .ename.elite { color: #ff6b5a; }
 .runinfo-box .ehp { position: relative; height: 18px; margin-left: 22px; background: var(--ink2); box-shadow: 0 0 0 2px var(--ink); }
 .runinfo-box .ehp .fill { height: 100%; background: var(--red); box-shadow: inset 0 3px 0 var(--red-l), inset 0 -3px 0 var(--red-d); }
@@ -529,7 +540,7 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
 }
 
 /* portrait: the zone label leaves the top bar; it shows above the run status panel instead */
-@media (max-aspect-ratio: 1/1) { .room-label { visibility: hidden; } }
+@media (max-aspect-ratio: 1/1) { .room-label { display: none; } } /* gone, not just hidden: a long zone name must not squeeze the bars */
 .runinfo-zone { display: none; align-self: flex-start; margin: 0 0 6px 6px; font-size: var(--fs-m); color: var(--white); text-shadow: var(--ol2); }
 @media (max-aspect-ratio: 1/1) { .runinfo-zone { display: block; } }
 
@@ -602,21 +613,94 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
 .relic-card .nm { font-size: var(--fs-l); }
 .relic-card .ds { font-size: var(--fs-m); color: var(--wood); line-height: 1.3; text-align: center; }
 
-/* ---------- nomad seller shop ---------- */
-#shop { justify-content: flex-end; padding-bottom: calc(28px + env(safe-area-inset-bottom)); background: linear-gradient(to bottom, transparent 0 40%, rgba(43, 29, 26, 0.45) 40% 50%, rgba(43, 29, 26, 0.72) 50% 100%); }
-#shop h2 { display: flex; align-items: center; gap: 8px; }
-.shop-gold { display: flex; align-items: center; gap: 4px; color: var(--gold-l); text-shadow: var(--ol2); --pi-s: 1; }
-.offers { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 360px; }
-.offer { --frame: url(/ui/frame-paper.png); --fz: 3; display: flex; align-items: center; gap: 10px; padding: 4px 8px 2px 4px; text-align: left; }
-.offer .icon { --pi-s: 2; flex: none; }
-.offer .name { flex: 1; font-size: var(--fs-m); color: var(--ink); }
-.offer .price { display: flex; align-items: center; gap: 2px; font-size: var(--fs-m); color: var(--ink); --pi-s: 1; }
-.offer.rare { --frame: url(/ui/frame-rare.png); }
-.offer.epic { --frame: url(/ui/frame-epic.png); }
-.offer.poor { --frame: url(/ui/frame-gray.png); }
-.offer.poor .price { color: var(--red-d); }
-.offer.sold { --frame: url(/ui/frame-gray.png); pointer-events: none; opacity: 0.6; }
-.offer:active { transform: translateY(3px); filter: brightness(0.92); }
+/* ---------- shop (after fights 2, 4, 6): "Yours" on top, the stall below (mockups/shop.html) ---------- */
+#shop { justify-content: flex-end; padding: 12px 16px calc(20px + env(safe-area-inset-bottom)); background: linear-gradient(to bottom, transparent 0 25%, rgba(43, 29, 26, 0.45) 25% 35%, rgba(43, 29, 26, 0.72) 35% 100%); }
+.shop-stack { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 10px; text-align: left; }
+@media (max-aspect-ratio: 1/1) { #shop { padding-left: 6px; padding-right: 6px; } .shop-stack { max-width: none; } } /* portrait: nearly the whole width */
+.shop-extras { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 8px; padding-top: 6px; border-top: 2px solid #5a4630; --pi-s: 1; }
+.shop-extra { position: relative; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; background: var(--ink2); box-shadow: 0 0 0 2px var(--ink); }
+.shop-extra b { position: absolute; right: -3px; bottom: -4px; font-size: var(--fs-s); font-weight: normal; color: var(--white); text-shadow: var(--ol2); line-height: 1; }
+.shop-panel { --frame: url(/ui/frame-dark.png); position: relative; padding: 8px 12px 6px; color: var(--cream); }
+#shop-own-panel { z-index: 2; }
+.shop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.shop-title { font-size: var(--fs-m); color: var(--gold-l); text-shadow: var(--ol2); display: flex; align-items: center; gap: 6px; --pi-s: 1; }
+.shop-hint { font-size: var(--fs-s); color: var(--cream-d); }
+.shop-gold { display: flex; align-items: center; gap: 4px; font-size: var(--fs-l); color: var(--gold-l); text-shadow: var(--ol2); --pi-s: 2; }
+.shop-owned { display: flex; gap: 8px; justify-content: center; --pi-s: 2; }
+.shop-own { position: relative; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: var(--ink2);
+  box-shadow: 0 0 0 2px var(--ink); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.shop-own b { position: absolute; right: 1px; bottom: -2px; font-size: var(--fs-m); font-weight: normal; color: var(--white); text-shadow: var(--ol2); line-height: 1; }
+.shop-own.empty { background: rgba(43, 29, 26, 0.5); box-shadow: inset 0 0 0 2px #5a4630; cursor: default; }
+.shop-own.lift { opacity: 0.3; }
+.shop-ghost { position: fixed; z-index: 60; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; --pi-s: 2;
+  background: var(--ink2); box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--gold-l); pointer-events: none; transform: translate(-50%, -50%); }
+.shop-main.drop { box-shadow: 0 0 0 4px var(--gold-l); }
+.shop-sellbar { --frame: url(/ui/frame-dark.png); position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 8; padding: 6px 12px 4px;
+  font-size: var(--fs-m); color: var(--gold-l); display: none; align-items: center; gap: 4px; --pi-s: 1; text-shadow: var(--ol2); white-space: nowrap; pointer-events: none; }
+.shop-main.drop .shop-sellbar { display: flex; }
+/* 5 plain squares; the price tag sits on top of each card, its bottom on the card's top edge */
+.shop-items { display: grid; grid-template-columns: repeat(3, auto); justify-content: center; gap: 40px 14px; padding: 34px 12px 34px; /* room for the price tags and the BUY tab */
+  background: #2a1a16; border-radius: 10px; box-shadow: inset 0 0 0 2px #1c110e, inset 0 3px 0 #1c110e; margin: 2px 0 4px; } /* the stall: a darker rounded tray */
+.shop-slot { position: relative; }
+.shop-slot.chest { grid-column: 3; } /* the chest sits right under the rightmost card */
+/* the chest: a darker wooden tile instead of paper */
+.shop-slot .shop-item { transition: transform 0.12s steps(3); }
+.shop-slot.sel .shop-item { transform: translateY(-10px); } /* picked: it lifts and the BUY tab slides out */
+.shop-slot.sold { opacity: 0.3; pointer-events: none; }
+.shop-slot.poor .price { color: var(--red-d); }
+.shop-item { --frame: url(/ui/frame-paper.png); position: relative; width: 84px; height: 84px; display: flex; align-items: center; justify-content: center; --pi-s: 3; padding: 0; }
+.shop-item .price { position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); /* 6px = the frame's top border */
+  display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-m); color: var(--ink); background: #fbeed2;
+  border: 2px solid var(--ink); border-bottom: 0; padding: 5px 7px 2px 5px; --pi-s: 1; white-space: nowrap; line-height: 1.1; }
+.shop-slot.sel .shop-item, .shop-item:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--gold-l), 0 0 0 6px var(--ink); }
+.shop-item.lift { opacity: 0.35; }
+.shop-own-panel.drop, #shop-own-panel.drop { box-shadow: 0 0 0 4px var(--gold-l); }
+.shop-ghost.big { width: 64px; height: 64px; --pi-s: 3; }
+/* tooltip: light paper, so it stands out from the dark panels */
+.shop-tip { --frame: url(/ui/frame-paper.png); position: absolute; z-index: 5; width: max-content; min-width: 140px; max-width: 220px; padding: 6px 8px 4px;
+  color: var(--ink2); font-size: var(--fs-s); line-height: 1.3; pointer-events: none; text-align: left; }
+.shop-tip .nm { font-size: var(--fs-s); color: var(--ink); margin-bottom: 4px; line-height: 1.2; white-space: nowrap; } /* always one line */
+.shop-tip .ds { color: var(--ink2); margin-top: 4px; }
+.rar-chip { display: inline-block; font-size: var(--fs-s); color: #fff; padding: 2px 5px 1px; line-height: 1; text-shadow: 0 1px 0 rgba(0,0,0,0.35); }
+.rar-chip.common { background: #8a7a66; } .rar-chip.rare { background: #2f78c8; } .rar-chip.epic { background: #8f45c9; } .rar-chip.legendary { background: #d9822b; }
+.rar.common { color: var(--cream-d); } .rar.rare { color: #7cc8ff; } .rar.epic { color: #d9a2ff; } .rar.legendary { color: #ffb347; }
+/* the BUY tab hangs from the lifted card like a folder tab */
+.shop-buy { position: absolute; left: 50%; top: calc(100% - 10px); transform: translateX(-50%); z-index: 6; padding: 3px 14px 2px;
+  font-size: var(--fs-m); color: var(--ink); white-space: nowrap; background: var(--gold); border: 2px solid var(--ink); border-top: 0;
+  box-shadow: inset 2px 0 0 var(--gold-l), inset -2px -2px 0 var(--gold-d); animation: buyTab 0.14s steps(3) both; }
+@keyframes buyTab { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+.shop-bottom { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
+.shop-btn { flex: 1 1 0; justify-content: center; padding: 5px 14px 3px; font-size: var(--fs-m); color: var(--ink); display: flex; align-items: center; gap: 5px; --pi-s: 1; white-space: nowrap; } /* same width, together they fill the row */
+.shop-btn .cost { display: inline-flex; align-items: center; margin-left: 2px; }
+.shop-btn.poor .cost { color: var(--red-d); }
+.shop-btn.leave { --frame: url(/ui/frame-gold.png); }
+.shop-btn:active { transform: translateY(3px); filter: brightness(0.92); }
+.shop-buy:active { transform: translate(-50%, 2px); filter: brightness(0.92); } /* keep its centring, or it jumps from under the finger */
+.shop-flash { position: absolute; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 9; font-size: var(--fs-m); color: var(--gold-l);
+  text-shadow: var(--ol2); opacity: 0; pointer-events: none; white-space: nowrap; display: flex; align-items: center; gap: 4px; --pi-s: 1; }
+.shop-flash.show { animation: shopFlash 1.4s steps(8) forwards; }
+@keyframes shopFlash { 0% { opacity: 0; transform: translate(-50%, 6px); } 12% { opacity: 1; transform: translate(-50%, 0); } 80% { opacity: 1; } 100% { opacity: 0; } }
+/* portrait: a taller stall with bigger cards */
+@media (max-aspect-ratio: 1/1) {
+  .shop-item { width: 96px; height: 96px; }
+  .shop-items { gap: 48px 12px; padding: 40px 0 40px; }
+  .shop-main { padding-top: 12px; padding-bottom: 12px; }
+}
+
+/* ---------- pay screen after a won fight ---------- */
+#pay { background: url(/ui/dither.png) 0 0 / 4px 4px, rgba(43, 29, 26, 0.35); }
+.pay-box { --frame: url(/ui/frame-dark.png); min-width: 220px; max-width: 300px; padding: 8px 14px 6px; color: var(--cream); display: flex; flex-direction: column; gap: 4px; text-align: left; cursor: pointer; }
+.pay-title { font-size: var(--fs-m); color: var(--gold-l); text-shadow: var(--ol2); text-align: center; margin-bottom: 2px; }
+.pay-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; font-size: var(--fs-m); --pi-s: 1; animation: payIn 0.2s steps(3) both; }
+.pay-row .l { display: flex; align-items: center; gap: 4px; }
+.pay-row .v { color: var(--gold-l); display: flex; align-items: center; gap: 2px; }
+.pay-row.total { border-top: 2px solid #5a4630; padding-top: 4px; margin-top: 2px; color: var(--white); }
+.pay-row.total .v { font-size: var(--fs-l); --pi-s: 2; text-shadow: var(--ol2); }
+@keyframes payIn { from { opacity: 0; transform: translateX(-6px); } }
+@media (min-aspect-ratio: 1/1) {
+  .shop-stack { max-width: 560px; }
+  #shop { justify-content: center; padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); background: url(/ui/dither.png) 0 0 / 4px 4px, rgba(43, 29, 26, 0.5); }
+}
 
 /* ---------- landscape / PC: the 3D scene fills the screen, UI stays in readable columns ---------- */
 @media (min-aspect-ratio: 1/1) {
@@ -662,4 +746,59 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
   .cmd-title { font-size: var(--fs-s); }
   .stat-bar.hp { height: 20px; }
   .pstats { width: 240px; gap: 6px; }
+}
+
+/* zone to zone: black screen, two paintings, the hero walking from one into the other */
+.zone-travel { position: absolute; inset: 0; z-index: 40; background: #120c10; opacity: 0; transition: opacity 0.25s steps(4); overflow: hidden; pointer-events: auto; }
+.zone-travel.show { opacity: 1; }
+.zone-travel .zt-strip { position: absolute; left: 0; top: 0; display: flex; }
+.zone-travel .zt-paint { flex: none; background-size: 100% 100%; image-rendering: pixelated;
+  box-shadow: 0 0 0 4px #2b1d1a, 0 0 0 8px #7a4a32, 0 0 0 12px #2b1d1a; } /* a simple wooden frame */
+.zone-travel .zt-hero { position: absolute; left: 0; top: 0; image-rendering: pixelated; background-repeat: no-repeat; }
+.zone-travel .zt-name { position: absolute; left: 0; right: 0; bottom: 18%; text-align: center; font-size: var(--fs-l); color: var(--gold-l);
+  text-shadow: var(--ol2); opacity: 0; transition: opacity 0.3s steps(3); }
+.zone-travel .zt-name.on { opacity: 1; }
+
+/* shop on short landscape screens: "Yours" stands beside the stall, everything a little tighter */
+@media (min-aspect-ratio: 1/1) and (max-height: 560px) {
+  .shop-stack { flex-direction: row; align-items: stretch; max-width: 640px; }
+  #shop { padding-top: calc(54px + env(safe-area-inset-top)); } /* below the top HUD */
+  #shop-own-panel { flex: 0 0 auto; width: 150px; }
+  #shop-own-panel .shop-head { flex-direction: column; align-items: flex-start; gap: 2px; }
+  #shop-own-panel .shop-owned { flex-wrap: wrap; gap: 8px; justify-content: flex-start; }
+  .shop-main { flex: 1; padding-top: 4px; padding-bottom: 4px; }
+  .shop-items { row-gap: 30px; padding: 28px 0 14px; }
+  .shop-item { width: 76px; height: 76px; }
+  .shop-head { margin-bottom: 0; }
+}
+
+/* ---- shop: flat cards and tooltips (no raised "button" look); bigger cards on a PC ---- */
+.shop-item, .shop-tip { border-image: none; border: 2px solid var(--ink); background: #f4e3c1; }
+.shop-item { box-shadow: inset 0 0 0 2px #fff4dc; }
+.shop-item .price { bottom: calc(100% + 2px); } /* sits on the card's (now 2px) top edge */
+.shop-slot.chesttile .shop-item { background: #7a4a32; box-shadow: inset 0 0 0 2px #a8673f; } /* a wooden tile while it's still a chest */
+.shop-tip { background: #fbeed2; padding: 6px 9px 5px; }
+.rar-chip { padding: 4px 6px 2px; border-radius: 3px; }
+@media (hover: hover) and (pointer: fine) and (min-width: 900px) and (min-height: 600px) {
+  .shop-stack { max-width: 660px; }
+  .shop-item { width: 120px; height: 120px; --pi-s: 4; }
+  .shop-items { gap: 46px 18px; padding: 40px 20px 36px; }
+}
+/* slightly rounded corners on the shop cards, their price tags and the tooltip */
+.shop-item { border-radius: 5px; }
+.shop-item .price { border-radius: 4px 4px 0 0; }
+.shop-tip { border-radius: 5px; }
+
+/* ---- panels are flat; only buttons keep the raised bottom edge (frame-*-flat.png = the same frame minus its shadow band) ---- */
+.hint, .cmd-panel, .loadout span, .runinfo-box, .shop-panel, .shop-sellbar, .pay-box { --frame: url(/ui/frame-dark-flat.png); }
+.reward { --frame: url(/ui/frame-paper-flat.png); }
+/* the energy bar: one clean bar, no segment lines (like the HP bar) */
+.stat-bar.ep .ticks { display: none; }
+/* reroll: the new cards are dealt in, spinning down from above and landing with a bounce */
+.shop-slot.deal { animation: shopDeal 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.25) both; transform-origin: 50% 100%; }
+@keyframes shopDeal {
+  0% { opacity: 0; transform: translateY(-46px) rotateY(90deg) scale(0.7); }
+  55% { opacity: 1; transform: translateY(4px) rotateY(0deg) scale(1.05); }
+  78% { transform: translateY(-3px) scale(0.98); }
+  100% { opacity: 1; transform: none; }
 }

@@ -94,9 +94,11 @@ localize(UPGRADES, 'up'); // name/desc follow the language setting
 
 const WEIGHT = { common: 10, rare: 5, epic: 2 };
 
-/** `moves`: the moves the hero has this run; upgrades for a move he hasn't found yet are skipped */
-export function rollChoices(levels, count = 3, rng = Math.random, moves = null, zone = null) {
-  const pool = UPGRADES.filter((u) => (levels[u.id] || 0) < u.max && (!u.needs || !moves || moves.has(u.needs)) && (!u.zone || u.zone === zone));
+/** `moves`: the moves the hero has this run; upgrades for a move he hasn't found yet are skipped.
+ *  `rarities`: only offer these (e.g. ['rare', 'epic'] after a shiny monster) */
+export function rollChoices(levels, count = 3, rng = Math.random, moves = null, zone = null, rarities = null) {
+  const pool = UPGRADES.filter((u) => (levels[u.id] || 0) < u.max && (!u.needs || !moves || moves.has(u.needs)) && (!u.zone || u.zone === zone)
+    && (!rarities || rarities.includes(u.rarity)));
   const picks = [];
   while (picks.length < count && pool.length) {
     const total = pool.reduce((a, u) => a + WEIGHT[u.rarity], 0);

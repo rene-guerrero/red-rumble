@@ -119,13 +119,13 @@ root.innerHTML = `
     <h2 data-i18n="set.title"></h2>
     <div class="set-row"><div class="set-lbl" data-i18n="set.graphics"></div>${dropdown('quality')}</div>
     <div class="set-row"><div class="set-lbl" data-i18n="set.daytime"></div>${dropdown('daytime')}</div>
+    <div class="set-row"><div class="set-lbl" data-i18n="set.lang"></div>${dropdown('lang')}</div>
     <div class="set-row" id="set-fs-row"><div class="set-lbl" data-i18n="set.fullscreen"></div>
       <button class="px-switch" role="switch" data-i18n-aria="set.fullscreen"><b class="sw-track"><span></span></b></button></div>
-    <div class="set-row"><div class="set-lbl"><i class="pi pi-music"></i></div>
+    <div class="set-row"><div class="set-lbl"><button class="set-mute" data-k="music" data-i18n-aria="set.music"><i class="pi pi-music"></i></button></div>
       <input type="range" class="px-range" data-k="music" min="0" max="1" step="0.05" data-i18n-aria="set.music" /></div>
-    <div class="set-row"><div class="set-lbl"><i class="pi pi-sound-on"></i></div>
+    <div class="set-row"><div class="set-lbl"><button class="set-mute" data-k="sfx" data-i18n-aria="set.sfx"><i class="pi pi-sound-on"></i></button></div>
       <input type="range" class="px-range" data-k="sfx" min="0" max="1" step="0.05" data-i18n-aria="set.sfx" /></div>
-    <div class="set-row"><div class="set-lbl" data-i18n="set.lang"></div>${dropdown('lang')}</div>
     <div class="set-about set-title-only"><b>RED RUMBLE</b> v${version}<br /><span data-i18n="set.about"></span></div>
     <button class="big-btn set-title-only" id="settings-done" data-i18n="gear.done"></button>
     <div class="set-btns set-game-only">
@@ -156,6 +156,12 @@ function render() {
   root.querySelectorAll('.px-range').forEach((r) => {
     if (doc.activeElement !== r) r.value = settings[r.dataset.k];
     r.style.setProperty('--v', r.value);
+  });
+  // the icon shows when it's muted (sound: its own crossed-out icon; music: a red slash)
+  root.querySelectorAll('.set-mute').forEach((b) => {
+    const off = !(settings[b.dataset.k] > 0);
+    b.classList.toggle('muted', off);
+    if (b.dataset.k === 'sfx') b.querySelector('.pi').className = `pi pi-sound-${off ? 'off' : 'on'}`;
   });
 }
 addEventListener('rr-lang', () => render()); // dropdown labels follow the language
@@ -215,6 +221,19 @@ root.querySelectorAll('.px-range').forEach((r) => {
   r.onchange = () => {
     store();
     if (r.dataset.k === 'sfx') playSfx('menu'); // let the player hear the new level
+    render();
+  };
+});
+// tap the music / sound icon: mute, tap again: back to the level it had
+const lastVol = { music: 1, sfx: 1 };
+root.querySelectorAll('.set-mute').forEach((b) => {
+  b.onclick = () => {
+    const k = b.dataset.k;
+    if (settings[k] > 0) { lastVol[k] = settings[k]; settings[k] = 0; } else settings[k] = lastVol[k] || 1;
+    if (k === 'music') setMusicVolume(settings[k]); else setSfxVolume(settings[k]);
+    store();
+    render();
+    if (k === 'sfx' && settings[k] > 0) playSfx('menu');
   };
 });
 

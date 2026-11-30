@@ -42,6 +42,7 @@ const underHero = (ctx) => ctx.heroPos().setY(0);
 // anims idle, roll (loop, anticlockwise), curl, smack, hurt · props: snowball, snowball_big
 // =================================================================================================
 const snowpuff = {
+  entrance: 'dig',
   name: 'Snowpuff', hp: 8, atk: 2, radius: 0.55, height: 1.3, boss: false,
   build(e) {
     spriteEnemy(e, SHEET, 'snowpuff', { burst: 0xeaf4ff }).play('idle');
@@ -108,6 +109,7 @@ const snowpuff = {
 // =================================================================================================
 const BAT_Y = 3.4;
 const icebat = {
+  entrance: 'fly',
   name: 'Icicle Bat', hp: 7, atk: 3, radius: 0.5, height: 3.6, boss: false,
   build(e) {
     spriteEnemy(e, SHEET, 'icebat', { burst: 0xa8dcff, shadow: 0.9 }).play('fly');
@@ -171,6 +173,7 @@ const icebat = {
 // anims idle, throw (impact), throw_fast (impact), flop (impact), hurt · props: snowball
 // =================================================================================================
 const yeticub = {
+  entrance: 'dig',
   name: 'Yeti Cub', hp: 13, atk: 3, radius: 0.65, height: 1.8, boss: false,
   build(e) { spriteEnemy(e, SHEET, 'yeticub', { burst: 0xf2f6ff }).play('idle'); },
   idle(e) {
@@ -573,6 +576,7 @@ const wyrmBlizzard = {
 
 const WYRM_BASIC = [wyrmBreath, wyrmLash, wyrmAvalanche];
 const wyrm = {
+  entrance: 'fly',
   name: 'Frost Wyrm', hp: 85, atk: 4, radius: 2.2, height: 4.1, boss: true,
   build(e) {
     const d = e.data;

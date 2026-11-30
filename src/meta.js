@@ -9,10 +9,15 @@ const KEY = 'rr-save-v1';
 //   ?admin                     all zones + gear unlocked
 //   ?admin&zone=desert         jump straight into a zone
 //   ?admin&zone=forest&battle=7  start at a given battle (7 = the boss)
+//   ?admin&shiny               the first normal monster of every fight is shiny (random ability)
+//   ?admin&shiny=mirror        ...with that ability (gilded, mirror, swift, lucky)
+//   ?admin&death=shatter       every monster dies that way (shatter | dissolve; normally 50/50)
 const PARAMS = new URLSearchParams(location.search);
 export const ADMIN = PARAMS.has('admin');
 export const ADMIN_ZONE = ADMIN ? PARAMS.get('zone') : null;
 export const ADMIN_BATTLE = ADMIN ? Math.max(1, parseInt(PARAMS.get('battle') || '1', 10) || 1) : 1;
+export const ADMIN_SHINY = ADMIN && PARAMS.has('shiny') ? PARAMS.get('shiny') || 'any' : null;
+export const ADMIN_DEATH = ADMIN && ['shatter', 'dissolve'].includes(PARAMS.get('death')) ? PARAMS.get('death') : null;
 
 export const WEAPONS = [
   { id: 'sword', icon: 'sword', name: 'Sword', desc: 'Balanced and quick.', ready: true },
@@ -58,6 +63,7 @@ const DEFAULT = {
   cleared: [],
   best: {},
   wins: 0,
+  shinies: [], // shiny monsters beaten at least once: 'zone:typeId' (a later feature may unlock cosmetics)
 };
 
 const ADMIN_KEY = 'rr-admin-gear-v1';

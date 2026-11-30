@@ -1,8 +1,29 @@
 import * as THREE from 'three';
+import { spriteMaterial } from './zones/sprite-enemy.js';
 
-const SPHERE = new THREE.SphereGeometry(1, 8, 6);
+const ART_PX = 0.06875; // world size of one sprite pixel (hero and monsters share it)
+const SHARD_MAX = 48;   // pieces per shattered sprite
+const SHARD_GRAVITY = 560, SHARD_SPIN = 0.09, BLINK = 0.035; // art px / s^2; s per quarter turn; s per blink
 const RING = new THREE.RingGeometry(0.85, 1, 48);
 const NUM_LIFE = 1.3; // seconds a floating label stays
+
+// a tiny 4-point pixel sparkle (shiny monsters), drawn once into a 7x7 texture
+let SPARKLE_TEX = null;
+function sparkleTex() {
+  if (SPARKLE_TEX) return SPARKLE_TEX;
+  const rows = ['...#...', '...#...', '..###..', '#######', '..###..', '...#...', '...#...'];
+  const c = document.createElement('canvas');
+  c.width = c.height = 7;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  rows.forEach((r, y) => [...r].forEach((ch, x) => { if (ch === '#') g.fillRect(x, y, 1, 1); }));
+  SPARKLE_TEX = new THREE.CanvasTexture(c);
+  SPARKLE_TEX.magFilter = SPARKLE_TEX.minFilter = THREE.NearestFilter;
+  SPARKLE_TEX.generateMipmaps = false;
+  return SPARKLE_TEX;
+}
+
+const WHITE = new THREE.Color(1, 1, 1);
 
 export class FX {
   constructor(scene, camera, container) {
@@ -13,25 +34,222 @@ export class FX {
     this.rings = [];
     this.numbers = [];
     this.pool = [];
+    this.sparkles = [];
+    this.sparklePool = [];
+    this.sparkleMats = null;
+    this.shards = [];
+    this.shardPool = [];
     this._v = new THREE.Vector3();
   }
 
-  burst(pos, color, count = 10, speed = 5) {
+  /** count pixel squares thrown from pos; small = 1-2 px ones instead of 2-3 px */
+  burst(pos, color, count = 10, speed = 5, small = false) {
     for (let i = 0; i < count; i++) {
       let p = this.pool.pop();
-      if (!p) {
-        p = new THREE.Mesh(SPHERE, new THREE.MeshBasicMaterial({ color: 0xffffff }));
-        this.scene.add(p);
-      }
-      p.visible = true;
+      if (!p) p = this._square();
       p.material.color.copy(color);
       p.position.copy(pos);
       const a = Math.random() * Math.PI * 2, u = Math.random() * 0.9 + 0.1;
-      p.userData.vel = new THREE.Vector3(Math.cos(a) * speed * (0.4 + Math.random() * 0.6), speed * u, Math.sin(a) * speed * (0.4 + Math.random() * 0.6));
-      p.userData.life = p.userData.max = 0.4 + Math.random() * 0.4;
-      p.userData.size = 0.08 + Math.random() * 0.12;
-      this.particles.push(p);
+      const d = p.userData;
+      (d.vel || (d.vel = new THREE.Vector3())).set(Math.cos(a) * speed * (0.4 + Math.random() * 0.6), speed * u, Math.sin(a) * speed * (0.4 + Math.random() * 0.6));
+      d.life = d.max = 0.4 + Math.random() * 0.4;
+      d.px = (Math.random() < 0.45 ? 2 : 3) - (small ? 1 : 0); // side in art pixels
+      d.gravity = 18;
+      this._start(p);
     }
+  }
+
+  /** one drifting pixel square (no bounce): the bits that float up while a monster dissolves */
+  pixel(pos, color, vel, life = 0.3, px = 2, gravity = 0) {
+    const p = this.pool.pop() || this._square();
+    p.material.color.copy(color);
+    p.position.copy(pos);
+    const d = p.userData;
+    (d.vel || (d.vel = new THREE.Vector3())).copy(vel);
+    d.life = d.max = life;
+    d.px = px;
+    d.gravity = gravity;
+    this._start(p);
+  }
+
+  // particles are camera-facing squares in whole art pixels: they step down a size and blink out (no smooth shrinking)
+  _square() {
+    return new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xffffff, transparent: false, fog: true }));
+  }
+  _start(p) {
+    if (!p.parent) this.scene.add(p);
+    p.visible = true;
+    p.scale.setScalar(p.userData.px * ART_PX);
+    this.particles.push(p);
+  }
+
+  /**
+   * A sprite breaks into chunks of its own picture. `snap` = PixelSprite.snapshot() (the frame on screen).
+   * The chunks sit 1 px apart for `hold` seconds (the crack), then fly: gravity, a bounce or two on the ground,
+   * quarter turns only, positions in whole art pixels, and they blink out. One mesh (one draw call) per call.
+   * opts: hold = 0.05, push = 1 (which way along the picture's x the hit throws them: +1 right, -1 left),
+   *       power = 1 (bosses: 1.35), life = 0 (extra seconds), ground = 0 (world y of the floor),
+   *       color (a few small sparks in this colour and white when the chunks let go)
+   */
+  shatter(snap, opts = {}) {
+    if (!snap) return;
+    const [W, H] = snap.size;
+    // the opaque box of the picture
+    let x0 = W, y0 = H, x1 = 0, y1 = 0;
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (snap.pixel(i, j)) { if (i < x0) x0 = i; if (i >= x1) x1 = i + 1; if (j < y0) y0 = j; if (j >= y1) y1 = j + 1; }
+    if (x1 <= x0 || y1 <= y0) return;
+    const power = opts.power ?? 1, push = opts.push ?? 1;
+    let size = Math.max(6, Math.round(Math.max(x1 - x0, y1 - y0) / 5));
+    while (Math.ceil((x1 - x0) / size + 1) * Math.ceil((y1 - y0) / size) > SHARD_MAX) size++;
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const chunks = [];
+    let row = 0, maxLife = 0;
+    for (let y = y0; y < y1; y += size, row++) {
+      const off = row % 2 ? -Math.floor(size / 2) : 0; // brick pattern, so it does not read as a grid
+      for (let x = x0 + off; x < x1; x += size) {
+        const xa = Math.max(x0, x), xb = Math.min(x1, x + size), yb = Math.min(y1, y + size);
+        let n = 0;
+        for (let j = y; j < yb; j++) for (let i = xa; i < xb; i++) if (snap.pixel(i, j)) n++;
+        if (n < size * size * 0.18 || chunks.length >= SHARD_MAX) continue; // slivers are not pieces
+        const w = xb - xa, h = yb - y;
+        let ox = xa + w / 2 - cx, oy = y + h / 2 - cy;
+        const len = Math.hypot(ox, oy) || 1; ox /= len; oy /= len;
+        const sp = (45 + Math.random() * 70) * power;
+        const life = 0.42 + Math.random() * 0.3 + (opts.life || 0);
+        maxLife = Math.max(maxLife, life);
+        chunks.push({
+          sx: xa, sy: y, w, h, x: xa + Math.round(ox * 1.4), y: y + Math.round(oy * 1.4), // cracked: 1 px apart
+          vx: ox * sp + (28 + (Math.random() - 0.5) * 30) * push, vy: oy * sp * 0.6 - (100 + Math.random() * 100) * power,
+          spin: Math.random() < 0.55 ? (Math.random() < 0.5 ? 1 : -1) : 0, life, bounced: 0,
+        });
+      }
+    }
+    if (!chunks.length) return;
+
+    let S = this.shardPool.pop();
+    if (!S) {
+      const geo = new THREE.BufferGeometry();
+      const pos = new THREE.BufferAttribute(new Float32Array(SHARD_MAX * 12), 3);
+      const uv = new THREE.BufferAttribute(new Float32Array(SHARD_MAX * 8), 2);
+      pos.setUsage(THREE.DynamicDrawUsage); uv.setUsage(THREE.DynamicDrawUsage);
+      const idx = new Uint16Array(SHARD_MAX * 6);
+      for (let i = 0; i < SHARD_MAX; i++) idx.set([i * 4, i * 4 + 3, i * 4 + 1, i * 4 + 1, i * 4 + 3, i * 4 + 2], i * 6);
+      geo.setAttribute('position', pos); geo.setAttribute('uv', uv); geo.setIndex(new THREE.BufferAttribute(idx, 1));
+      const mesh = new THREE.Mesh(geo, spriteMaterial());
+      mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
+      S = { mesh, O: new THREE.Vector3(), ex: new THREE.Vector3(), ey: new THREE.Vector3(), n: new THREE.Vector3() };
+    }
+    // the picture's plane as it was drawn: top-left corner, one pixel to the right, one pixel down, towards the camera
+    const m = snap.matrix.elements;
+    S.ex.set(m[0], m[1], m[2]); S.ey.set(m[4], m[5], m[6]);
+    S.O.set(m[12], m[13], m[14]).addScaledVector(S.ex, -0.5).addScaledVector(S.ey, 0.5);
+    S.ex.divideScalar(W); S.ey.divideScalar(-H);
+    S.n.set(m[8], m[9], m[10]).normalize();
+    // the floor, in picture rows (a flyer's pieces fall further)
+    S.floor = Math.abs(S.ey.y) > 1e-5 ? ((opts.ground ?? 0) + 0.03 - S.O.y) / S.ey.y : y1;
+    if (!(S.floor > y0)) S.floor = y1;
+    S.chunks = chunks; S.t = 0; S.hold = opts.hold ?? 0.05; S.end = maxLife;
+    S.W = W; S.H = H; S.rect = snap.rect;
+    S.color = opts.color || null; S.sparked = false;
+    const u = S.mesh.material.uniforms;
+    u.map.value = snap.texture;
+    u.uTint.value.copy(snap.tint);
+    u.uHue.value = snap.hue || 0;
+    u.uFlash.value.setRGB(0, 0, 0);
+    S.mesh.geometry.setDrawRange(0, chunks.length * 6);
+    if (!S.mesh.parent) this.scene.add(S.mesh);
+    S.mesh.visible = true;
+    this._writeShards(S, -1);
+    this.shards.push(S);
+  }
+
+  _writeShards(S, t) {
+    const pos = S.mesh.geometry.attributes.position, uv = S.mesh.geometry.attributes.uv;
+    const P = pos.array, U = uv.array, r = S.rect, { O, ex, ey, n } = S;
+    const du = (r.z - r.x) / S.W, dv = (r.w - r.y) / S.H;
+    for (let i = 0; i < S.chunks.length; i++) {
+      const c = S.chunks[i], o = i * 12, q = i * 8;
+      const gone = t > c.life || (t > c.life - 0.14 && Math.floor(t / BLINK) % 2 === 1);
+      if (gone) { P.fill(0, o, o + 12); continue; }
+      const k = t > 0 && c.spin ? ((Math.floor(t / SHARD_SPIN) * c.spin) % 4 + 4) % 4 : 0;
+      const rw = k % 2 ? c.h : c.w, rh = k % 2 ? c.w : c.h;
+      // whole art pixels; a turned piece keeps its centre
+      const X = Math.round(c.x + (c.w - rw) / 2), Y = Math.round(Math.min(c.y + (c.h - rh) / 2, S.floor - rh));
+      const z = 0.012 + i * 0.002; // pieces overlap: each on its own thin layer, nearest last
+      for (let v = 0; v < 4; v++) {
+        const px = X + (v === 1 || v === 2 ? rw : 0), py = Y + (v >= 2 ? rh : 0);
+        P[o + v * 3] = O.x + ex.x * px + ey.x * py + n.x * z;
+        P[o + v * 3 + 1] = O.y + ex.y * px + ey.y * py + n.y * z;
+        P[o + v * 3 + 2] = O.z + ex.z * px + ey.z * py + n.z * z;
+        // corner v of the turned piece shows corner (v - k) of the picture's piece
+        const s = (v - k + 4) % 4;
+        U[q + v * 2] = r.x + du * (c.sx + (s === 1 || s === 2 ? c.w : 0));
+        U[q + v * 2 + 1] = r.w - dv * (c.sy + (s >= 2 ? c.h : 0));
+      }
+    }
+    pos.needsUpdate = true; uv.needsUpdate = true;
+  }
+
+  _updateShards(dt) {
+    for (let i = this.shards.length - 1; i >= 0; i--) {
+      const S = this.shards[i];
+      S.t += dt;
+      const t = S.t - S.hold;
+      if (t > S.end) { this._freeShards(i); continue; }
+      if (t <= 0) continue;
+      const step = Math.min(dt, t);
+      for (const c of S.chunks) {
+        if (t > c.life) continue;
+        c.vy += SHARD_GRAVITY * step;
+        c.x += c.vx * step; c.y += c.vy * step;
+        const floor = S.floor - c.h;
+        if (c.y > floor) {
+          c.y = floor;
+          if (c.bounced < 2 && c.vy > 40) { c.vy *= -0.42; c.vx *= 0.6; c.bounced++; } else { c.vy = 0; c.vx *= Math.max(0, 1 - 6 * step); }
+        }
+      }
+      const f = t < 0.05 ? 1 : 0; // the pieces leave white
+      S.mesh.material.uniforms.uFlash.value.setRGB(f, f, f);
+      if (!S.sparked) {
+        S.sparked = true;
+        if (S.color) {
+          const at = this._v.copy(S.O).addScaledVector(S.ex, S.W / 2).addScaledVector(S.ey, S.H / 2).addScaledVector(S.n, 0.1);
+          this.burst(at, S.color, 4, 4, true);
+          this.burst(at, WHITE, 3, 4, true);
+        }
+      }
+      this._writeShards(S, t);
+    }
+  }
+  _freeShards(i) {
+    const S = this.shards[i];
+    S.mesh.visible = false;
+    S.mesh.material.uniforms.map.value = null;
+    S.chunks = null;
+    this.shards.splice(i, 1);
+    this.shardPool.push(S);
+  }
+
+  /** one twinkling pixel star at pos (drifts up a little, grows and shrinks); gold or white */
+  sparkle(pos, size = 0.22, white = false) {
+    if (!this.sparkleMats) {
+      const mk = (color) => new THREE.SpriteMaterial({ map: sparkleTex(), color, transparent: true, depthWrite: false, fog: false });
+      this.sparkleMats = [mk(0xffe066), mk(0xffffff)];
+    }
+    let s = this.sparklePool.pop();
+    if (!s) {
+      s = new THREE.Sprite(this.sparkleMats[0]);
+      s.renderOrder = 6;
+    }
+    if (!s.parent) this.scene.add(s); // (leaving a run clears the scene)
+    s.material = this.sparkleMats[white ? 1 : 0];
+    s.visible = true;
+    s.position.copy(pos);
+    s.userData.life = s.userData.max = 0.55 + Math.random() * 0.35;
+    s.userData.size = size;
+    s.scale.setScalar(0.001);
+    this.sparkles.push(s);
   }
 
   ring(pos, radius, color = 0xffffff, life = 0.35, opacity = 0.9) {
@@ -79,13 +297,31 @@ export class FX {
         this.particles.splice(i, 1);
         continue;
       }
-      d.vel.y -= 18 * dt;
-      p.position.addScaledVector(d.vel, dt);
-      if (p.position.y < 0.05) {
-        p.position.y = 0.05;
-        d.vel.y *= -0.4;
+      if (d.gravity) {
+        d.vel.y -= d.gravity * dt;
+        p.position.addScaledVector(d.vel, dt);
+        if (p.position.y < 0.05) {
+          p.position.y = 0.05;
+          d.vel.y *= -0.4;
+        }
+      } else p.position.addScaledVector(d.vel, dt);
+      // whole pixels: one size smaller near the end, then it blinks out
+      p.scale.setScalar(Math.max(1, d.life < d.max * 0.35 ? d.px - 1 : d.px) * ART_PX);
+      p.visible = !(d.life < 0.1 && Math.floor(d.life / BLINK) % 2 === 1);
+    }
+    this._updateShards(dt);
+    for (let i = this.sparkles.length - 1; i >= 0; i--) {
+      const s = this.sparkles[i];
+      const d = s.userData;
+      d.life -= dt;
+      if (d.life <= 0) {
+        s.visible = false;
+        this.sparklePool.push(s);
+        this.sparkles.splice(i, 1);
+        continue;
       }
-      p.scale.setScalar(d.size * (d.life / d.max));
+      s.position.y += dt * 0.35;
+      s.scale.setScalar(Math.max(0.001, d.size * Math.sin((1 - d.life / d.max) * Math.PI)));
     }
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const r = this.rings[i];
@@ -153,5 +389,6 @@ export class FX {
     this.numbers = [];
     for (const r of this.rings) this.scene.remove(r.m);
     this.rings = [];
+    for (let i = this.shards.length - 1; i >= 0; i--) this._freeShards(i);
   }
 }

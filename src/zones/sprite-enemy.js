@@ -37,6 +37,10 @@
 //   sp.rot = 0.4                                 // roll in the screen plane (radians, anticlockwise) about `pivot`
 //   sp.scale = 1.2                               // extra uniform scale
 //   sp.tint.setRGB(1, .6, .6); sp.flash.setRGB() // multiply / add colours (the engine drives flash via e.mats)
+//   sp.hue = Math.PI / 2                         // rotate the art's hues (radians; 0 = off). Shiny monsters
+//                                                //   set it on e.sprite and every e.layers sprite
+//   sp.dissolve = 0.4                            // death: 0 = whole ... 1 = eaten away from the top (pixel blocks)
+//   sp.snapshot()                                // the frame on screen (texture, rect, matrix, pixels): death effects
 //   sp.speed = 1.5                               // playback rate of the running anim (play() resets it to 1)
 //   sp.frame, sp.anim, sp.ready                  // current frame name, anim name (null after show), sheet loaded
 //   sp.onEvent = (name, i) => {}                 // every anim event
@@ -160,15 +164,71 @@ uniform sampler2D map;
 uniform vec3 uTint;
 uniform vec3 uDay;   // time of day (src/daytime.js)
 uniform vec3 uFlash;
+uniform float uHue;  // hue rotation in radians (shiny monsters); 0 = off
+uniform float uDissolve; // death: 0 = whole, 1 = gone; eaten away from the top in 2x2 art-pixel blocks
+uniform vec2 uSheet;     // sheet size in pixels
+uniform vec4 uRect;
 varying vec2 vUv;
 #include <fog_pars_fragment>
 void main() {
   vec4 c = texture2D(map, vUv);
   if (c.a < 0.5) discard;
-  gl_FragColor = vec4(min(c.rgb * uTint * uDay + uFlash, vec3(1.0)), 1.0);
+  float edge = 0.0;
+  if (uDissolve > 0.0) {
+    vec2 b = floor(vUv * uSheet * 0.5 + 0.001);
+    float h = fract(sin(dot(b, vec2(12.9898, 78.233))) * 43758.5453);
+    float yn = (uRect.w - vUv.y) / (uRect.w - uRect.y); // 0 = top row, 1 = feet
+    float d = (0.62 * yn + 0.38 * h) * 0.9;             // when this block goes
+    if (d < uDissolve) discard;
+    edge = step(d, uDissolve + 0.09);                   // the edge glows white for a moment
+  }
+  vec3 rgb = c.rgb;
+  if (uHue != 0.0) {
+    // rotate the colour around the grey axis (keeps brightness, swaps the palette)
+    const vec3 k = vec3(0.57735);
+    float ch = cos(uHue);
+    rgb = clamp(rgb * ch + cross(k, rgb) * sin(uHue) + k * dot(k, rgb) * (1.0 - ch), 0.0, 1.0);
+  }
+  gl_FragColor = vec4(mix(min(rgb * uTint * uDay + uFlash, vec3(1.0)), vec3(1.0), edge), 1.0);
   #include <colorspace_fragment>
   #include <fog_fragment>
 }`;
+
+/**
+ * The material every pixel sprite is drawn with (src/fx.js reuses it for the pieces of a shattered monster,
+ * so they get the same tint, hue, time-of-day colour and fog, and no extra shader has to be compiled).
+ */
+export function spriteMaterial(tint = new THREE.Color(1, 1, 1), flash = new THREE.Color(0, 0, 0)) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      map: { value: null },
+      uRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+      uTint: { value: tint },
+      uDay: { value: DAY.actor }, // shared colour, changed in place
+      uFlash: { value: flash },
+      uHue: { value: 0 },
+      uDissolve: { value: 0 },
+      uSheet: { value: new THREE.Vector2(1, 1) },
+    },
+    vertexShader: VERT, fragmentShader: FRAG,
+    fog: true, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
+  });
+}
+
+/** the sheet's pixels (RGBA), read once when a death effect first needs them */
+function sheetPixels(s) {
+  if (s.pixels) return s.pixels;
+  const img = s.texture.image;
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth || img.width; c.height = img.naturalHeight || img.height;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, 0, 0);
+  s.pixels = { data: g.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
+  return s.pixels;
+}
+const _k = new THREE.Vector3(0.57735, 0.57735, 0.57735), _rgb = new THREE.Vector3(), _cr = new THREE.Vector3();
 
 const QUAD = new THREE.PlaneGeometry(1, 1); // shared, never disposed
 const DONE = Promise.resolve(true);
@@ -217,19 +277,7 @@ export class PixelSprite {
 
     this.tint = new THREE.Color(1, 1, 1);
     this.flash = new THREE.Color(0, 0, 0);
-    this.material = new THREE.ShaderMaterial({
-      uniforms: {
-        ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
-        map: { value: null },
-        uRect: { value: new THREE.Vector4(0, 0, 1, 1) },
-        uTint: { value: this.tint },
-        uDay: { value: DAY.actor }, // shared colour, changed in place
-        uFlash: { value: this.flash },
-      },
-      vertexShader: VERT, fragmentShader: FRAG,
-      fog: true, side: THREE.DoubleSide,
-      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
-    });
+    this.material = spriteMaterial(this.tint, this.flash);
     this.mesh = new THREE.Mesh(QUAD, this.material);
     this.mesh.frustumCulled = false;
     this.mesh.matrixAutoUpdate = false;
@@ -258,6 +306,48 @@ export class PixelSprite {
     const s = SHEETS.get(sheet);
     if (s && s.ready) this._attach(s);
     else loadSpriteSheet(sheet).then((r) => { if (r && !this._disposed) this._attach(r); });
+  }
+
+  /** hue rotation of the art in radians (0 = the normal colours) */
+  get hue() { return this.material.uniforms.uHue.value; }
+  set hue(v) { this.material.uniforms.uHue.value = v || 0; }
+
+  /** death: 0 = whole ... 1 = gone, eaten away from the top in 2x2 pixel blocks with a white edge */
+  get dissolve() { return this.material.uniforms.uDissolve.value; }
+  set dissolve(v) { this.material.uniforms.uDissolve.value = Math.max(0, v || 0); }
+
+  /**
+   * The frame on screen as it was last drawn, for death effects (src/fx.js shatter, the dissolve's drifting
+   * pixels). Returns null until the sheet is in. Pixel coordinates are those of the picture on screen:
+   * i from its left edge, j from its top (a mirrored sprite is already accounted for).
+   *   { texture, rect: Vector4 (as uRect), size: [w, h] px, matrix: Matrix4 (unit quad -> world),
+   *     tint, hue, pixel(i, j, color?) -> false when transparent, else true (and `color` is set) }
+   */
+  snapshot() {
+    if (!this._def || !this._sheet) return null;
+    const s = this._sheet, r = this.material.uniforms.uRect.value, [tw, th] = s.meta.size;
+    const w = Math.round(Math.abs(r.z - r.x) * tw), h = Math.round((r.w - r.y) * th);
+    const x0 = Math.round(Math.min(r.x, r.z) * tw), y0 = Math.round((1 - r.w) * th), flip = r.x > r.z;
+    const hue = this.hue, tint = this.tint.clone();
+    const ch = Math.cos(hue), sh = Math.sin(hue);
+    const pixel = (i, j, color) => {
+      if (i < 0 || j < 0 || i >= w || j >= h) return false;
+      const px = sheetPixels(s);
+      const o = ((y0 + j) * px.w + x0 + (flip ? w - 1 - i : i)) * 4;
+      if (px.data[o + 3] < 128) return false;
+      if (color) {
+        color.setRGB(px.data[o] / 255, px.data[o + 1] / 255, px.data[o + 2] / 255, THREE.SRGBColorSpace);
+        if (hue) { // the shader's rotation about the grey axis
+          _rgb.set(color.r, color.g, color.b);
+          _cr.crossVectors(_k, _rgb);
+          const d = _k.dot(_rgb) * (1 - ch);
+          color.setRGB(_rgb.x * ch + _cr.x * sh + _k.x * d, _rgb.y * ch + _cr.y * sh + _k.y * d, _rgb.z * ch + _cr.z * sh + _k.z * d);
+        }
+        color.multiply(tint);
+      }
+      return true;
+    };
+    return { texture: s.texture, rect: r.clone(), size: [w, h], matrix: this.mesh.matrixWorld.clone(), tint, hue, pixel };
   }
 
   /** Start an animation. Looping ones return a resolved Promise; one-shots resolve when they end. */
@@ -339,6 +429,7 @@ export class PixelSprite {
     this._sheet = s;
     this._def = def;
     this.material.uniforms.map.value = s.texture;
+    this.material.uniforms.uSheet.value.set(s.meta.size[0], s.meta.size[1]);
     this.ready = true;
     /** the sprite's sheet entry: cell, anchor, pivot, frames, anims, points, sets */
     this.def = def;
@@ -485,6 +576,7 @@ export class PixelSprite {
       sh.position.y = (0.02 - pm[13]) / ps;
       sh.scale.setScalar(this._shadowBase / (1 + h * 0.3));
       sh.userData.lift = h; // it slides away from the sun with the silhouette (src/shadows.js)
+      sh.visible = m[13] > -0.1; // still under the ground (digging out / waiting its turn): no shadow yet
     }
   }
 }

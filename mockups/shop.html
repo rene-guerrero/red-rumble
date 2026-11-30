@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Shop mockup</title>
+  <link rel="stylesheet" href="/src/style.css" />
+  <style>
+    html, body { overflow: auto; touch-action: auto; background: #3a2a33; }
+    .wrap { display: flex; gap: 22px; padding: 16px; align-items: flex-start; flex-wrap: wrap; }
+    .lbl { color: var(--gold-l); font-size: var(--fs-m); text-align: center; margin-bottom: 6px; text-shadow: var(--ol2); }
+    .note { color: var(--cream); font-size: var(--fs-s); margin-top: 8px; max-width: 400px; line-height: 1.45; }
+    .phone { position: relative; overflow: hidden; flex: none; box-shadow: 0 0 0 3px var(--ink);
+      background: #5a8f3e url(/sprites/plains-ground.png) 0 0 / 128px 128px; image-rendering: pixelated; }
+    .phone::before { content: ''; position: absolute; inset: 0; background: url(/ui/dither.png) 0 0 / 4px 4px, rgba(43, 29, 26, 0.62); }
+    .P { width: 400px; height: 760px; }
+    .L { width: 800px; height: 400px; }
+
+    .frame { border-style: solid; border-color: transparent; border-width: 6px 6px 10px;
+      border-image: var(--frame) 3 3 5 3 fill / 6px 6px 10px stretch; image-rendering: pixelated; }
+    .dark { --frame: url(/ui/frame-dark.png); }
+    .paper { --frame: url(/ui/frame-paper.png); }
+    .goldf { --frame: url(/ui/frame-gold.png); }
+
+    .stack { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 360px; display: flex; flex-direction: column; gap: 10px; }
+    .L .stack { width: 560px; }
+    .panel { position: relative; padding: 8px 12px 6px; }
+    .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+    .title { font-size: var(--fs-m); color: var(--gold-l); text-shadow: var(--ol2); display: flex; align-items: center; gap: 6px; --pi-s: 1; }
+    .gold { display: flex; align-items: center; gap: 4px; font-size: var(--fs-l); color: var(--gold-l); text-shadow: var(--ol2); --pi-s: 2; }
+    .hint { font-size: var(--fs-s); color: var(--cream-d); }
+
+    /* yours: its own panel on top; drag one onto the shop to sell it */
+    .owned { display: flex; gap: 8px; justify-content: center; --pi-s: 2; }
+    .own { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: var(--ink2);
+      box-shadow: 0 0 0 2px var(--ink); cursor: grab; touch-action: none; user-select: none; }
+    .own.empty { background: rgba(43, 29, 26, 0.5); box-shadow: inset 0 0 0 2px #5a4630; cursor: default; }
+    .own.lift { opacity: 0.3; }
+    .ghost { position: fixed; z-index: 50; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; --pi-s: 2;
+      background: var(--ink2); box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--gold-l); pointer-events: none; transform: translate(-50%, -50%); }
+    .shop.drop { box-shadow: 0 0 0 4px var(--gold-l); }
+    .sellbar { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 8; padding: 6px 12px 4px; font-size: var(--fs-m); color: var(--gold-l);
+      display: none; align-items: center; gap: 4px; --pi-s: 1; text-shadow: var(--ol2); white-space: nowrap; }
+    .shop.drop .sellbar { display: flex; }
+
+    /* 5 plain squares; the price tag sits on top of each card, its bottom on the card's top edge */
+    .items { display: flex; flex-wrap: wrap; justify-content: center; gap: 30px 12px; padding: 26px 0 4px; }
+    .item { position: relative; width: 84px; height: 84px; display: flex; align-items: center; justify-content: center; --pi-s: 3; padding: 0; }
+    .item .price { position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); /* 6px = the frame's top border */
+      display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-m); color: var(--gold-l); background: var(--ink);
+      padding: 2px 6px 1px 4px; --pi-s: 1; white-space: nowrap; }
+    .item.sel { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--gold-l), 0 0 0 6px var(--ink); }
+    .item.poor .price { color: #ff8a7a; }
+    .item.sold { opacity: 0.3; pointer-events: none; }
+
+    .tip { position: absolute; z-index: 5; width: 170px; padding: 6px 8px 4px; color: var(--cream); font-size: var(--fs-s); line-height: 1.3; pointer-events: none; }
+    .tip .nm { font-size: var(--fs-m); color: var(--white); margin-bottom: 3px; }
+    .tip .rar { font-size: var(--fs-s); margin-bottom: 3px; }
+    .rar.common { color: var(--cream-d); } .rar.rare { color: #7cc8ff; } .rar.epic { color: #d9a2ff; } .rar.legendary { color: #ffb347; }
+    .buy { position: absolute; z-index: 6; padding: 4px 14px 2px; font-size: var(--fs-m); color: var(--ink); display: flex; align-items: center; gap: 4px; --pi-s: 1; }
+    .P .items { row-gap: 56px; padding-bottom: 46px; } /* room for the BUY button under a card */
+
+    .bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+    .btn { padding: 5px 14px 3px; font-size: var(--fs-m); color: var(--ink); display: flex; align-items: center; gap: 5px; --pi-s: 1; }
+    .toast2 { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); z-index: 9; font-size: var(--fs-m); color: var(--gold-l); text-shadow: var(--ol2); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div>
+      <div class="lbl">Portrait (400 × 760) — tap = details + BUY</div>
+      <div class="phone P"><div class="stack" data-mode="tap"></div></div>
+      <div class="note">
+        <b>Yours</b> (top panel): your power-ups. Drag one onto the shop to sell it (half its price).<br>
+        <b>Shop:</b> 5 plain squares, random order. Price tag on top of each card. No colours or badges: tap / hover a card to see what it is and its rarity.<br>
+        <b>The 5th square is always the Mystery Chest:</b> a random item, at least the chest's rarity (common chest = common or better, rare chest = rare or better…). Early in a run good chests are rarer. Rerolling changes the other 4, never the chest.<br>
+        Try it: tap the squares, drag one of yours onto the shop.
+      </div>
+    </div>
+    <div>
+      <div class="lbl">Landscape (800 × 400) — hover = details</div>
+      <div class="phone L"><div class="stack" data-mode="hover"></div></div>
+    </div>
+  </div>
+  <script type="module">
+    const ico = (n) => `<i class="pi pi-${n}"></i>`;
+    const POOL = [
+      { icon: 'forager', name: 'Pickpocket', rar: 'common', price: 4, d: '+1 gold for every PERFECT hit' },
+      { icon: 'fire', name: 'Flame Blade', rar: 'rare', price: 7, d: 'Your hits set enemies on fire' },
+      { icon: 'hotstreak', name: 'Hot Streak', rar: 'epic', price: 11, d: 'Perfect streak can go 2 higher' },
+      { icon: 'sharp', name: 'Sword: Damage II', rar: 'common', price: 6, d: 'Your sword hits +1 harder' },
+      { icon: 'crit', name: 'Sword: Keen Edge', rar: 'rare', price: 8, d: '+10% critical chance' },
+      { icon: 'heart', name: 'Heal', rar: 'common', price: 3, d: 'Restore 25% of your HP' },
+      { icon: 'relic-keeper', name: 'Relic: Keeper', rar: 'epic', price: 18, d: 'A rare relic that bends the rules' },
+      { icon: 'guard', name: 'Iron Skin', rar: 'epic', price: 12, d: 'Take 1 less damage from every hit' },
+      { icon: 'feet', name: 'Light Feet', rar: 'common', price: 4, d: 'Dodge windows 25% wider' },
+    ];
+    const CHESTS = { common: 6, rare: 10, epic: 16 };
+    const OWN = [{ icon: 'fire', name: 'Flame Blade', price: 7 }, { icon: 'combo', name: 'Flurry', price: 4 }, { icon: 'treasure', name: 'Treasure Hunter', price: 4 }];
+
+    function mount(stack) {
+      const mode = stack.dataset.mode;
+      let gold = 23, reroll = 2, sel = -1;
+      const own = OWN.map((o) => ({ ...o }));
+      const chestRar = ['common', 'rare', 'epic'][Math.floor(Math.random() * 3)]; // fixed for this visit
+      const chest = { icon: 'chest', name: `${chestRar[0].toUpperCase() + chestRar.slice(1)} Chest`, rar: chestRar, price: CHESTS[chestRar], chest: true,
+        d: `A random item: ${chestRar} or better` };
+      const roll4 = () => POOL.slice().sort(() => Math.random() - 0.5).slice(0, 4);
+      let items = [...roll4(), chest];
+      const draw = () => {
+        stack.innerHTML = `
+          <div class="panel frame dark">
+            <div class="head"><div class="title">Yours</div><div class="hint">drag to sell</div></div>
+            <div class="owned">${[0, 1, 2, 3, 4].map((i) => own[i] ? `<div class="own" data-o="${i}">${ico(own[i].icon)}</div>` : '<div class="own empty"></div>').join('')}</div>
+          </div>
+          <div class="panel frame dark shop">
+            <div class="head"><div class="title">${ico('seller')}Shop</div><div class="gold">${ico('coin')}${gold}</div></div>
+            <div class="items">${items.map((it, i) => `<button class="item frame paper${i === sel ? ' sel' : ''}${it.sold ? ' sold' : gold < it.price ? ' poor' : ''}" data-i="${i}">
+              ${ico(it.icon)}<span class="price">${ico('coin')}${it.price}</span></button>`).join('')}</div>
+            <div class="bottom">
+              <button class="btn frame paper" data-act="reroll">${ico('down')}Reroll <span style="display:inline-flex;align-items:center">${ico('coin')}${reroll}</span></button>
+              <button class="btn frame goldf">${ico('back')}Leave</button>
+            </div>
+            <div class="sellbar frame dark">Sell for ${ico('coin')}<span class="sv"></span></div>
+          </div>`;
+        const shop = stack.querySelector('.shop');
+        shop.querySelectorAll('.item').forEach((b) => {
+          const i = +b.dataset.i;
+          if (mode === 'hover') { b.onmouseenter = () => showTip(i, false); b.onmouseleave = hideTip; b.onclick = () => buy(i); }
+          else b.onclick = (ev) => { ev.stopPropagation(); sel = i; draw(); };
+        });
+        shop.querySelector('[data-act=reroll]').onclick = () => { if (gold < reroll) return; gold -= reroll; reroll++; items = [...roll4(), items[4]]; sel = -1; draw(); };
+        stack.querySelectorAll('.own[data-o]').forEach((el) => el.onpointerdown = (ev) => drag(ev, +el.dataset.o, el, shop));
+        if (sel >= 0 && mode === 'tap') showTip(sel, true);
+      };
+      const hideTip = () => stack.querySelectorAll('.tip, .buy').forEach((x) => x.remove());
+      const showTip = (i, withBuy) => {
+        hideTip();
+        const it = items[i], card = stack.querySelector(`.item[data-i="${i}"]`), shop = stack.querySelector('.shop');
+        const sr = shop.getBoundingClientRect(), cr = card.getBoundingClientRect();
+        const tip = document.createElement('div');
+        tip.className = 'tip frame dark';
+        tip.innerHTML = `<div class="nm">${it.name}</div><div class="rar ${it.rar}">${it.rar.toUpperCase()}</div>${it.d}`;
+        shop.appendChild(tip);
+        const right = cr.right - sr.left + 8, left = cr.left - sr.left - tip.offsetWidth - 8;
+        tip.style.left = (right + tip.offsetWidth < sr.width ? right : Math.max(4, left)) + 'px';
+        tip.style.top = Math.max(4, cr.top - sr.top - 6) + 'px';
+        if (withBuy) {
+          const b = document.createElement('button');
+          b.className = 'buy frame goldf';
+          b.innerHTML = `Buy ${ico('coin')}${it.price}`;
+          shop.appendChild(b);
+          b.style.left = cr.left - sr.left + cr.width / 2 - b.offsetWidth / 2 + 'px';
+          b.style.top = cr.bottom - sr.top + 8 + 'px';
+          b.onclick = (ev) => { ev.stopPropagation(); buy(i); };
+        }
+      };
+      const flash = (msg) => { const t = document.createElement('div'); t.className = 'toast2'; t.innerHTML = msg; stack.closest('.phone').appendChild(t); setTimeout(() => t.remove(), 1200); };
+      const buy = (i) => {
+        const it = items[i];
+        if (it.sold || gold < it.price) return;
+        gold -= it.price; it.sold = true; sel = -1;
+        if (it.chest) flash(`Chest: ${['Light Feet', 'Iron Skin', 'Hot Streak'][Math.floor(Math.random() * 3)]}!`);
+        draw();
+      };
+      // drag one of yours onto the shop to sell it
+      const drag = (ev, i, el, shop) => {
+        ev.preventDefault();
+        const g = document.createElement('div');
+        g.className = 'ghost';
+        g.innerHTML = ico(own[i].icon);
+        document.body.appendChild(g);
+        el.classList.add('lift');
+        const value = Math.max(1, Math.floor(own[i].price / 2));
+        shop.querySelector('.sv').textContent = value;
+        const over = (e) => { const r = shop.getBoundingClientRect(); return e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; };
+        const move = (e) => { g.style.left = e.clientX + 'px'; g.style.top = e.clientY + 'px'; shop.classList.toggle('drop', over(e)); };
+        const up = (e) => {
+          removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+          g.remove(); el.classList.remove('lift');
+          if (over(e)) { gold += value; own.splice(i, 1); flash(`Sold +${value}`); }
+          draw();
+        };
+        move(ev);
+        addEventListener('pointermove', move); addEventListener('pointerup', up);
+      };
+      stack.closest('.phone').addEventListener('click', () => { if (sel >= 0) { sel = -1; draw(); } });
+      draw();
+      if (mode === 'tap') { sel = 4; draw(); } // show the chest's details + BUY
+      else showTip(1, false);
+    }
+    document.querySelectorAll('.stack').forEach(mount);
+  </script>
+</body>
+</html>

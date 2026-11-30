@@ -80,10 +80,27 @@
     </div>
 
     <div class="overlay" id="shop">
-      <h2><i class="pi pi-seller"></i><span data-i18n="shop.title">Nomad Seller</span></h2>
-      <div class="shop-gold" id="shop-gold"></div>
-      <div class="offers" id="offers"></div>
-      <button class="mid-btn" id="shop-leave" data-i18n="shop.leave">MOVE ON</button>
+      <div class="shop-stack">
+        <div class="shop-panel" id="shop-own-panel">
+          <div class="shop-head"><div class="shop-title" data-i18n="shop.yours">Yours</div><div class="shop-hint" data-i18n="shop.dragSell">drag to sell</div></div>
+          <div class="shop-owned" id="shop-owned"></div>
+          <div class="shop-extras" id="shop-extras"></div>
+        </div>
+        <div class="shop-panel shop-main" id="shop-main">
+          <div class="shop-head"><div class="shop-title"><i class="pi pi-seller"></i><span data-i18n="shop.title">Shop</span></div><div class="shop-gold" id="shop-gold"></div></div>
+          <div class="shop-items" id="shop-items"></div>
+          <div class="shop-bottom">
+            <button class="shop-btn" id="shop-reroll"></button>
+            <button class="shop-btn leave" id="shop-leave"></button>
+          </div>
+          <div class="shop-sellbar" id="shop-sellbar"></div>
+        </div>
+      </div>
+      <div class="shop-flash" id="shop-flash"></div>
+    </div>
+
+    <div class="overlay" id="pay">
+      <button class="pay-box" id="pay-box"></button>
     </div>
 
     <div class="overlay runinfo" id="runinfo">

@@ -132,21 +132,22 @@ function swirl(c, cx, cy, r, a0, sweep, cols) {
     }
   }
 }
+// whirlwind: a leaning funnel of wind bands under an open mouth, sword blade caught in the spin
 ic("whirl", `
-  ....wwwwww....
-  ..wwiiiiiww...
-  .wii.....iiw..
-  wi.........iw.
-  wi..........w.
-  i....yy.....w.
-  ....yyyy......
-  ....yyyy......
-  .w.....yy...i.
-  .w..........iw
-  .wi.........iw
-  ..wii.....iiw.
-  ...wwiiiiiww..
-  ....wwwwww....`, O({ swap: { w: "i", i: "u" } }))
+  ...wwwwwwww...
+  .wwiUUUUUUiiw.
+  wiiiiUUUUiiiiu
+  .uiiiiiiiiiuu.
+  ...uuuuuuuu...
+  ........iu....
+  .wwiiiiiiu....
+  ..iiiuuuu.....
+  ..wi........e.
+  ..wiiiiu...ee.
+  ...iuuu.y.es..
+  .....iu..y....
+  ..wiu...b.y...
+  ...u...b......`)
 ic("cyclone", `
   .iiiiiiiiiiii.
   iwwwwwwwwwwuui
@@ -1605,6 +1606,24 @@ ic("widearc", (c) => {
   band(c, 0.5, 13.5, 13, 1.45, 0.05, 0.7, 2.6)
   band(c, 0.5, 13.5, 7.5, 1.45, 0.05, 0.7, 2.4)
 })
+
+// ---------------------------------------------------------------- shop
+// closed treasure chest: barrel lid, wood planks, brass corner bands, lock plate with keyhole
+ic("chest", O({ mx: true }), `
+  ..yBBBB
+  .yYtttt
+  yYyBBBB
+  yYybbbb
+  yYyDDDD
+  yYybbbb
+  nnnnnnn
+  yYyBBYy
+  yYybbyl
+  yYybbyk
+  yYyDDyk
+  yYybbYy
+  yYybbbb
+  YYYDDDD`)
 
 sheet("icons", ICONS, { cols: 8, pad: 0 })
 

@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Monster death mockups</title>
+  <link rel="stylesheet" href="/src/style.css" />
+  <style>
+    html, body { overflow: auto; touch-action: auto; background: #3a2a33; height: auto; }
+    .wrap { padding: 16px; display: flex; flex-direction: column; gap: 18px; }
+    h1 { color: var(--gold-l); font-size: var(--fs-m); text-shadow: var(--ol2); }
+    p.note { color: var(--cream); font-size: var(--fs-s); line-height: 1.6; max-width: 900px; }
+    .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: sticky; top: 0; z-index: 5;
+      background: #3a2a33; padding: 8px 0; box-shadow: 0 2px 0 var(--ink); }
+    .bar span { color: var(--cream); font-size: var(--fs-s); margin-right: 4px; }
+    .bar button { font: inherit; font-size: var(--fs-s); color: var(--ink); background: var(--cream); border: 2px solid var(--ink);
+      border-radius: 3px; padding: 6px 8px; box-shadow: 0 3px 0 var(--ink); cursor: pointer; }
+    .bar button.on { background: var(--gold); }
+    .bar #clock { color: var(--gold-l); min-width: 110px; }
+    .row h3 { color: var(--white); font-size: var(--fs-m); text-shadow: var(--ol2); margin-bottom: 8px; }
+    .row h3 small { color: var(--cream); font-size: var(--fs-s); margin-left: 8px; }
+    .cells { display: flex; flex-wrap: wrap; gap: 10px; }
+    .cell { display: flex; flex-direction: column; gap: 4px; }
+    .cell canvas, .film canvas { image-rendering: pixelated; box-shadow: 0 0 0 2px var(--ink); display: block; }
+    .cap { color: var(--cream); font-size: var(--fs-s); }
+    .cap b { color: var(--gold-l); font-weight: normal; }
+    .cap.rec b { color: #9be36a; }
+    .film { overflow-x: auto; padding: 2px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Monster death: today vs. three options</h1>
+    <p class="note">Every tile loops: idle, the killing hit, the death. Real sprite sheets, drawn at the game's pixel scale.
+      The hero is to the LEFT, so pieces fly a little to the right. Use the speed buttons to study the frames.</p>
+    <div class="bar">
+      <span>Speed</span>
+      <button data-speed="1" class="on">1x</button><button data-speed="0.5">1/2</button><button data-speed="0.25">1/4</button><button data-speed="0.1">1/10</button>
+      <span style="margin-left:10px">Zoom</span>
+      <button data-zoom="2" class="on">2x</button><button data-zoom="3">3x</button>
+      <span id="clock"></span>
+    </div>
+    <div id="rows"></div>
+    <div class="row">
+      <h3>Frame by frame <small>Dewdrop Slime; milliseconds after the killing hit</small></h3>
+      <div class="film"><canvas id="film"></canvas></div>
+    </div>
+  </div>
+
+  <script type="module">
+    // ------------------------------------------------------------------------------------------------
+    // A design mockup only: canvas 2D, nothing from the game engine. All effects are pure functions of
+    // "tau" (seconds since the killing hit), so they can be slowed down, frozen (?tau=0.2) and filmstripped.
+    // ------------------------------------------------------------------------------------------------
+    const INK = '#2b1d1a', WHITE = '#fffaf0', CREAM = '#f4e3c1', GOLD = '#f2b63d', GOLDL = '#ffe08a';
+    const PERIOD = 3.4, DEATH_AT = 1.0;
+    const q = new URLSearchParams(location.search);
+    const FREEZE = q.has('tau') ? parseFloat(q.get('tau')) : null;
+    let ZOOM = 2, SPEED = 1;
+
+    const OPTIONS = [
+      { id: 'today', name: 'Today', sub: 'pancake squash + round blobs' },
+      { id: 'shatter', name: 'A  Shatter', sub: 'breaks into its own pixel chunks', rec: true },
+      { id: 'dissolve', name: 'B  Dissolve', sub: 'eaten away in 2 px blocks' },
+      { id: 'poof', name: 'C  Pop + poof', sub: 'squash, pop, smoke cloud' },
+    ];
+
+    // ---- helpers -------------------------------------------------------------------------------------
+    function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+    const loadImg = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+    const loadJson = async (src) => (await fetch(src)).json();
+    const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+    function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+    function disc(g, cx, cy, r, col) {
+      if (r < 0.5) return; g.fillStyle = col; cx = Math.round(cx); cy = Math.round(cy); r = Math.round(r);
+      if (r <= 0) { g.fillRect(cx, cy, 1, 1); return; }
+      for (let dy = -r; dy <= r; dy++) { const w = Math.floor(Math.sqrt(r * r - dy * dy) + 0.5); g.fillRect(cx - w, cy + dy, 2 * w + 1, 1); }
+    }
+    function star(g, x, y, size, col) { // 4-point pixel sparkle, like fx.js
+      x = Math.round(x); y = Math.round(y); g.fillStyle = col;
+      if (size <= 0) return;
+      if (size === 1) { g.fillRect(x, y, 1, 1); return; }
+      if (size === 2) { g.fillRect(x - 1, y, 3, 1); g.fillRect(x, y - 1, 1, 3); return; }
+      g.fillRect(x - 3, y, 7, 1); g.fillRect(x, y - 3, 1, 7); g.fillRect(x - 1, y - 1, 3, 3);
+    }
+
+    /** one frame of a sprite as a "part": its pixels, a white silhouette, where it sits relative to the feet */
+    function makePart(img, x, y, w, h, dx, dy, hue = 0) {
+      const cv = canvas(w, h), g = cv.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, x, y, w, h, 0, 0, w, h);
+      const id = g.getImageData(0, 0, w, h), d = id.data;
+      if (hue) { // the same rotation about the grey axis as the game's shader (shiny monsters)
+        const c = Math.cos(hue), s = Math.sin(hue), k = 0.57735;
+        for (let i = 0; i < d.length; i += 4) {
+          const r = d[i] / 255, gg = d[i + 1] / 255, b = d[i + 2] / 255, dot = k * (r + gg + b) * (1 - c);
+          const cx = k * (b - gg), cy = k * (r - b), cz = k * (gg - r);
+          d[i] = Math.max(0, Math.min(255, (r * c + cx * s + k * dot) * 255));
+          d[i + 1] = Math.max(0, Math.min(255, (gg * c + cy * s + k * dot) * 255));
+          d[i + 2] = Math.max(0, Math.min(255, (b * c + cz * s + k * dot) * 255));
+        }
+      }
+      for (let i = 3; i < d.length; i += 4) d[i] = d[i] < 128 ? 0 : 255;
+      g.putImageData(id, 0, 0);
+      const white = canvas(w, h), wg = white.getContext('2d');
+      wg.drawImage(cv, 0, 0); wg.globalCompositeOperation = 'source-in'; wg.fillStyle = WHITE; wg.fillRect(0, 0, w, h);
+      // opaque bounding box
+      let x0 = w, y0 = h, x1 = 0, y1 = 0;
+      for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) if (d[(py * w + px) * 4 + 3]) { x0 = Math.min(x0, px); x1 = Math.max(x1, px + 1); y0 = Math.min(y0, py); y1 = Math.max(y1, py + 1); }
+      return { cv, white, data: d, w, h, dx, dy, box: [x0, y0, x1, y1] };
+    }
+    const opaque = (p, x, y) => x >= 0 && y >= 0 && x < p.w && y < p.h && p.data[(y * p.w + x) * 4 + 3] > 0;
+    /** several parts flattened into one (bosses, for the effects that treat the monster as one picture) */
+    function flatten(parts) {
+      if (parts.length === 1) return parts[0];
+      const x0 = Math.min(...parts.map((p) => p.dx)), y0 = Math.min(...parts.map((p) => p.dy));
+      const x1 = Math.max(...parts.map((p) => p.dx + p.w)), y1 = Math.max(...parts.map((p) => p.dy + p.h));
+      const c = canvas(x1 - x0, y1 - y0), g = c.getContext('2d');
+      for (const p of parts) g.drawImage(p.cv, p.dx - x0, p.dy - y0);
+      return makePart(c, 0, 0, c.width, c.height, x0, y0);
+    }
+
+    // ---- actors --------------------------------------------------------------------------------------
+    async function sheet(name) { return { img: await loadImg(`/sprites/${name}.png`), meta: await loadJson(`/sprites/${name}.json`) }; }
+    /** a simple one-sprite monster from a zone sheet */
+    function simpleActor(sh, sprite, o) {
+      const def = sh.meta.sprites[sprite], [cw, ch] = def.cell, [ax, ay] = def.anchor;
+      const hover = o.hover || 0;
+      const part = (f) => makePart(sh.img, def.frames[f][0], def.frames[f][1], cw, ch, -Math.round(ax), -Math.round(ay) - hover, o.hue || 0);
+      const idle = o.idle.map((f) => [part(f)]);
+      const hurt = [part(def.frames.hurt ? 'hurt' : o.idle[0])];
+      return { ...o, idleFrames: idle, hurt, flat: hurt[0], releases: [0.12], flashUntil: 0.07 };
+    }
+    /** the plains boss: tower + sails + two arms, each its own layer (they break one after the other) */
+    function gustmill(sh, o) {
+      const m = sh.meta, F = m.frames, L = m.layers;
+      const P = (f, dx, dy) => makePart(sh.img, F[f].x, F[f].y, F[f].w, F[f].h, dx, dy);
+      const build = (tower, sails) => {
+        const pts = L.tower.frames[tower], [tax, tay] = L.tower.anchor;
+        const at = (pt, piv) => [pts[pt][0] - tax - piv[0], pts[pt][1] - tay - piv[1]];
+        return [
+          P(sails, ...at('hub', L.sails.pivot)),
+          P(tower, -tax, -tay),
+          P('armR_rest', ...at('shoulderR', L.armR.pivot)),
+          P('armL_rest', ...at('shoulderL', L.armL.pivot)),
+        ];
+      };
+      const idle = [];
+      for (let i = 0; i < 8; i++) idle.push(build(i % 8 < 4 ? 'tower_idle_0' : 'tower_idle_1', 'sails_' + (i % 4)));
+      const hurt = build('tower_hurt', 'sails_0');
+      // sails first, then the arms, the tower last
+      return { ...o, idleFrames: idle, hurt, flat: flatten(hurt), releases: [0.2, 0.62, 0.32, 0.44], flashUntil: 0.62, boss: true };
+    }
+
+    // ---- per-cell precomputed effect data -------------------------------------------------------------
+    function buildCell(actor, option, seed) {
+      const R = rng(seed), cell = { actor, option, seed };
+      const flat = actor.flat, [bx0, by0, bx1, by1] = flat.box;
+      const cx = flat.dx + (bx0 + bx1) / 2, cy = flat.dy + (by0 + by1) / 2, bw = bx1 - bx0, bh = by1 - by0;
+      cell.body = { cx, cy, bw, bh, rad: Math.max(bw, bh) / 2 };
+      const big = actor.boss ? 1.35 : 1;
+
+      if (option === 'today') {
+        cell.blobs = [];
+        for (let i = 0; i < 16; i++) {
+          const a = R() * Math.PI * 2, sp = 100 * big;
+          cell.blobs.push({ vx: Math.cos(a) * sp * (0.4 + R() * 0.6), vy: -sp * (R() * 0.9 + 0.1), life: 0.4 + R() * 0.4, size: (0.08 + R() * 0.12) * 14.5 });
+        }
+      }
+      if (option === 'shatter') {
+        cell.chunks = [];
+        cell.sparks = [];
+        actor.hurt.forEach((p, pi) => {
+          const s = actor.chunk || Math.max(6, Math.round(Math.max(p.box[2] - p.box[0], p.box[3] - p.box[1]) / 5));
+          const release = actor.releases[pi] ?? actor.releases[0];
+          let row = 0;
+          for (let y = p.box[1]; y < p.box[3]; y += s, row++) {
+            const off = row % 2 ? -Math.floor(s / 2) : 0; // brick pattern, so it does not read as a grid
+            for (let x = p.box[0] + off; x < p.box[2]; x += s) {
+              const x0 = Math.max(p.box[0], x), x1 = Math.min(p.box[2], x + s), y1 = Math.min(p.box[3], y + s);
+              let n = 0;
+              for (let py = y; py < y1; py++) for (let px = x0; px < x1; px++) if (opaque(p, px, py)) n++;
+              if (n < s * s * 0.18) continue; // drop slivers: a few stray pixels are not a piece
+              const w = x1 - x0, h = y1 - y, hx = p.dx + x0, hy = p.dy + y;
+              let ox = hx + w / 2 - cx, oy = hy + h / 2 - cy; const len = Math.hypot(ox, oy) || 1; ox /= len; oy /= len;
+              const sp = (45 + R() * 70) * big;
+              cell.chunks.push({
+                p, sx: x0, sy: y, w, h, hx, hy, ox, oy, release,
+                vx: ox * sp + 28 + (R() - 0.5) * 30, vy: oy * sp * 0.6 - (80 + R() * 90) * big,
+                spin: R() < 0.55 ? (R() < 0.5 ? 1 : -1) : 0, life: 0.42 + R() * 0.3 + (actor.boss ? 0.15 : 0),
+              });
+            }
+          }
+          const pcx = p.dx + (p.box[0] + p.box[2]) / 2, pcy = p.dy + (p.box[1] + p.box[3]) / 2;
+          for (let i = 0; i < (actor.boss ? 8 : 7); i++) {
+            const a = R() * Math.PI * 2, sp = 70 + R() * 90;
+            cell.sparks.push({ x: pcx, y: pcy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 30, release, life: 0.16 + R() * 0.14, size: R() < 0.4 ? 2 : 1, white: R() < 0.5 });
+          }
+        });
+        // boss: little cracks popping over the body before it goes
+        cell.cracks = [];
+        if (actor.boss) for (let i = 0; i < 4; i++) cell.cracks.push({ t: i * 0.15, x: cx + (R() - 0.5) * bw * 0.6, y: cy + (R() - 0.5) * bh * 0.6 });
+      }
+      if (option === 'dissolve') {
+        cell.blocks = [];
+        const dur = actor.boss ? 0.8 : 0.36, B = 2;
+        for (let y = by0; y < by1; y += B) for (let x = bx0; x < bx1; x += B) {
+          if (!(opaque(flat, x, y) || opaque(flat, x + 1, y) || opaque(flat, x, y + 1) || opaque(flat, x + 1, y + 1))) continue;
+          const yn = (y - by0) / bh, h = R();
+          cell.blocks.push({ x, y, die: 0.07 + dur * (0.62 * yn + 0.38 * h), fly: R() < 0.16, sway: R() < 0.5 ? 1 : -1, rise: 26 + R() * 30 });
+        }
+        cell.dissolveEnd = 0.07 + dur;
+      }
+      if (option === 'poof') {
+        cell.puffs = [];
+        cell.stars = [];
+        const bursts = actor.boss ? [[0, 0, 0], [0.14, -0.3, -0.25], [0.28, 0.3, 0.1]] : [[0, 0, 0]];
+        for (const [t0, fx, fy] of bursts) {
+          const pcx = cx + fx * bw, pcy = cy + fy * bh, rad = cell.body.rad * (actor.boss ? 0.7 : 1);
+          const n = actor.boss ? 6 : 6;
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * Math.PI * 2 + R() * 0.6;
+            cell.puffs.push({ t0, cx: pcx, cy: pcy, a, r0: rad * (0.36 + R() * 0.16), d0: rad * 0.25, d1: rad * (0.85 + R() * 0.3) });
+          }
+          cell.puffs.push({ t0, cx: pcx, cy: pcy, a: 0, r0: rad * 0.55, d0: 0, d1: 0, core: true });
+          for (let i = 0; i < 5; i++) {
+            const a = (i / 5) * Math.PI * 2 + R() * 0.8 - 0.5;
+            cell.stars.push({ t0, cx: pcx, cy: pcy, a, d1: rad * (1.3 + R() * 0.5), big: R() < 0.5 });
+          }
+        }
+      }
+      // shiny monsters: gold sparkles on top of whatever death they get
+      cell.sparkles = [];
+      if (actor.shiny) for (let i = 0; i < 9; i++) cell.sparkles.push({ t0: 0.08 + R() * 0.45, x: cx + (R() - 0.5) * bw * 1.5, y: cy + (R() - 0.6) * bh * 1.5, life: 0.3 + R() * 0.2, white: R() < 0.4 });
+      return cell;
+    }
+
+    // ---- drawing --------------------------------------------------------------------------------------
+    function drawShadow(g, actor, k) { // k: 1 = full, 0 = gone
+      if (k <= 0) return;
+      const w = Math.round((actor.shadowW / 2) * k), h = Math.max(1, Math.round(w * 0.28));
+      g.globalAlpha = 0.3; g.fillStyle = '#10141c';
+      for (let dy = -h; dy <= h; dy++) { const ww = Math.floor(w * Math.sqrt(1 - (dy * dy) / (h * h + 0.01)) + 0.5); g.fillRect(-ww, dy, 2 * ww + 1, 1); }
+      g.globalAlpha = 1;
+    }
+    const drawParts = (g, parts, key = 'cv', ox = 0, oy = 0) => { for (const p of parts) g.drawImage(p[key], p.dx + ox, p.dy + oy); };
+
+    /** draws one tile. g is already scaled so that 1 unit = 1 art pixel. tt = time in the loop. */
+    function drawCell(g, cell, tt, W, H, pattern) {
+      const { actor, option } = cell, tau = tt - DEATH_AT;
+      g.imageSmoothingEnabled = false;
+      g.fillStyle = pattern || '#5aa24a'; g.fillRect(0, 0, W, H);
+      g.fillStyle = 'rgba(20,16,30,0.18)'; g.fillRect(0, 0, W, H);
+      const ax = Math.round(W / 2) - 6, ay = H - (actor.groundPad || 14);
+      g.save();
+      // boss shatter: the whole screen kicks when the tower finally breaks
+      if (option === 'shatter' && actor.boss && tau > 0.62 && tau < 0.8) g.translate(Math.floor(tau / 0.04) % 2 ? 2 : -2, 0);
+      g.translate(ax, ay);
+
+      if (tau < 0) { // alive: idle loop
+        drawShadow(g, actor, 1);
+        const n = actor.idleFrames.length, fi = ((Math.floor((tt * 1000) / actor.idleMs) % n) + n) % n;
+        drawParts(g, actor.idleFrames[fi]);
+      } else if (option === 'today') today(g, cell, tau);
+      else if (option === 'shatter') shatter(g, cell, tau);
+      else if (option === 'dissolve') dissolve(g, cell, tau);
+      else if (option === 'poof') poof(g, cell, tau);
+
+      if (tau >= 0) for (const s of cell.sparkles) {
+        const k = (tau - s.t0) / s.life; if (k < 0 || k > 1) continue;
+        star(g, s.x, s.y - k * 5, Math.sin(k * Math.PI) > 0.75 ? 3 : Math.sin(k * Math.PI) > 0.35 ? 2 : 1, s.white ? WHITE : GOLDL);
+      }
+      g.restore();
+    }
+
+    // what the game does now: e.root squashes flat while it widens (0.3 s) + 16 smooth spheres in one flat colour
+    function today(g, cell, tau) {
+      const a = cell.actor, k = Math.min(1, tau / 0.3);
+      if (k < 1) {
+        const sx = 1 + k * 0.5, sy = Math.max(0.001, 1 - k);
+        drawShadow(g, a, 1);
+        for (const p of a.hurt) {
+          g.drawImage(p.cv, p.dx * sx, p.dy * sy, p.w * sx, p.h * sy);
+          if (tau < 0.15) { g.globalAlpha = 1 - tau / 0.15; g.drawImage(p.white, p.dx * sx, p.dy * sy, p.w * sx, p.h * sy); g.globalAlpha = 1; }
+        }
+      }
+      g.fillStyle = hex(a.burst);
+      const y0 = -(a.hover || 0) - 8;
+      for (const b of cell.blobs) {
+        if (tau > b.life) continue;
+        let x = 0, y = y0, vy = b.vy; const dt = 1 / 120;
+        for (let t = 0; t < tau; t += dt) { vy += 262 * dt; x += b.vx * dt; y += vy * dt; if (y > -1) { y = -1; vy *= -0.4; } }
+        g.beginPath(); g.arc(x, y, Math.max(0.1, b.size * (1 - tau / b.life)), 0, Math.PI * 2); g.fill(); // smooth and round on purpose
+      }
+    }
+
+    // A: hit-stop in white, crack, then the sprite's own pixels fly as chunks, bounce once and blink out
+    function shatter(g, cell, tau) {
+      const a = cell.actor, lastRelease = Math.max(...a.releases);
+      drawShadow(g, a, 1 - Math.min(1, Math.max(0, (tau - lastRelease) / 0.12)));
+      const bossFlash = a.boss && tau < a.flashUntil && tau % 0.15 < 0.06;
+      const shakeX = a.boss ? (tau < lastRelease ? (Math.floor(tau / 0.04) % 2 ? 1 : -1) : 0) : (tau < a.flashUntil ? 1 : 0);
+      a.hurt.forEach((p, pi) => {
+        const rel = a.releases[pi] ?? a.releases[0];
+        if (tau >= rel - 0.05) return; // from here on the part is drawn as chunks
+        const flash = a.boss ? bossFlash : tau < a.flashUntil;
+        g.drawImage(flash ? p.white : p.cv, p.dx + shakeX, p.dy);
+      });
+      const ground = 0;
+      for (const c of cell.chunks) {
+        const t = tau - c.release;
+        if (t < -0.05) continue;
+        let x = c.hx, y = c.hy, rot = 0;
+        if (t < 0) { x += Math.round(c.ox * 1.4) + 1; y += Math.round(c.oy * 1.4); } // cracked: 1 px apart
+        else {
+          if (t > c.life) continue;
+          if (t > c.life - 0.14 && Math.floor(t / 0.035) % 2) continue; // blink out
+          let vx = c.vx, vy = c.vy, bounced = 0; const dt = 1 / 120, gy = ground - c.h;
+          for (let s = 0; s < t; s += dt) {
+            vy += 560 * dt; x += vx * dt; y += vy * dt;
+            if (y > gy) { y = gy; if (bounced < 2 && vy > 40) { vy *= -0.42; vx *= 0.6; bounced++; } else { vy = 0; vx *= 0.9; } }
+          }
+          if (c.spin) rot = Math.floor(t / 0.09) * c.spin; // quarter turns only: pixels stay square
+        }
+        const src = t >= 0 && t < 0.05 ? c.p.white : c.p.cv;
+        x = Math.round(x); y = Math.round(y);
+        if (rot % 4) {
+          g.save(); g.translate(x + c.w / 2, y + c.h / 2); g.rotate((rot * Math.PI) / 2);
+          g.drawImage(src, c.sx, c.sy, c.w, c.h, -c.w / 2, -c.h / 2, c.w, c.h); g.restore();
+        } else g.drawImage(src, c.sx, c.sy, c.w, c.h, x, y, c.w, c.h);
+      }
+      const light = hex(a.burst);
+      for (const s of cell.sparks) {
+        const t = tau - s.release; if (t < 0 || t > s.life) continue;
+        g.fillStyle = s.white ? WHITE : light;
+        g.fillRect(Math.round(s.x + s.vx * t), Math.round(s.y + s.vy * t + 200 * t * t), s.size, s.size);
+      }
+      for (const c of cell.cracks) { const t = tau - c.t; if (t >= 0 && t < 0.1) star(g, c.x, c.y, t < 0.05 ? 3 : 2, WHITE); }
+    }
+
+    // B: white flash, then 2x2 pixel blocks vanish from the top down; some of them drift up
+    function dissolve(g, cell, tau) {
+      const a = cell.actor, p = a.flat;
+      drawShadow(g, a, 1 - Math.min(1, Math.max(0, (tau - 0.07) / (cell.dissolveEnd - 0.07))));
+      if (tau < 0.07) { g.drawImage(p.white, p.dx + 1, p.dy); return; }
+      for (const b of cell.blocks) {
+        if (tau < b.die) { g.drawImage(p.cv, b.x, b.y, 2, 2, p.dx + b.x, p.dy + b.y, 2, 2); continue; }
+        const t = tau - b.die;
+        if (t < 0.035) { g.fillStyle = WHITE; g.fillRect(p.dx + b.x, p.dy + b.y, 2, 2); continue; } // the edge glows for a frame
+        if (!b.fly || t > 0.3 || (t > 0.2 && Math.floor(t / 0.035) % 2)) continue;
+        g.drawImage(p.cv, b.x, b.y, 2, 2, p.dx + b.x + (Math.floor(t / 0.08) % 2 ? b.sway : 0), Math.round(p.dy + b.y - b.rise * t), 2, 2);
+      }
+    }
+
+    // C: squash, stretch, pop: a pixel smoke cloud and a few stars
+    function poof(g, cell, tau) {
+      const a = cell.actor, p = a.flat, [bx0, , bx1, by1] = p.box;
+      drawShadow(g, a, 1 - Math.min(1, Math.max(0, (tau - 0.12) / 0.1)));
+      if (tau < 0.12) {
+        const squash = tau < 0.06, grow = a.boss ? 2 : 1;
+        const w = p.w + (squash ? 4 : -4) * grow, h = p.h + (squash ? -4 : 6) * grow;
+        const midX = p.dx + (bx0 + bx1) / 2, footY = p.dy + by1;
+        // stretch about the feet, in whole pixels
+        const sx = w / p.w, sy = h / p.h;
+        g.drawImage(squash ? p.white : p.cv, Math.round(midX - ((bx0 + bx1) / 2) * sx), Math.round(footY - by1 * sy), w, h);
+        return;
+      }
+      for (const pf of cell.puffs) {
+        const t = tau - 0.12 - pf.t0; if (t < 0) continue;
+        const life = pf.core ? 0.14 : 0.4, k = t / life; if (k >= 1) continue;
+        const e = 1 - (1 - k) * (1 - k), d = pf.d0 + (pf.d1 - pf.d0) * e;
+        const r = Math.round(pf.r0 * (pf.core ? 1 + k * 0.5 : Math.pow(1 - k, 0.8)));
+        const x = pf.cx + Math.cos(pf.a) * d, y = pf.cy + Math.sin(pf.a) * d * 0.75 - e * 3;
+        if (r < 1) continue;
+        if (pf.core) { disc(g, x, y, r, WHITE); continue; }
+        disc(g, x, y, r + 1, '#6b5a66'); disc(g, x + 1, y + 1, r, '#c9b8b0'); disc(g, x, y, r, WHITE);
+        if (r > 2) disc(g, x + 1, y + 1, r - 2, '#e9ddcf'), disc(g, x - 1, y - 1, r - 2, WHITE);
+      }
+      for (const s of cell.stars) {
+        const t = tau - 0.12 - s.t0; if (t < 0 || t > 0.36) continue;
+        const k = t / 0.36, e = 1 - (1 - k) * (1 - k);
+        if (k > 0.7 && Math.floor(t / 0.035) % 2) continue;
+        star(g, s.cx + Math.cos(s.a) * s.d1 * e, s.cy + Math.sin(s.a) * s.d1 * e * 0.8, s.big && k < 0.6 ? 3 : 2, GOLDL);
+      }
+    }
+
+    // ---- page -----------------------------------------------------------------------------------------
+    const [plains, snow, forest, mill, gPlains, gSnow, gForest] = await Promise.all([
+      sheet('plains-enemies'), sheet('snow-enemies'), sheet('forest-enemies'), sheet('gustmill'),
+      loadImg('/sprites/plains-ground.png'), loadImg('/sprites/snow-ground.png'), loadImg('/sprites/forest-ground.png'),
+    ]);
+    const ACTORS = [
+      simpleActor(plains, 'slime', { label: 'Dewdrop Slime', note: 'plains, a normal monster', idle: ['idle_0', 'idle_1', 'idle_2', 'idle_1'], idleMs: 250, burst: 0x3cc06a, shadowW: 34, ground: gPlains, W: 112, H: 84 }),
+      simpleActor(plains, 'bee', { label: 'Buzzlet', note: 'plains, a flyer: the pieces fall to the ground', idle: ['fly_0', 'fly_1', 'fly_2', 'fly_1'], idleMs: 34, burst: 0xf0b63a, shadowW: 20, hover: 30, ground: gPlains, W: 112, H: 92 }),
+      simpleActor(snow, 'golem', { label: 'Ice Golem', note: 'snow, a big monster', idle: ['idle_0', 'idle_1'], idleMs: 560, burst: 0xbfe8ff, shadowW: 50, ground: gSnow, W: 128, H: 104 }),
+      simpleActor(forest, 'stumpkin', { label: 'Stumpkin', note: 'forest', idle: ['idle_0', 'idle_1'], idleMs: 560, burst: 0x8a5a3a, shadowW: 50, ground: gForest, W: 128, H: 100 }),
+      simpleActor(plains, 'slime', { label: 'Shiny Slime', note: 'shiny / elite: same death + gold sparkles', idle: ['idle_0', 'idle_1', 'idle_2', 'idle_1'], idleMs: 250, burst: 0xffd24a, shadowW: 34, ground: gPlains, W: 112, H: 84, hue: 2.6, shiny: true }),
+      gustmill(mill, { label: 'Gustmill', note: 'boss: the big version (layers go one by one)', idleMs: 130, burst: 0xecd0ad, shadowW: 70, ground: gPlains, W: 176, H: 150, groundPad: 18 }),
+    ];
+
+    const rowsEl = document.getElementById('rows');
+    const cells = [];
+    ACTORS.forEach((actor, ai) => {
+      const row = document.createElement('div'); row.className = 'row';
+      row.innerHTML = `<h3>${actor.label}<small>${actor.note}</small></h3><div class="cells"></div>`;
+      rowsEl.appendChild(row);
+      OPTIONS.forEach((o, oi) => {
+        const el = document.createElement('div'); el.className = 'cell';
+        const cv = canvas(actor.W * 3, actor.H * 3); // backing store at 3x: the art stays on whole pixels, "Today" keeps its smooth blobs
+        const cap = document.createElement('div'); cap.className = 'cap' + (o.rec ? ' rec' : '');
+        cap.innerHTML = `<b>${o.name}</b>${o.rec ? ' (pick)' : ''}<br>${o.sub}`;
+        el.append(cv, cap); row.querySelector('.cells').appendChild(el);
+        const g = cv.getContext('2d');
+        cells.push({ cv, g, cell: buildCell(actor, o.id, 1000 + ai * 31 + oi * 7), pattern: g.createPattern(actor.ground, 'repeat') });
+      });
+    });
+    function applyZoom() { for (const c of cells) { c.cv.style.width = c.cell.actor.W * ZOOM + 'px'; c.cv.style.height = c.cell.actor.H * ZOOM + 'px'; } }
+    applyZoom();
+    for (const b of document.querySelectorAll('[data-speed]')) b.onclick = () => { SPEED = +b.dataset.speed; document.querySelectorAll('[data-speed]').forEach((x) => x.classList.toggle('on', x === b)); };
+    for (const b of document.querySelectorAll('[data-zoom]')) b.onclick = () => { ZOOM = +b.dataset.zoom; document.querySelectorAll('[data-zoom]').forEach((x) => x.classList.toggle('on', x === b)); applyZoom(); };
+
+    const clock = document.getElementById('clock');
+    let T = 0, last = performance.now();
+    function frame(now) {
+      const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
+      T = FREEZE != null ? DEATH_AT + FREEZE : (T + dt * SPEED) % PERIOD;
+      const ms = Math.round((T - DEATH_AT) * 1000);
+      clock.textContent = ms < 0 ? 'alive' : `+${ms} ms`;
+      for (const c of cells) {
+        const a = c.cell.actor;
+        c.g.setTransform(3, 0, 0, 3, 0, 0);
+        drawCell(c.g, c.cell, T, a.W, a.H, c.pattern);
+      }
+    }
+    // a plain timer, not requestAnimationFrame: keeps playing even with system animations turned off
+    setInterval(() => frame(performance.now()), 33);
+
+    // ---- frame-by-frame strip (static) -----------------------------------------------------------------
+    function filmstrip(target, actorIndex, taus, scale = 2) {
+      const actor = ACTORS[actorIndex], W = actor.W, H = actor.H, LBL = 12;
+      target.width = taus.length * (W + 2) * scale; target.height = OPTIONS.length * (H + LBL + 2) * scale;
+      const g = target.getContext('2d');
+      g.fillStyle = INK; g.fillRect(0, 0, target.width, target.height);
+      OPTIONS.forEach((o, oi) => {
+        const cell = buildCell(actor, o.id, 1000 + actorIndex * 31 + oi * 7);
+        taus.forEach((tau, ti) => {
+          const ox = ti * (W + 2) * scale, oy = (oi * (H + LBL + 2) + LBL) * scale;
+          g.save(); g.beginPath(); g.rect(ox, oy, W * scale, H * scale); g.clip();
+          g.setTransform(scale, 0, 0, scale, ox, oy);
+          drawCell(g, cell, DEATH_AT + tau, W, H, null);
+          g.restore(); g.setTransform(1, 0, 0, 1, 0, 0);
+          g.fillStyle = o.rec ? '#9be36a' : GOLDL; g.font = `${8 * scale}px RRPixel, monospace`; g.textBaseline = 'top';
+          g.fillText(tau < 0 ? o.name : `+${Math.round(tau * 1000)} ms`, ox + 2 * scale, oy - (LBL - 2) * scale);
+        });
+      });
+      return target;
+    }
+    await (document.fonts && document.fonts.ready);
+    const film = filmstrip(document.getElementById('film'), 0, [-0.05, 0.03, 0.1, 0.16, 0.26, 0.4, 0.6]);
+    film.style.width = film.width + 'px';
+    window.__deathfx = { filmstrip, ACTORS, OPTIONS };
+  </script>
+</body>
+</html>

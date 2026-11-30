@@ -198,6 +198,7 @@ export function castShadow(src, opts) {
     _r.normalize();
     _u.crossVectors(_n, _r);
     opts.anchor(_o);
+    if (_o.y < ground - 0.1) { mat.uniforms.uFade.value = 0; return; } // under the ground: no shadow
     const h = Math.max(0, _o.y - ground);
     const L = SHADOW.len, D = SHADOW.dir;
     // billboard coords (a along right, b along up) -> ground coords (a along right, b along the shadow)

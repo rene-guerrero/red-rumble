@@ -5,11 +5,11 @@ import * as CH from './character.js';
 import { World } from './world.js';
 import { FX } from './fx.js';
 import { addFace } from './battle-enemies.js';
-import { UPGRADES, rollChoices, baseStats } from './battle-upgrades.js';
-import { WEAPONS, ARMORS, CHARMS, ZONES, loadSave, saveSave, unlock, zoneUnlocked, ADMIN, ADMIN_ZONE, ADMIN_BATTLE } from './meta.js';
+import { UPGRADES, baseStats } from './battle-upgrades.js';
+import { WEAPONS, ARMORS, CHARMS, ZONES, loadSave, saveSave, unlock, zoneUnlocked, ADMIN, ADMIN_ZONE, ADMIN_BATTLE, ADMIN_SHINY, ADMIN_DEATH } from './meta.js';
 import { initAudio, playMusic, playJingle, playSfx, stopSfx } from './audio.js';
 import { t, tx } from './i18n.js';
-import { getDaytime } from './daytime.js';
+import { getDaytime, daytimeWalk } from './daytime.js';
 import { rendererOptions, bindRenderer, openSettings, isSettingsOpen, closeSettings, getSettings } from './settings.js';
 import { SHADOW, updateShadowLook } from './shadows.js';
 import stubZone from './zone-stub.js';
@@ -244,7 +244,7 @@ function rate(r, pos, height = 2.4) {
   if (r === 'perfect' || r === 'parry' || r === 'perfectDodge') {
     if (state.cold > 0) { state.cold = Math.max(0, state.cold - 1); updateCold(); }
     if (hasRelic('aurora') && isNight()) healHero(1);
-    if (hasRelic('scarab')) { state.gold += 1; updateHud(); }
+    state.perfects = (state.perfects || 0) + 1; // counted for the pay screen (and the Scarab)
     bumpStreak();
     hitStop = Math.max(hitStop, 0.07); // a tiny freeze sells the perfect
   } else if (r === 'miss') breakStreak();
@@ -396,6 +396,30 @@ function damageEnemy(e, amount, { crit = false, label = null, pierce = false } =
   // prickly enemies (Cactling) prick back when hit up close by Slash / Whirlwind
   if (e.def?.prickly && !pierce && label == null && ['slash', 'whirl', 'chop', 'sweep'].includes(state.curMove)) damageHero(e.def.prickly);
   if (crit && hasRelic('sundisk')) healHero(1);
+  // shiny abilities only judge the hero's own blows (burns, thorns, bramble... pass a label)
+  if (e.shiny && label == null) {
+    const perfectHit = state.lastRating === 'perfect' || state.lastRating === 'parry' || state.lastRating === 'perfectDodge';
+    if (e.shiny === 'lucky' && !perfectHit && Math.random() < 0.5) {
+      fx.damageNumber(e.root.position, e.height + 0.4, t('shiny.lucky'), 'rating miss');
+      e.jolt = 0.2;
+      playSfx('miss');
+      return;
+    }
+    if (e.shiny === 'mirror' && !perfectHit) {
+      // the blow bounces back: a third of it (at least 1) hits the hero, the monster takes nothing
+      fx.damageNumber(e.root.position, e.height + 0.4, t('shiny.mirror'), 'rating miss');
+      fx.burst(e.root.position.clone().setY(e.height * 0.5), new THREE.Color(0.8, 0.95, 1), 6, 4);
+      e.jolt = 0.2;
+      playSfx('reflect');
+      damageHero(Math.max(1, Math.round(amount / 3)));
+      return;
+    }
+    if (e.shiny === 'gilded' && perfectHit) {
+      amount *= 2;
+      crit = true;
+      fx.damageNumber(e.root.position, e.height + 1.0, t('shiny.gilded'), 'shiny');
+    }
+  }
   // elusive enemies (Wisp) only take full damage from PERFECT presses
   if (e.def?.elusive && state.lastRating !== 'perfect' && state.lastRating !== 'parry' && label == null) {
     amount *= 0.5;
@@ -428,18 +452,127 @@ function killEnemy(e) {
   e.hp = 0;
   e.charging = null;
   state.kills++;
-  // gold scales with how tough the monster was (its level is baked into maxHp)
-  const gold = Math.round((e.boss ? 25 : Math.max(1, Math.round(e.maxHp / 3)) + (state.stats.forager || 0)) * (hasRelic('purse') ? 1.5 : 1) * (state.stats.treasure ? 1.25 : 1));
-  state.gold += gold;
-  fx.damageNumber(e.root.position, e.height + 1.0, `${ico('coin')}+${gold}`, 'gold');
+  state.fightKills = (state.fightKills || 0) + 1;
+  // monsters drop nothing: the pay screen after the fight hands out the gold.
+  // a shiny is the exception: its big pile is shown here and paid on that screen
+  if (e.shiny) {
+    const pile = SHINY_GOLD[0] + Math.floor(Math.random() * (SHINY_GOLD[1] - SHINY_GOLD[0] + 1));
+    state.fightShiny = (state.fightShiny || 0) + pile;
+    fx.damageNumber(e.root.position, e.height + 1.0, `${ico('coin')}+${pile}`, 'gold');
+    shinyBeaten(e);
+  }
   updateHud();
   playSfx('enemyDie');
-  fx.burst(e.root.position.clone().setY(e.radius), e.mats[0]?.color ?? new THREE.Color(1, 1, 1), 16, 7);
-  const s0 = e.root.scale.x;
-  tween(0.3, (k) => e.root.scale.set(s0 * (1 + k * 0.5), s0 * Math.max(0.001, 1 - k), s0 * (1 + k * 0.5))).then(() => scene.remove(e.root));
+  deathFx(e);
   // beating the boss clears the zone: whatever he summoned poofs away with him
   if (e.boss) for (const o of alive()) vanish(o);
   if (!realAlive().length) { slowMo = 0.7; camPunch = 1; } // last kill of the battle
+}
+
+// ---- how a monster goes -------------------------------------------------------------------------------
+// A white hit-stop on its hurt frame, then one of two deaths, picked at random:
+//   shatter   the sprite breaks into chunks of its own picture (fx.shatter)
+//   dissolve  it is eaten away from the top in pixel blocks, a few of its pixels drift up
+// Bosses get the long version: layers break one after the other / a slower dissolve. Nothing waits for it.
+// (?admin&death=shatter|dissolve forces one.)
+const DEATH_STOP = 0.07;
+const _dCol = new THREE.Color(), _dPos = new THREE.Vector3(), _dVel = new THREE.Vector3();
+function deathFx(e) {
+  const color = e.mats[0]?.color ?? new THREE.Color(1, 1, 1);
+  const sprites = (e.sprite ? [e.sprite, ...Object.values(e.layers || {})] : []).filter((sp) => sp && sp.ready && sp.mesh.visible);
+  if (!sprites.length) {
+    // not a pixel sprite: the old squash
+    fx.burst(e.root.position.clone().setY(e.radius), color, 16, 7);
+    const s0 = e.root.scale.x;
+    tween(0.3, (k) => e.root.scale.set(s0 * (1 + k * 0.5), s0 * Math.max(0.001, 1 - k), s0 * (1 + k * 0.5))).then(() => scene.remove(e.root));
+    return;
+  }
+  const kind = ADMIN_DEATH || (Math.random() < 0.5 ? 'shatter' : 'dissolve');
+  const boss = !!e.boss;
+  e.flash = 0.15 + DEATH_STOP; // all white for the hit-stop (the hurt frame shows while it flashes)
+  if (e.shiny) for (let i = 0; i < 8; i++) wait(rand(0.08, 0.55)).then(() => sparkleAround(e, 0.3));
+  const hideShadow = () => { if (e.shadow) e.shadow.visible = false; };
+
+  if (kind === 'shatter') {
+    const breakOne = (sp) => {
+      const snap = sp.snapshot();
+      if (!snap) return;
+      // pieces fly away from the hero: which way is that along the picture?
+      const m = snap.matrix.elements, hp = hero.root.position, p = e.root.position;
+      const push = (p.x - hp.x) * m[0] + (p.z - hp.z) * m[2] >= 0 ? 1 : -1;
+      fx.shatter(snap, { push, color, power: boss ? 1.35 : 1, life: boss ? 0.15 : 0 });
+      sp.mesh.visible = false; // (its silhouette shadow goes with it)
+    };
+    if (!boss) {
+      wait(DEATH_STOP).then(() => {
+        e.flash = 0;
+        for (const sp of sprites) breakOne(sp);
+        wait(0.15).then(hideShadow);
+        wait(1.2).then(() => scene.remove(e.root));
+      });
+      return;
+    }
+    // boss: it shakes and flashes while the layers break off one by one, the main body last
+    const parts = sprites.filter((sp) => sp !== e.sprite).sort((a, b) => a.layer - b.layer);
+    const main = sprites.includes(e.sprite) ? e.sprite : parts.pop();
+    const last = Math.max(0.5, 0.2 + parts.length * 0.12 + 0.06);
+    const bx = e.body.position.x;
+    let pulse = -1, broke = 0;
+    tween(last, (k) => {
+      const tt = k * last;
+      if (Math.floor(tt / 0.15) > pulse && k < 1) {
+        pulse = Math.floor(tt / 0.15);
+        e.flash = 0.2;
+        fx.sparkle(_dPos.set(e.root.position.x + rand(-0.6, 0.6) * e.radius, e.body.position.y + rand(0.2, 0.9) * e.height, e.root.position.z + 0.3), 0.34, true);
+      }
+      e.body.position.x = bx + (k < 1 ? (Math.floor(tt / 0.04) % 2 ? 1 : -1) * 0.07 : 0);
+      while (broke < parts.length && tt >= 0.2 + broke * 0.12) breakOne(parts[broke++]);
+    }).then(() => {
+      e.flash = 0;
+      breakOne(main);
+      shake = Math.max(shake, 0.35);
+      wait(0.15).then(hideShadow);
+      wait(1.4).then(() => scene.remove(e.root));
+    });
+    return;
+  }
+
+  // dissolve
+  const dur = boss ? 0.8 : 0.36, bits = boss ? 70 : 24;
+  wait(DEATH_STOP).then(() => {
+    e.flash = 0;
+    const snaps = [];
+    for (const sp of sprites) {
+      sp.show(sp.shown); // hold the frame it died on
+      if (sp.castShadow) sp.castShadow.visible = false;
+      const snap = sp.snapshot();
+      if (snap) snaps.push(snap);
+    }
+    let made = 0;
+    tween(dur, (k) => {
+      for (const sp of sprites) sp.dissolve = Math.max(0.001, k);
+      if (k > 0.85) hideShadow();
+      for (; snaps.length && made < k * bits; made++) risePixel(snaps[Math.floor(Math.random() * snaps.length)], k);
+    }).then(() => {
+      for (const sp of sprites) sp.mesh.visible = false;
+      hideShadow();
+      wait(0.5).then(() => scene.remove(e.root));
+    });
+  });
+}
+/** one of the monster's own pixels lets go at the dissolve's edge and drifts up */
+function risePixel(snap, k) {
+  const [W, H] = snap.size, m = snap.matrix.elements;
+  for (let tries = 0; tries < 6; tries++) {
+    // the row the edge is at for this block's noise (see uDissolve in src/zones/sprite-enemy.js)
+    const yn = clamp01((k / 0.9 - 0.38 * Math.random()) / 0.62);
+    const i = Math.floor(Math.random() * W), j = Math.min(H - 1, Math.floor(yn * H));
+    if (!snap.pixel(i, j, _dCol)) continue;
+    const u = (i + 0.5) / W - 0.5, v = 0.5 - (j + 0.5) / H;
+    _dPos.set(m[12] + m[0] * u + m[4] * v + m[8] * 0.03, m[13] + m[1] * u + m[5] * v + m[9] * 0.03, m[14] + m[2] * u + m[6] * v + m[10] * 0.03);
+    fx.pixel(_dPos, _dCol, _dVel.set(rand(-0.25, 0.25), rand(1.5, 3), 0), rand(0.22, 0.34), 2);
+    return;
+  }
 }
 function vanish(e) {
   e.alive = false;
@@ -596,6 +729,8 @@ const moveCard = (m) => ({
 
 let cmdRedraw = null; // re-renders the open command menu after a language switch
 let cmdMain = false; // the main move list is showing (taps on the hero / a monster open their close-up)
+let targetPick = null; // { list, pick(e) } while choosing a target: a tap on one of those monsters picks it
+let cmdAbort = null; // closes the open move menu with no move (admin "Win fight")
 function chooseCommand() {
   return new Promise((resolve) => {
     const panel = $('cmd-panel');
@@ -605,6 +740,7 @@ function chooseCommand() {
       camGoal = CAM_BATTLE;
       cmdRedraw = showMain;
       cmdMain = true;
+      targetPick = null;
       $('cmd-title').textContent = t('cmd.turn');
       grid.innerHTML = '';
       setTargets(null);
@@ -629,7 +765,7 @@ function chooseCommand() {
       for (const e of list) {
         const b = document.createElement('button');
         b.className = 'cmd';
-        b.innerHTML = `<span class="ic">${ico(e.charging ? 'warn' : 'target')}</span><span class="tx"><div class="nm">${e.hideBar || state.weather === 'blizzard' ? '???' : tx(e.name)}</div></span>`;
+        b.innerHTML = `<span class="ic">${ico(e.charging ? 'warn' : 'target')}</span><span class="tx"><div class="nm">${e.hideBar || state.weather === 'blizzard' ? '???' : tx(e.name)}</div></span>`; // plain name on the paper button: gold is unreadable there
         b.onpointerenter = b.onfocus = () => { setTargets(e); camGoal = targetCam([e]); };
         b.onclick = () => done({ cmd: c, target: e });
         grid.appendChild(b);
@@ -640,6 +776,7 @@ function chooseCommand() {
       back.onclick = showMain;
       grid.appendChild(back);
       setTargets(list);
+      targetPick = { list, pick: (e) => done({ cmd: c, target: e }) };
       camGoal = targetCam(list); // cinematic close-up on the enemies while choosing
     };
     const done = (choice) => {
@@ -648,8 +785,11 @@ function chooseCommand() {
       setTargets(null);
       cmdRedraw = null;
       cmdMain = false;
+      targetPick = null;
+      cmdAbort = null;
       resolve(choice);
     };
+    cmdAbort = () => done({ cmd: null });
     showMain();
     panel.classList.add('show');
   });
@@ -676,11 +816,12 @@ async function doSlash(tgt) {
     await wait(0.3);
     await heroAttack('slash', hp);
     hits++;
+    // judged first, so the damage knows this press's rating (elusive, shiny abilities, Frozen Edge)
+    const r = await judge(open, now);
+    rate(r, tgt.root.position, tgt.height + 1.2);
     const { dmg, crit } = rollAtk(0.8);
     damageEnemy(tgt, dmg, { crit });
     applyBurn(tgt);
-    const r = await judge(open, now);
-    rate(r, tgt.root.position, tgt.height + 1.2);
     if (r === 'miss') missCounter(tgt);
     if (r === 'miss' || !tgt.alive) break;
     if (hits >= state.stats.combo) {
@@ -1130,6 +1271,7 @@ function makeCtx(e) {
       if (!d) return null;
       d.decoy = true;
       d.mirrorOf = e;
+      if (e.shinyLook) shinyLook(d); // a shiny's copy looks shiny too (but has no ability)
       d.maxHp = e.maxHp;
       d.hp = e.hp;
       buildEnemyHud();
@@ -1292,6 +1434,67 @@ function giveTrait(e) {
   if (e.trait === 'armored') e.armor += 2;
   if (e.trait === 'swift') e.quick = true;
 }
+
+// ---- shiny monsters: rare recoloured normal monsters with one special ability; they flee after a few rounds ----
+const SHINY_CHANCE = 1 / 40;     // per normal monster in a battle (never bosses or summons)
+const SHINY_FLEE_ROUNDS = 3;     // it runs away at the end of its turn in this round
+const SHINY_GOLD = [25, 40];     // the pile it drops (before gold bonuses)
+const SHINY_ABILITIES = ['gilded', 'mirror', 'swift', 'lucky'];
+const SHINY_ICON = { gilded: 'coin', mirror: 'riposte', swift: 'feet', lucky: 'clover' };
+const SHINY_NAME = { gilded: 'gilded', mirror: 'mirror', swift: 'shinySwift', lucky: 'lucky' }; // ei.<key> texts
+// every kind of monster always gets the same shiny colours: a hue turn plus a light tint (so white monsters change too)
+const SHINY_PALETTES = [[0.5, 0.13], [0.25, 0.85], [0.75, 0.5]]; // [hue turn, tint hue]
+function shinyLook(e) {
+  let h = 7;
+  for (const c of `${state.zone?.id}:${e.typeId}`) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const [turn, tintHue] = SHINY_PALETTES[h % SHINY_PALETTES.length];
+  const tint = new THREE.Color().setHSL(tintHue, 0.8, 0.82);
+  for (const sp of [e.sprite, ...Object.values(e.layers || {})]) {
+    if (!sp) continue;
+    if ('hue' in sp) sp.hue = turn * Math.PI * 2;
+    sp.tint?.copy(tint);
+  }
+  e.shinyLook = true;
+}
+/** ability: one of SHINY_ABILITIES (anything else = random) */
+function makeShiny(e, ability = null) {
+  e.shiny = SHINY_ABILITIES.includes(ability) ? ability : SHINY_ABILITIES[Math.floor(Math.random() * SHINY_ABILITIES.length)];
+  e.shinyRounds = 0;
+  if (e.shiny === 'gilded') e.armor += 2;
+  shinyLook(e);
+  return e;
+}
+const sparkleAround = (e, size = 0.22) => {
+  const p = e.root.position;
+  fx.sparkle(_spk.set(p.x + rand(-1, 1) * e.radius, e.body.position.y + rand(0.15, e.height + 0.2), p.z + rand(-0.4, 0.4)), size, Math.random() < 0.35);
+};
+const _spk = new THREE.Vector3();
+/** not beaten in time: a puff of sparkles and it's gone (no reward) */
+async function shinyFlee(e) {
+  e.alive = false;
+  e.fled = true;
+  e.charging = null;
+  fx.damageNumber(e.root.position, e.height + 0.8, t('shiny.fled'), 'shiny');
+  for (let i = 0; i < 10; i++) sparkleAround(e, 0.3);
+  fx.ring(e.root.position, 1.6, 0xffe066, 0.45);
+  playSfx('good');
+  const r = e.root, y0 = r.position.y, s0 = r.scale.x;
+  await tween(0.45, (k) => { r.position.y = y0 + k * k * 2.5; r.scale.setScalar(s0 * Math.max(0.001, 1 - k)); });
+  scene.remove(r);
+  await wait(0.3);
+}
+/** beaten: a big pile of gold (paid on the pay screen), and the first of each kind goes into the collection (meta save) */
+function shinyBeaten(e) {
+  for (let i = 0; i < 12; i++) sparkleAround(e, 0.32);
+  const key = `${state.zone?.id}:${e.typeId}`;
+  if (!Array.isArray(save.shinies)) save.shinies = [];
+  if (!save.shinies.includes(key)) {
+    save.shinies.push(key);
+    saveSave(save); // admin mode never writes the real save (meta.js)
+    fx.damageNumber(e.root.position, e.height + 1.6, `${ico('star')}${t('shiny.new')}`, 'shiny');
+  }
+}
+
 function setupBattle(n) {
   clearEnemies();
   hero.root.position.copy(HERO_HOME);
@@ -1301,15 +1504,20 @@ function setupBattle(n) {
     toast(t('toast.boss'));
   } else {
     const ids = state.encounter;
-    const elite = state.eliteBattle === n; // chosen on the path: tougher monsters, relic after
+    const elite = state.eliteBattle === n; // chosen on the path: tougher monsters, double pay
     ids.forEach((id, i) => {
       const e = spawnEnemy(id, SLOTS[ids.length][i], battleLevel() * (elite ? 1.4 : 1));
-      if (e && elite) giveTrait(e);
+      // a rare shiny (admin: ?admin&shiny[=ability] makes the first one shiny every fight); shinies get no elite trait
+      if (e && !e.boss && (Math.random() < SHINY_CHANCE || (ADMIN_SHINY && i === 0))) makeShiny(e, ADMIN_SHINY);
+      else if (e && elite) giveTrait(e);
     });
     if (elite) buildEnemyHud();
     toast(elite ? t('toast.elite') : t('toast.battle', { n }));
   }
   state.firstHit = false;
+  state.perfects = 0; // this fight's tally for the pay screen
+  state.fightKills = 0;
+  state.fightShiny = 0;
   state.sapUsed = false;
   state.barkUsed = false;
   state.lampUsed = false;
@@ -1328,9 +1536,135 @@ function setupBattle(n) {
   updateHud();
 }
 
+// ---- walking on between fights, and how the monsters show up ------------------------------------------
+const smooth01 = (k) => k * k * (3 - 2 * k);
+async function walkOn(zone, withEnemies = false) {
+  const tr = zone.travel;
+  if (!tr?.ready?.()) return;
+  hero.root.position.copy(HERO_HOME);
+  tr.start();
+  state.heroFacing = HERO_HOME.clone().add(new THREE.Vector3(0, 0, -20));
+  state.heroMove = 0.85; // walks on the spot while the land comes towards the camera
+  // the monsters of the next fight are already out there: far up the road, off to the right side, they
+  // come out onto the road and ride the land in, standing in their places as the walk ends.
+  // Burrowers and bosses keep their own entrance (rising / dropping in) once the walk is over.
+  const DIST = (tr.distance || 32);
+  const riders = [], later = [];
+  if (withEnemies) {
+    state.enemies.filter((e) => e.alive).forEach((e, i) => {
+      const kind = e.def?.entrance || (e.high ? 'fly' : e.def?.boss ? 'drop' : 'walk');
+      e.entering = true;
+      // where they come from: out of the woods on the right, on the left, or straight down the road ahead
+      const from = ['right', 'left', 'ahead'][Math.floor(Math.random() * 3)];
+      const side = from === 'right' ? 34 + i * 5 : from === 'left' ? -(34 + i * 5) : (i - 1) * 2;
+      const back = from === 'ahead' ? 30 + i * 4 : 22;
+      if (kind === 'walk' || kind === 'fly') riders.push({ e, side, back, up: kind === 'fly' ? 8 : 0, lag: i * 0.06 }); // deep in the haze
+      else { later.push(e); e.root.position.set(e.home.x, -50, e.home.z); } // out of sight until its turn
+    });
+    for (const r of riders) r.e.root.position.copy(r.e.home).add(new THREE.Vector3(r.side, r.up, -DIST - r.back));
+  }
+  await tween(4.2, (k) => {
+    const m = smooth01(k);
+    tr.step(m);
+    daytimeWalk(DIST * m); // fireflies stay put in the world (src/daytime.js)
+    for (const r of riders) {
+      // come in from the side during the first two thirds, ride the land the whole way
+      const across = smooth01(Math.min(1, Math.max(0, (k - r.lag) / 0.8)));
+      const h = r.e.home, root = r.e.root;
+      root.position.set(h.x + r.side * (1 - across), h.y + r.up * (1 - across), h.z - DIST * (1 - m) - r.back * (1 - across));
+      if (!r.up) root.position.y = Math.abs(Math.sin(k * 30 + r.lag * 9)) * 0.2 * (1 - across); // a trot
+    }
+  });
+  tr.end();
+  daytimeWalk(null); // ...and blink in again around the new spot
+  for (const r of riders) { r.e.root.position.copy(r.e.home); r.e.entering = false; }
+  state.heroMove = 0;
+  state.heroFacing = null;
+  if (later.length) await Promise.all(later.map((e, i) => enemyEntrance(e, i * 0.22)));
+}
+/** walkers come in from the right, flyers swoop down, burrowers rise from the ground, big ones drop in */
+function enemyEntrances() {
+  const list = state.enemies.filter((e) => e.alive);
+  return Promise.all(list.map((e, i) => enemyEntrance(e, i * 0.22)));
+}
+async function enemyEntrance(e, delay) {
+  const kind = e.def?.entrance || (e.high ? 'fly' : e.def?.boss ? 'drop' : 'walk');
+  const home = e.home.clone(), r = e.root;
+  // walkers start well outside the view (right side, any screen shape) and walk in; flyers come from high up
+  const ahead = Math.random() < 0.4; // some walk in from far up ahead, the rest from the right
+  const from = kind === 'walk' ? home.clone().add(ahead ? new THREE.Vector3(0, 0, -26 - delay * 8) : new THREE.Vector3(22 + delay * 6, 0, -3))
+    : kind === 'fly' ? home.clone().add(new THREE.Vector3(8, 15, -4))
+    : kind === 'rise' || kind === 'dig' ? home.clone().add(new THREE.Vector3(0, -(e.height + 0.6), 0))
+    : home.clone().add(new THREE.Vector3(0, 14, 0));
+  e.entering = true; // the idle loop leaves its position alone until it has arrived
+  r.position.copy(from); // set before the first frame: nobody pops in at home
+  if (delay) await wait(delay);
+  if (kind === 'walk') {
+    await tween(1.6, (k) => { r.position.lerpVectors(from, home, 1 - (1 - k) ** 2); r.position.y = Math.abs(Math.sin(k * Math.PI * 6)) * 0.25 * (1 - k * k); });
+  } else if (kind === 'fly') {
+    await tween(1.2, (k) => { r.position.lerpVectors(from, home, 1 - (1 - k) ** 3); });
+  } else if (kind === 'dig') {
+    await digOut(e, home, from);
+  } else if (kind === 'rise') {
+    fx.burst(home.clone().setY(0.3), new THREE.Color(0.75, 0.62, 0.45), 16, 5);
+    shake = Math.max(shake, 0.3);
+    await tween(0.8, (k) => { r.position.lerpVectors(from, home, 1 - (1 - k) ** 2); r.position.x = home.x + Math.sin(k * 40) * 0.05 * (1 - k); });
+  } else {
+    await tween(0.55, (k) => { r.position.lerpVectors(from, home, k * k); });
+    shake = Math.max(shake, 0.5);
+    fx.ring(home.clone().setY(0.05), 4, 0xffffff, 0.35);
+    fx.burst(home.clone().setY(0.3), new THREE.Color(0.8, 0.75, 0.65), 18, 6);
+    playSfx('crit');
+  }
+  r.position.copy(home);
+  e.entering = false;
+}
+
+// soil colour for dirt sprays, per zone
+const DIRT = { plains: [0.55, 0.38, 0.22], forest: [0.36, 0.25, 0.16], desert: [0.86, 0.7, 0.45], snow: [0.92, 0.95, 1] };
+/** digging out of the ground: rumble, a hole opens, dirt sprays, it claws up in steps, then hops out */
+async function digOut(e, home, from) {
+  const r = e.root;
+  const dirt = new THREE.Color(...(DIRT[state.zone?.id] || DIRT.plains));
+  const hole = new THREE.Mesh(new THREE.CircleGeometry(1, 10), new THREE.MeshBasicMaterial({ color: dirt.clone().multiplyScalar(0.35), transparent: true, opacity: 0, depthWrite: false }));
+  hole.rotation.x = -Math.PI / 2;
+  hole.position.copy(home).setY(0.03);
+  hole.renderOrder = -1;
+  scene.add(hole);
+  const size = Math.max(0.6, e.radius * 1.3);
+  // 1) the ground rumbles and a hole opens
+  await tween(0.45, (k) => {
+    hole.scale.set(size * k, size * k * 0.8, 1);
+    hole.material.opacity = 0.85 * k;
+    shake = Math.max(shake, 0.12);
+  });
+  fx.burst(home.clone().setY(0.2), dirt, 10, 4);
+  // 2) it claws its way up in steps, spraying dirt
+  const steps = 5;
+  for (let i = 1; i <= steps; i++) {
+    const y0 = from.y + ((home.y - from.y) * (i - 1)) / steps, y1 = from.y + ((home.y - from.y) * i) / steps;
+    await tween(0.09, (k) => { r.position.set(home.x + (i % 2 ? 0.06 : -0.06) * (1 - k), y0 + (y1 - y0) * k, home.z); });
+    fx.burst(home.clone().setY(0.25), dirt, 5, 3.5);
+    if (i < steps) await wait(0.05);
+  }
+  // 3) a little hop out of the hole, a squash on landing, and the hole closes behind it
+  const sy = e.body.scale.y;
+  await tween(0.32, (k) => {
+    r.position.set(home.x, home.y + Math.sin(k * Math.PI) * 0.55, home.z);
+    hole.material.opacity = 0.85 * (1 - k);
+  });
+  fx.burst(home.clone().setY(0.15), dirt, 12, 4.5);
+  shake = Math.max(shake, 0.2);
+  await tween(0.16, (k) => { e.body.scale.y = sy * (1 - 0.18 * Math.sin(k * Math.PI)); });
+  e.body.scale.y = sy;
+  scene.remove(hole);
+  hole.geometry.dispose();
+  hole.material.dispose();
+}
+
 async function battleLoop() {
   let first = true;
-  await wait(1.1);
+  await wait(0.5);
   while (true) {
     if (battleWon()) return 'win';
     await playerTurn(first);
@@ -1344,11 +1678,14 @@ async function battleLoop() {
         e.frozenTurns--;
         fx.damageNumber(e.root.position, e.height + 0.8, `${ico('frozen')}${t('frozenEnemy')}`, 'rating good');
         await wait(0.5);
-        continue;
+      } else {
+        await enemyTurn(e);
+        // quick monsters act twice every other round, a Swift shiny every round
+        if (e.alive && state.hp > 0 && (e.shiny === 'swift' || ((e.def.quick || e.quick) && (e.quickTurn = !e.quickTurn)))) await enemyTurn(e);
       }
-      await enemyTurn(e);
-      if ((e.def.quick || e.quick) && e.alive && state.hp > 0 && (e.quickTurn = !e.quickTurn)) await enemyTurn(e);
       if (state.hp <= 0) return 'lose';
+      // a shiny that isn't beaten in time runs away (a battle left with nobody else counts as won)
+      if (e.shiny && e.alive && ++e.shinyRounds >= SHINY_FLEE_ROUNDS) await shinyFlee(e);
       if (battleWon()) return 'win';
     }
   }
@@ -1373,8 +1710,9 @@ function saveRun() {
     localStorage.setItem(RUN_KEY, JSON.stringify({
       zone: state.zone.id, battle: state.battle, weapon: state.weapon, stats: state.stats, levels: state.levels,
       moves: [...state.moves], hp: state.hp, ep: state.ep, gold: state.gold, kills: state.kills, wins: state.wins,
-      sellerAfter: state.sellerAfter, encounter: state.encounter, relics: state.relics, eliteBattle: state.eliteBattle, phoenixUsed: state.phoenixUsed, eliteNoRelic: state.eliteNoRelic,
-      post: state.post || null, // the pick / shop / event screen after a win, so CONTINUE lands right there
+      sellerAfter: state.sellerAfter, encounter: state.encounter, relics: state.relics, eliteBattle: state.eliteBattle, phoenixUsed: state.phoenixUsed,
+      forge: state.forge, gear: state.gear, extra: state.extra, healBuys: state.healBuys, // stats are rebuilt from these (recomputeStats)
+      post: state.post || null, // the pay / road / shop / event screen after a win, so CONTINUE lands right there
     }));
   } catch {}
 }
@@ -1387,31 +1725,64 @@ function loadRun() {
 }
 const clearRun = () => { if (ADMIN) return; try { localStorage.removeItem(RUN_KEY); } catch {} };
 
-/** older saves stored Cleave's multiplier itself (x3 base); now it is a fixed x4.5 plus a bonus from upgrades */
-function migrateStats(s) {
-  if (s.cleaveBonus == null) s.cleaveBonus = Math.max(0, (s.cleaveMult || 3) - 3);
-  delete s.cleaveMult;
+/**
+ * Rebuilds state.stats from scratch: base + the run's armour/charm + every power-up level + relics + forge levels
+ * + permanent event changes (state.extra). Selling a power-up just drops its level and calls this.
+ * The apply() functions also heal / refill on their second argument: here that goes to a throwaway object.
+ */
+function recomputeStats() {
+  const s = baseStats();
+  const scratch = { hp: 0, ep: 0 };
+  const gear = state.gear || save.equipped;
+  ARMORS.find((a) => a.id === gear.armor)?.apply?.(s);
+  CHARMS.find((c) => c.id === gear.charm)?.apply?.(s);
+  for (const u of UPGRADES) for (let i = 0; i < (state.levels?.[u.id] || 0); i++) u.apply(s, scratch);
+  for (const id of state.relics || []) RELICS[id]?.apply?.(s, scratch);
+  for (const [id, f] of Object.entries(FORGE)) for (let i = 0; i < (state.forge?.[id] || 0); i++) f.apply(s);
+  s.maxHp = Math.max(8, s.maxHp + (state.extra?.maxHp || 0));
+  state.stats = s;
+  state.hp = Math.min(state.hp ?? s.maxHp, s.maxHp);
+  state.ep = Math.min(state.ep ?? 0, s.maxEp);
   return s;
+}
+/** every way of getting a power-up goes through here, so recomputeStats() always agrees */
+function gainUpgrade(u) {
+  state.levels[u.id] = (state.levels[u.id] || 0) + 1;
+  u.apply({ ...state.stats }, state); // its heal / EP refill on the hero (the stats themselves are rebuilt below)
+  recomputeStats();
+}
+/** permanent max HP changes from events and the Desert Rose */
+function addMaxHp(n) {
+  state.extra.maxHp += n;
+  recomputeStats();
+  if (n > 0) state.hp = Math.min(state.stats.maxHp, state.hp + n);
 }
 async function run(zone, resume = null) {
   state.zone = zone;
   state.post = null;
   if (resume) {
     Object.assign(state, {
-      weapon: resume.weapon, stats: { ...baseStats(), ...migrateStats({ ...resume.stats }) }, levels: resume.levels, moves: new Set(resume.moves),
-      gold: resume.gold, sellerAfter: resume.sellerAfter, relics: resume.relics || [], eliteBattle: resume.eliteBattle || 0, phoenixUsed: !!resume.phoenixUsed, eliteNoRelic: !!resume.eliteNoRelic, hp: resume.hp, ep: resume.ep, kills: resume.kills, wins: resume.wins,
+      weapon: resume.weapon, levels: resume.levels || {}, moves: new Set(resume.moves),
+      gold: resume.gold, sellerAfter: resume.sellerAfter, relics: resume.relics || [], eliteBattle: resume.eliteBattle || 0, phoenixUsed: !!resume.phoenixUsed, hp: resume.hp, ep: resume.ep, kills: resume.kills, wins: resume.wins,
+      forge: resume.forge || {}, gear: resume.gear || { armor: save.equipped.armor, charm: save.equipped.charm }, extra: resume.extra || { maxHp: 0 }, healBuys: resume.healBuys || 0,
     });
+    recomputeStats();
+    // a save from before stats were rebuilt: keep the max HP that events had changed
+    if (!resume.extra && resume.stats?.maxHp) { state.extra.maxHp = resume.stats.maxHp - state.stats.maxHp; state.hp = resume.hp; recomputeStats(); }
   } else {
     state.weapon = save.equipped.weapon;
-    state.stats = baseStats();
-    ARMORS.find((a) => a.id === save.equipped.armor)?.apply?.(state.stats);
-    CHARMS.find((c) => c.id === save.equipped.charm)?.apply?.(state.stats);
+    state.gear = { armor: save.equipped.armor, charm: save.equipped.charm }; // fixed for the run, even if the gear changes before CONTINUE
     state.levels = {};
+    state.forge = {};
+    state.extra = { maxHp: 0 };
+    state.healBuys = 0;
     state.moves = new Set(START_MOVES[state.weapon] || START_MOVES.sword);
     state.gold = 0;
     state.relics = [];
     state.eliteBattle = 0;
     state.phoenixUsed = false;
+    state.hp = null;
+    recomputeStats();
     // the seller turns up in some runs only, at most once, after a random battle
     state.sellerAfter = Math.random() < 0.5 ? 2 + Math.floor(Math.random() * (zone.battles - 1)) : 0;
     state.hp = state.stats.maxHp;
@@ -1439,6 +1810,8 @@ async function run(zone, resume = null) {
   for (;;) {
   state.zone = zone;
   world.setupZone(zone, kit);
+  [scene.fog.near, scene.fog.far] = zone.fog || [26, 50]; // zones may see further
+  zone.newLand?.(Math.random() * 2 ** 32); // procedural zones: a new land every run
   scene.background.setHex(zone.theme.sky);
   scene.fog.color.setHex(zone.theme.sky);
   world.applyDaytime(); // time of day repaints sky + fog (src/daytime.js)
@@ -1459,6 +1832,10 @@ async function run(zone, resume = null) {
     state.encounter = resume && n === resume.battle && resume.encounter ? resume.encounter : pickEncounter(n);
     saveRun();
     setupBattle(n);
+    closeTravel(); // coming from another zone: the black screen lifts on the new place
+    // after the first fight the hero walks on, and the next monsters come out ahead of him on the way
+    if (n > first && zone.travel?.ready?.()) await walkOn(zone, true);
+    else await enemyEntrances();
     playMusic(zoneMusic(zone, n > zone.battles));
     const result = await battleLoop();
     setWeather(null);
@@ -1486,14 +1863,15 @@ async function run(zone, resume = null) {
     playJingle('victory');
     if (n === total) {
       toast(t('toast.clear'));
-      await wait(2.2);
+      await wait(1.6);
+      await payDay(n, zone); // the boss pays a big lump
       cleared = true;
       break;
     }
     toast(t('toast.victory'));
     await wait(1.0);
     healHero(Math.ceil(state.stats.maxHp * state.stats.postHeal));
-    if (hasRelic('rose')) { state.stats.maxHp += 2; state.hp += 2; updateHud(); }
+    if (hasRelic('rose')) { addMaxHp(2); updateHud(); }
     await wait(1.0);
     await afterBattle(n, zone);
     playMusic(zoneMusic(zone, false));
@@ -1501,6 +1879,8 @@ async function run(zone, resume = null) {
   if (!cleared) return;
   const next = await zoneCleared(zone);
   if (!next) return;
+  // onward: a quick black screen where he walks out of a painting of this zone into one of the next
+  await zoneTravel(zone, next);
   // onward: new zone, same hero; a breather heal on the way
   zone = next;
   resume = null;
@@ -1514,27 +1894,84 @@ async function run(zone, resume = null) {
  * so going to the main menu there and pressing CONTINUE comes back to that exact screen.
  * p = the saved screen to resume from.
  */
-const POST_ORDER = ['up', 'relic', 'path', 'camp', 'shop', 'ev', 'done'];
+const POST_ORDER = ['pay', 'path', 'ev', 'shop', 'done'];
 async function afterBattle(n, zone, p = null) {
-  const from = p?.s || 'up';
+  let from = p?.s || 'pay';
+  if (!POST_ORDER.includes(from)) from = 'path'; // a screen from an older version (pick, relic, camp): carry on from the road
   const past = (s) => POST_ORDER.indexOf(from) > POST_ORDER.indexOf(s);
-  // a power-up after every other battle (2, 4, 6...), so each pick counts
-  if (!past('up') && n % 2 === 0) await chooseUpgrade(from === 'up' ? p?.ids : null);
-  if (!past('relic') && state.eliteBattle === n && !state.eliteNoRelic) await relicReward(from === 'relic' ? p.id : undefined);
-  if (state.eliteBattle === n) state.eliteNoRelic = false;
-  // after battles 1, 3, 5: pick the road to the next fight (elite, campfire, seller, mystery)
+  // the pay screen: gold for the fight (monsters drop nothing)
+  if (from === 'pay') await payDay(n, zone, p?.rows);
+  // after battles 1, 3, 5: pick the road to the next fight (normal, elite, mystery)
   if (n % 2 === 1 && n < zone.battles) {
-    if (from === 'camp') { postAt('camp'); await campfire(); }
-    else if (from === 'shop') await visitSeller(p.offers);
-    else if (from === 'ev') await mysteryEvent(p.ev);
-    else if (!past('path')) await choosePath(n, from === 'path' ? p.opts : null);
+    if (from === 'ev') await mysteryEvent(p.ev);
+    else if (!past('path')) await choosePath(n);
   }
+  // after battles 2, 4, 6 (the last one right before the boss): the travelling seller's shop
+  if (from === 'shop') await visitSeller(p.shop || null);
+  else if (n % 2 === 0 && n <= zone.battles && !past('shop')) await visitSeller();
   state.post = null;
 }
 /** remember which screen is open (plus what it shows) and save */
 function postAt(s, extra = {}) {
   state.post = { s, ...extra };
   saveRun();
+}
+
+// ---- zone to zone: a black screen, two paintings, the hero walking from one into the other --------------
+let travelEl = null;
+const PAINT_W = 192, PAINT_H = 96;
+function zoneTravel(from, to) {
+  return new Promise((resolve) => {
+    const app = $('app');
+    const el = document.createElement('div');
+    el.className = 'zone-travel';
+    // painting scale: whole pixels, two paintings fit side by side on wide screens, one on narrow ones
+    const k = Math.max(1, Math.floor(Math.min(app.clientWidth * 0.86 / PAINT_W, app.clientHeight * 0.42 / PAINT_H)));
+    const gap = 12 * k;
+    const pw = PAINT_W * k, ph = PAINT_H * k;
+    const paint = (z) => `<div class="zt-paint" style="width:${pw}px;height:${ph}px;background-image:url(${import.meta.env.BASE_URL}ui/paintings/${z.id}.png), linear-gradient(#${(z.theme?.sky ?? 0x88bbee).toString(16).padStart(6, '0')} 60%, #${(z.theme?.grass ?? 0x6fbf5a).toString(16).padStart(6, '0')} 60%)"></div>`;
+    el.innerHTML = `<div class="zt-strip">${paint(from)}${paint(to)}</div><div class="zt-hero"></div><div class="zt-name">${tx(to.name).toUpperCase()}</div>`;
+    app.appendChild(el);
+    travelEl = el;
+    const strip = el.querySelector('.zt-strip'), heroEl = el.querySelector('.zt-hero'), nameEl = el.querySelector('.zt-name');
+    strip.style.gap = gap + 'px';
+    // the walking hero: his right-facing walk frames from the hero sheet
+    const meta = axeFrames, hs = Math.max(1, Math.round(k * 0.7));
+    const frames = meta ? [0, 1, 2, 3].map((i) => meta.frames[`E_walk_${i}`]).filter(Boolean) : [];
+    if (frames.length) {
+      heroEl.style.cssText = `width:${frames[0].w * hs}px;height:${frames[0].h * hs}px;background-image:url(${import.meta.env.BASE_URL}sprites/hero.png);background-size:${meta.size[0] * hs}px ${meta.size[1] * hs}px;`;
+    }
+    const groundY = ph * (89 / PAINT_H); // where his feet go: the paintings share a path at rows 83-92
+    const total = pw * 2 + gap;
+    const t0 = performance.now(), D = 2600;
+    requestAnimationFrame(() => el.classList.add('show'));
+    const tick = () => {
+      const t = performance.now() - t0, k01 = Math.min(1, t / D);
+      // he walks from the first painting's left side to the second one's right side; the view follows him
+      const hx = total * (0.08 + 0.84 * k01);
+      const W = app.clientWidth;
+      const offX = total <= W ? (W - total) / 2 : Math.min(0, Math.max(W - total, W / 2 - hx)); // both fit: still; else pan
+      const top = (app.clientHeight - ph) / 2;
+      strip.style.transform = `translate(${Math.round(offX)}px, ${Math.round(top)}px)`;
+      if (frames.length) {
+        const f = frames[Math.floor(t / 140) % frames.length];
+        heroEl.style.backgroundPosition = `${-f.x * hs}px ${-f.y * hs}px`;
+        heroEl.style.transform = `translate(${Math.round(offX + hx - (f.w * hs) / 2)}px, ${Math.round(top + groundY - f.h * hs)}px)`;
+      }
+      nameEl.classList.toggle('on', k01 > 0.55);
+      if (t < D) requestAnimationFrame(tick);
+      else resolve();
+    };
+    requestAnimationFrame(tick);
+  });
+}
+/** lift the travel screen (called once the new zone is set up behind it) */
+function closeTravel() {
+  const el = travelEl;
+  if (!el) return;
+  travelEl = null;
+  el.classList.remove('show');
+  setTimeout(() => el.remove(), 500);
 }
 
 /** each zone has its own song (src/audio.js falls back to the generic ones) */
@@ -1587,58 +2024,190 @@ function zoneCleared(zone) {
   });
 }
 
-let cardsRedraw = null, shopRedraw = null;
 const moveById = (id) => (MOVES[state.weapon] || MOVES.sword).find((m) => m.id === id);
-function chooseUpgrade(ids = null) {
+
+// ---------------------------------------------------------------------------
+// Pay screen: monsters drop nothing; after every won fight a quick tally pays the gold
+// ---------------------------------------------------------------------------
+let payRedraw = null;
+const PAY_HOLD = 1.6; // seconds on screen (a tap moves on sooner)
+const PAY_FIGHT = 4, PAY_BOSS = 20, PAY_PERFECT_MAX = 5, PAY_INTEREST_MAX = 5;
+function rollPay(n, zone) {
+  const tier = zoneTier();
+  const boss = n > zone.battles;
+  const fight = boss ? PAY_BOSS + 5 * tier : PAY_FIGHT + tier;
+  const rows = [{ k: boss ? 'boss' : 'fight', v: fight }];
+  if (!boss && state.eliteBattle === n) rows.push({ k: 'elite', v: fight }); // elites pay double
+  const perf = state.perfects || 0; // PERFECT presses this fight (parries and perfect dodges count)
+  if (perf) rows.push({ k: 'perfect', n: perf, v: Math.min(PAY_PERFECT_MAX, perf) });
+  const interest = Math.min(PAY_INTEREST_MAX, Math.floor((state.gold || 0) / 5));
+  if (interest) rows.push({ k: 'interest', v: interest });
+  if (state.fightShiny) rows.push({ k: 'shiny', v: state.fightShiny });
+  if (state.stats.forager && state.fightKills) rows.push({ k: 'up:forager', v: state.stats.forager * state.fightKills });
+  if (hasRelic('scarab') && perf) rows.push({ k: 'relic:scarab', v: perf });
+  const sub = rows.reduce((a, r) => a + r.v, 0);
+  if (hasRelic('purse')) rows.push({ k: 'relic:purse', v: Math.round(sub * 0.5) });
+  if (state.stats.treasure) rows.push({ k: 'up:treasure', v: Math.round(sub * 0.25) });
+  return rows;
+}
+function payLabel(r) {
+  if (r.k.startsWith('up:')) { const u = UPGRADES.find((x) => x.id === r.k.slice(3)); return u ? `${ico(u.icon)}${u.name}` : ''; }
+  if (r.k.startsWith('relic:')) { const id = r.k.slice(6); return `${ico('relic-' + id)}${t('relic.' + id + '.n')}`; }
+  return t('pay.' + r.k, { n: r.n });
+}
+/** rows = the saved tally when resuming (already paid then) */
+function payDay(n, zone, rows = null) {
+  if (!rows) {
+    rows = rollPay(n, zone);
+    state.gold += rows.reduce((a, r) => a + r.v, 0);
+    if (n <= zone.battles) postAt('pay', { rows }); // paid: CONTINUE shows the same tally without paying twice
+  }
+  updateHud();
+  playSfx('heal');
   return new Promise((resolve) => {
-    let choices = ids && ids.map((id) => (id.startsWith('move-') ? moveById(id.slice(5)) && moveCard(moveById(id.slice(5))) : UPGRADES.find((u) => u.id === id))).filter(Boolean);
-    if (!choices?.length) {
-      choices = rollChoices(state.levels, 3, Math.random, state.moves, state.zone?.id);
-      // a new move shows up for sure after battle 2, then now and then
-      const locked = lockedMoves();
-      if (locked.length && (state.battle === 2 || state.battle === 4 || Math.random() < 0.4)) {
-        choices[choices.length - 1] = moveCard(locked[Math.floor(Math.random() * locked.length)]);
-      }
-    }
-    postAt('up', { ids: choices.map((u) => u.id) });
-    const cards = $('cards');
-    // drawn by a function so a language switch mid-pick can redraw the cards
-    cardsRedraw = () => {
-    cards.innerHTML = '';
-    for (const u of choices) {
-      const lvl = state.levels[u.id] || 0;
-      const b = document.createElement('button');
-      b.className = `card ${u.rarity}`;
-      // rarity tab on the top-left edge, "1→2" chip on the top-right corner (only for upgrades you own)
-      b.innerHTML = `${u.rarity !== 'common' ? `<span class="rar">${t('rarity.' + u.rarity)}</span>` : ''}${
-        lvl ? `<span class="lv"><span class="now">${lvl}</span>→${lvl + 1}</span>` : ''}
-        <div class="icon">${ico(u.icon)}</div><div class="txt"><div class="name">${u.name}</div><div class="desc">${u.desc(lvl)}</div></div>`;
-      b.onclick = () => {
-        cardsRedraw = null;
-        if (!u.isMove) state.levels[u.id] = lvl + 1;
-        u.apply(state.stats, state);
-        $('choice').classList.remove('show');
-        hero.setExpression('happy', 0.8);
-        playJingle('levelup');
-        updateHud();
-        resolve();
-      };
-      cards.appendChild(b);
-    }
+    const total = rows.reduce((a, r) => a + r.v, 0);
+    payRedraw = () => {
+      $('pay-box').innerHTML = `<div class="pay-title">${t('pay.title')}</div>`
+        + rows.map((r, i) => `<div class="pay-row" style="animation-delay:${i * 80}ms"><span class="l">${payLabel(r)}</span><span class="v">+${r.v}</span></div>`).join('')
+        + `<div class="pay-row total" style="animation-delay:${rows.length * 80}ms"><span class="l">${t('pay.total')}</span><span class="v">${ico('coin')}${total}</span></div>`;
     };
-    cardsRedraw();
-    $('choice').classList.add('show');
+    payRedraw();
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      payRedraw = null;
+      $('pay').classList.remove('show');
+      $('pay').onclick = null;
+      resolve();
+    };
+    $('pay').onclick = () => { playSfx('menu'); finish(); };
+    $('pay').classList.add('show');
+    wait(PAY_HOLD + rows.length * 0.08).then(finish);
   });
 }
 
 // ---------------------------------------------------------------------------
-// Nomad seller: sometimes waits after a battle with three things to buy for gold
+// The shop: after fights 2, 4 and 6 the travelling seller walks in and opens his stall.
+// It is the only way to get stronger in a run: 4 random items + the Mystery Chest, reroll,
+// and your power-ups on top (5 slots): drag one onto the shop to sell it for half its price.
 // ---------------------------------------------------------------------------
 const SellerMod = Object.values(import.meta.glob('./seller.js', { eager: true }))[0];
 SellerMod?.loadSellerSprites?.();
 let seller = null;
-const PRICE = { common: 10, rare: 15, epic: 22, move: 18, potion: 8 };
+let shopRedraw = null;
+const SHOP_ITEMS = 3; // things for sale per shop, plus the Mystery Chest
+const UP_SLOTS = 5;                                   // different power-ups you can own (levels share a slot)
+const RAR_ORDER = ['common', 'rare', 'epic'];
+const RAR_WEIGHT = { common: 10, rare: 5, epic: 2 };
+const UP_PRICE = { common: 4, rare: 7, epic: 11 };    // +50% per level you already own
+const CHEST_PRICE = { common: 6, rare: 10, epic: 16 };
+const MOVE_PRICE = 8, RELIC_PRICE = 18, RELIC_CHANCE = 0.15;
+const price = (n) => Math.max(1, Math.round(n * (1 + zoneTier() * 0.15))); // +15% per zone tier
+const healPrice = () => 3 + 2 * (state.healBuys || 0); // 3, 5, 7... over the whole run
+const rerollPrice = (n) => 2 + n;                      // per shop: 2, 3, 4...
+// forge: weapon upgrades, leveled, price rising per level; they use no slot
+const FORGE = {
+  dmg: { icon: 'sharp', rarity: 'common', max: 5, base: 5, step: 3, apply: (s) => { s.atk += 1; } },
+  crit: { icon: 'crit', rarity: 'rare', max: 3, base: 7, step: 3, apply: (s) => { s.crit += 0.1; } },
+};
+// the move upgrades are sold as forge items too (kept in state.levels, no slot);
+// the Sharpened Blade / Keen Edge power-ups are replaced by the forge's Damage / Crit
+const FORGE_UPS = ['combo', 'heavy', 'heavyhead', 'boomerang', 'widearc', 'whirl', 'avalanche'];
+const NOT_SOLD = ['sharp', 'crit'];
+const upById = (id) => UPGRADES.find((u) => u.id === id);
+const slotUps = () => Object.keys(state.levels || {}).filter((id) => state.levels[id] > 0 && upById(id) && !FORGE_UPS.includes(id));
+const upPrice = (u) => price(UP_PRICE[u.rarity] * (1 + 0.5 * (state.levels[u.id] || 0)));
+const sellValue = (id) => Math.max(1, Math.floor((price(UP_PRICE[upById(id).rarity]) * (state.levels[id] || 1)) / 2));
+const upFits = (u) => (!u.needs || state.moves.has(u.needs)) && (!u.zone || u.zone === state.zone?.id);
 
+function upOptions() {
+  return UPGRADES.filter((u) => !FORGE_UPS.includes(u.id) && !NOT_SOLD.includes(u.id) && (state.levels[u.id] || 0) < u.max && upFits(u))
+    .map((u) => ({ k: 'up', id: u.id, rar: u.rarity, price: upPrice(u) }));
+}
+function forgeOptions() {
+  const out = [];
+  for (const [id, f] of Object.entries(FORGE)) {
+    const l = state.forge[id] || 0;
+    if (l < f.max) out.push({ k: 'forge', id, rar: f.rarity, price: price(f.base + f.step * l) });
+  }
+  for (const u of UPGRADES) {
+    const l = state.levels[u.id] || 0;
+    if (FORGE_UPS.includes(u.id) && l < u.max && upFits(u)) out.push({ k: 'forge', id: u.id, rar: u.rarity, price: price(UP_PRICE[u.rarity] + 2 + 3 * l) });
+  }
+  return out;
+}
+function takeWeighted(list) {
+  let r = Math.random() * list.reduce((a, d) => a + RAR_WEIGHT[d.rar], 0);
+  const i = list.findIndex((d) => (r -= RAR_WEIGHT[d.rar]) <= 0);
+  return list.splice(i < 0 ? list.length - 1 : i, 1)[0];
+}
+const shuffle = (a) => {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+};
+/** the 3 random items: maybe a relic, often a heal, maybe a new move, usually a forge item, the rest power-ups */
+function rollShopItems() {
+  const out = [];
+  if (Math.random() < RELIC_CHANCE) { const r = randomRelic(); if (r) out.push({ k: 'relic', id: r, rar: 'epic', price: price(RELIC_PRICE) }); }
+  if (Math.random() < 0.6) out.push({ k: 'heal', rar: 'common' });
+  const locked = lockedMoves();
+  if (locked.length && Math.random() < 0.5) out.push({ k: 'move', id: locked[Math.floor(Math.random() * locked.length)].id, rar: 'rare', price: price(MOVE_PRICE) });
+  const forge = forgeOptions();
+  if (forge.length && Math.random() < 0.75) out.push(takeWeighted(forge));
+  const ups = upOptions();
+  while (out.length < SHOP_ITEMS && ups.length) out.push(takeWeighted(ups));
+  while (out.length < SHOP_ITEMS && forge.length) out.push(takeWeighted(forge));
+  if (out.length < SHOP_ITEMS && !out.some((d) => d.k === 'heal')) out.push({ k: 'heal', rar: 'common' });
+  return shuffle(out).slice(0, SHOP_ITEMS);
+}
+/** the chest's rarity, rolled when the shop opens: mostly common early, better later in the run and in later zones */
+function rollChestRarity() {
+  const score = zoneTier() + Math.max(0, (state.battle || 1) - 1) / 6;
+  const epic = Math.min(0.4, 0.04 + 0.12 * score), rare = Math.min(0.5, 0.2 + 0.15 * score);
+  const r = Math.random();
+  return r < epic ? 'epic' : r < epic + rare ? 'rare' : 'common';
+}
+/** name / icon / rarity / one line for a shop item (follows the language) */
+function itemView(d) {
+  const weapon = WEAPONS.find((w) => w.id === state.weapon)?.name || '';
+  if (d.k === 'up') {
+    const u = upById(d.id);
+    if (!u) return null;
+    const l = state.levels[u.id] || 0;
+    return { icon: u.icon, name: u.name, desc: u.desc(l), rar: u.rarity, lvl: l + 1 };
+  }
+  if (d.k === 'forge') {
+    const f = FORGE[d.id];
+    if (f) return { icon: f.icon, name: `${weapon}: ${t('forge.' + d.id)}`, desc: t('forge.' + d.id + '.d'), rar: f.rarity, lvl: (state.forge[d.id] || 0) + 1 };
+    const u = upById(d.id);
+    if (!u) return null;
+    const l = state.levels[u.id] || 0;
+    return { icon: u.icon, name: `${(u.needs && moveById(u.needs)?.name) || weapon}: ${u.name}`, desc: u.desc(l), rar: u.rarity, lvl: l + 1 };
+  }
+  if (d.k === 'move') { const m = moveById(d.id); return m && { icon: m.icon, name: m.name, desc: `${t('choice.newMove')} · ${m.desc()}`, rar: 'rare' }; }
+  if (d.k === 'heal') return { icon: 'heart', name: t('shop.heal'), desc: t('shop.heal.d'), rar: 'common' };
+  if (d.k === 'relic') return RELICS[d.id] ? { icon: 'relic-' + d.id, name: t('relic.' + d.id + '.n'), desc: t('relic.' + d.id + '.d'), rar: 'epic' } : null;
+  if (d.k === 'chest') return { icon: 'chest', name: t('shop.chest.' + d.rar), desc: t('shop.chest.d', { rar: t('rarity.' + d.rar) }), rar: d.rar };
+  return null;
+}
+const itemPrice = (d) => (d.k === 'heal' ? healPrice() : d.price);
+function giveItem(d) {
+  if (d.k === 'up' || (d.k === 'forge' && !FORGE[d.id])) gainUpgrade(upById(d.id));
+  else if (d.k === 'forge') { state.forge[d.id] = (state.forge[d.id] || 0) + 1; recomputeStats(); }
+  else if (d.k === 'move') state.moves.add(d.id);
+  else if (d.k === 'heal') healHero(Math.ceil(state.stats.maxHp * 0.25));
+  else if (d.k === 'relic') addRelic(d.id);
+}
+/** the Mystery Chest: a random power-up or forge item of at least its rarity (not given yet: the card turns into it) */
+function rollChestItem(rar) {
+  const pool = [...upOptions(), ...forgeOptions()];
+  const good = pool.filter((d) => RAR_ORDER.indexOf(d.rar) >= RAR_ORDER.indexOf(rar));
+  return good.length ? takeWeighted(good) : pool.length ? takeWeighted(pool) : { k: 'heal', rar: 'common' };
+}
+const needsSlot = (d) => d.k === 'up' && !state.levels[d.id] && slotUps().length >= UP_SLOTS;
+
+/** saved = the open shop from the run save ({ items, rerolls }) so CONTINUE shows the same stall */
 async function visitSeller(saved = null) {
   if (SellerMod?.Seller) {
     seller = new SellerMod.Seller();
@@ -1651,54 +2220,259 @@ async function visitSeller(saved = null) {
     seller.greet?.();
     await wait(0.4);
   }
-  // three offers: a potion, a power-up, and a new move when one is left (else another power-up)
-  // each offer is kept as { k, id, sold } so a resumed run shows the same stall
-  let list = saved;
-  if (!list) {
-    const ups = rollChoices(state.levels, 2, Math.random, state.moves, state.zone?.id);
-    const locked = lockedMoves();
-    list = [{ k: 'potion' }, ...ups.slice(0, locked.length ? 1 : 2).map((u) => ({ k: 'up', id: u.id }))];
-    if (locked.length) list.push({ k: 'move', id: locked[Math.floor(Math.random() * locked.length)].id });
-  }
-  const offers = list.map((d) => {
-    if (d.k === 'potion') return { d, icon: 'potion', get name() { return t('shop.potion'); }, price: PRICE.potion, cls: '', buy: () => healHero(Math.ceil(state.stats.maxHp * 0.5)) };
-    if (d.k === 'up') {
-      const u = UPGRADES.find((x) => x.id === d.id);
-      return u && { d, icon: u.icon, get name() { return u.name; }, price: PRICE[u.rarity], cls: u.rarity,
-        buy: () => { state.levels[u.id] = (state.levels[u.id] || 0) + 1; u.apply(state.stats, state); } };
-    }
-    const m = moveById(d.id);
-    return m && { d, icon: m.icon, get name() { return m.name; }, price: PRICE.move, cls: 'rare', buy: () => state.moves.add(m.id) };
-  }).filter(Boolean);
-  offers.forEach((o) => { o.sold = !!o.d.sold; });
-  const saveStall = () => postAt('shop', { offers: offers.map((o) => ({ ...o.d, sold: o.sold })) });
-  saveStall();
+  const shop = saved?.items ? saved : {
+    items: [...rollShopItems(), (() => { const rar = rollChestRarity(); return { k: 'chest', rar, price: price(CHEST_PRICE[rar]) }; })()],
+    rerolls: 0,
+  };
+  const saveShop = () => postAt('shop', { shop });
+  saveShop();
   await new Promise((resolve) => {
-    const render = () => {
-      $('shop-gold').innerHTML = `${ico('coin')}${state.gold}`;
-      $('offers').innerHTML = '';
-      for (const o of offers) {
-        const b = document.createElement('button');
-        b.className = `offer ${o.cls} ${o.sold ? 'sold' : state.gold < o.price ? 'poor' : ''}`;
-        b.innerHTML = `<span class="icon">${ico(o.icon)}</span><span class="name">${o.name}</span><span class="price">${o.sold ? ico('check') : `${ico('coin')}${o.price}`}</span>`;
-        b.onclick = () => {
-          if (o.sold) return;
-          if (state.gold < o.price) { playSfx('menu'); b.animate([{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], { duration: 160, easing: 'steps(3)' }); return; }
-          state.gold -= o.price;
-          o.sold = true;
-          o.buy();
-          saveStall();
-          playJingle('levelup');
-          hero.setExpression('happy', 0.8);
-          updateHud();
-          render();
-        };
-        $('offers').appendChild(b);
+    let sel = -1; // the card whose details + BUY are open (touch)
+    let lastPointer = 'mouse';
+    const main = $('shop-main');
+    const flash = (html) => {
+      const el = $('shop-flash');
+      el.innerHTML = html;
+      el.classList.remove('show');
+      void el.offsetWidth; // restart the fade
+      el.classList.add('show');
+    };
+    const shake = (el) => el?.animate([{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], { duration: 160, easing: 'steps(3)' });
+    const hideTip = () => document.querySelectorAll('#shop .shop-tip').forEach((x) => x.remove());
+    /** the details box beside an element (inside host), plus a BUY button under it for touch */
+    const placeTip = (host, anchor, v, onBuy = null, cost = 0) => {
+      hideTip();
+      const hr = host.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
+      const tip = document.createElement('div');
+      tip.className = 'shop-tip';
+      tip.innerHTML = `<div class="nm">${v.name}${v.lvl > 1 ? ` · ${t('shop.lv', { n: v.lvl })}` : ''}</div>${v.rar ? `<span class="rar-chip ${v.rar}">${t('rarity.' + v.rar).toUpperCase()}</span>` : ''}<div class="ds">${v.desc}</div>`;
+      host.appendChild(tip);
+      const GAP = 4, tw = tip.offsetWidth, th = tip.offsetHeight;
+      const bl = host.clientLeft, bt = host.clientTop; // positions count from inside the panel's frame border
+      const right = ar.right - hr.left + GAP, left = ar.left - hr.left - tw - GAP;
+      const appR = $('app').getBoundingClientRect();
+      const room = appR.right - hr.left - 4; // it may hang out of the panel, never off the game screen
+      if (right + tw <= room) { tip.style.left = right - bl + 'px'; tip.style.top = Math.round(ar.top - hr.top - bt) + 'px'; }
+      else if (left + hr.left >= appR.left + 4) { tip.style.left = left - bl + 'px'; tip.style.top = Math.round(ar.top - hr.top - bt) + 'px'; }
+      else { // no room either side: just above the card
+        tip.style.left = Math.round(Math.min(Math.max(appR.left + 4 - hr.left, ar.left - hr.left + ar.width / 2 - tw / 2), appR.right - hr.left - tw - 4) - bl) + 'px';
+        tip.style.top = Math.round(ar.top - hr.top - th - 26 - bt) + 'px'; // above its price tag
       }
     };
+    const cardAt = (i) => $('shop-items').querySelector(`.shop-item[data-i="${i}"]`);
+    const showTip = (i) => {
+      const d = shop.items[i], v = d && !d.sold && itemView(d), card = cardAt(i);
+      if (v && card) placeTip(main, card, v);
+    };
+    const buy = (i) => {
+      const d = shop.items[i];
+      if (!d || d.sold) return;
+      const cost = itemPrice(d);
+      if (state.gold < cost) { playSfx('menu'); shake(cardAt(i)); flash(t('shop.poor')); return; }
+      if (d.k !== 'chest' && needsSlot(d)) { playSfx('menu'); shake(cardAt(i)); flash(t('shop.full')); return; }
+      state.gold -= cost;
+      sel = -1;
+      if (d.k === 'chest') {
+        // the chest card turns into what was inside; it goes to Yours if there's room, otherwise it waits here (free)
+        const got = rollChestItem(d.rar), v = itemView(got);
+        Object.assign(d, got, { price: 0, chestSlot: true });
+        flash(`${ico(v.icon)}${v.name}!`);
+        if (needsSlot(d)) { flash(`${ico(v.icon)}${v.name}! ${t('shop.full')}`); saveShop(); playJingle('levelup'); updateHud(); render(); return; }
+      }
+      d.sold = true;
+      if (d.k === 'heal') state.healBuys = (state.healBuys || 0) + 1;
+      giveItem(d);
+      saveShop();
+      playJingle('levelup');
+      hero.setExpression('happy', 0.8);
+      updateHud();
+      render();
+    };
+    const sell = (id) => {
+      const value = sellValue(id);
+      delete state.levels[id];
+      recomputeStats(); // its effect goes with it
+      state.gold += value;
+      saveShop();
+      playSfx('heal');
+      updateHud();
+      flash(t('shop.sold', { n: `${ico('coin')}${value}` }));
+    };
+    // drag a card from the stall onto Yours to buy it; a plain tap / click selects it (BUY tab under it)
+    const dragBuy = (ev, i, el) => {
+      const x0 = ev.clientX, y0 = ev.clientY, d = shop.items[i], v = itemView(d);
+      const ownPanel = $('shop-own-panel');
+      let ghost = null;
+      const over = (e) => { const r = ownPanel.getBoundingClientRect(); return e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; };
+      const move = (e) => {
+        if (!ghost && Math.hypot(e.clientX - x0, e.clientY - y0) < 8) return;
+        if (!ghost) {
+          hideTip();
+          ghost = document.createElement('div');
+          ghost.className = 'shop-ghost big';
+          ghost.innerHTML = ico(v.icon);
+          document.body.appendChild(ghost);
+          el.classList.add('lift');
+        }
+        ghost.style.left = e.clientX + 'px';
+        ghost.style.top = e.clientY + 'px';
+        ownPanel.classList.toggle('drop', over(e));
+      };
+      const up = (e) => {
+        removeEventListener('pointermove', move);
+        removeEventListener('pointerup', up);
+        removeEventListener('pointercancel', up);
+        ownPanel.classList.remove('drop');
+        if (!ghost) return; // a plain tap: the click handler selects it
+        dragged = true;
+        ghost.remove();
+        el.classList.remove('lift');
+        if (e.type === 'pointerup' && over(e)) buy(i);
+        else render();
+      };
+      addEventListener('pointermove', move);
+      addEventListener('pointerup', up);
+      addEventListener('pointercancel', up);
+    };
+    let dragged = false; // the click right after a drag is not a tap
+    // drag one of yours onto the shop panel to sell it; a plain tap shows what it is
+    const dragOwn = (ev, id, el) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const x0 = ev.clientX, y0 = ev.clientY, u = upById(id), value = sellValue(id);
+      let ghost = null;
+      const over = (e) => { const r = main.getBoundingClientRect(); return e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; };
+      const move = (e) => {
+        if (!ghost && Math.hypot(e.clientX - x0, e.clientY - y0) < 6) return;
+        if (!ghost) {
+          hideTip();
+          sel = -1;
+          ghost = document.createElement('div');
+          ghost.className = 'shop-ghost';
+          ghost.innerHTML = ico(u.icon);
+          document.body.appendChild(ghost);
+          el.classList.add('lift');
+          $('shop-sellbar').innerHTML = t('shop.sellFor', { n: `${ico('coin')}${value}` });
+        }
+        ghost.style.left = e.clientX + 'px';
+        ghost.style.top = e.clientY + 'px';
+        main.classList.toggle('drop', over(e));
+      };
+      const up = (e) => {
+        removeEventListener('pointermove', move);
+        removeEventListener('pointerup', up);
+        removeEventListener('pointercancel', up);
+        main.classList.remove('drop');
+        if (!ghost) {
+          if (e.type === 'pointerup') placeTip($('shop-own-panel'), el, { icon: u.icon, name: u.name, desc: u.desc((state.levels[id] || 1) - 1), rar: u.rarity, lvl: state.levels[id] });
+          return;
+        }
+        ghost.remove();
+        el.classList.remove('lift');
+        if (e.type === 'pointerup' && over(e)) sell(id);
+        render();
+      };
+      addEventListener('pointermove', move);
+      addEventListener('pointerup', up);
+      addEventListener('pointercancel', up);
+    };
+    const render = () => {
+      const focusI = document.activeElement?.closest?.('#shop-items .shop-item')?.dataset.i;
+      hideTip();
+      $('shop-gold').innerHTML = `${ico('coin')}${state.gold}`;
+      const owned = slotUps();
+      $('shop-owned').innerHTML = Array.from({ length: Math.max(UP_SLOTS, owned.length) }, (_, i) => {
+        const id = owned[i], u = id && upById(id);
+        return u ? `<div class="shop-own" data-id="${id}">${ico(u.icon)}${state.levels[id] > 1 ? `<b>${state.levels[id]}</b>` : ''}</div>` : '<div class="shop-own empty"></div>';
+      }).join('');
+      // the rest of what you carry (not sellable): weapon upgrades, moves you found, relics
+      const extras = [];
+      const weapon = WEAPONS.find((w) => w.id === state.weapon)?.name || '';
+      for (const [id, l] of Object.entries(state.forge || {})) if (l > 0 && FORGE[id]) extras.push({ icon: FORGE[id].icon, lvl: l, name: `${weapon}: ${t('forge.' + id)}`, desc: t('forge.' + id + '.d'), rar: FORGE[id].rarity });
+      for (const id of FORGE_UPS) { const l = state.levels[id] || 0, u = upById(id); if (l > 0 && u) extras.push({ icon: u.icon, lvl: l, name: u.name, desc: u.desc(l - 1), rar: u.rarity }); }
+      for (const m of (MOVES[state.weapon] || MOVES.sword)) if (state.moves.has(m.id) && !(START_MOVES[state.weapon] || START_MOVES.sword).includes(m.id)) extras.push({ icon: m.icon, name: m.name, desc: m.desc(), rar: 'rare' });
+      for (const id of state.relics || []) extras.push({ icon: 'relic-' + id, name: t('relic.' + id + '.n'), desc: t('relic.' + id + '.d'), rar: 'epic' });
+      $('shop-extras').innerHTML = extras.map((x, i) => `<div class="shop-extra" data-x="${i}">${ico(x.icon)}${x.lvl > 1 ? `<b>${x.lvl}</b>` : ''}</div>`).join('');
+      $('shop-extras').style.display = extras.length ? '' : 'none';
+      $('shop-extras').querySelectorAll('.shop-extra').forEach((el) => {
+        const x = extras[+el.dataset.x];
+        el.onpointerenter = (ev) => { if (ev.pointerType === 'mouse') placeTip($('shop-own-panel'), el, x); };
+        el.onpointerleave = (ev) => { if (ev.pointerType === 'mouse') hideTip(); };
+        el.onclick = (ev) => { ev.stopPropagation(); placeTip($('shop-own-panel'), el, x); };
+      });
+      $('shop-items').innerHTML = shop.items.map((d, i) => {
+        const v = itemView(d);
+        if (!v) return '';
+        const cost = itemPrice(d);
+        const cls = `${i === sel ? ' sel' : ''}${d.sold ? ' sold' : state.gold < cost ? ' poor' : ''}${d.k === 'chest' || d.chestSlot ? ' chest' : ''}${d.k === 'chest' ? ' chesttile' : ''}`;
+        return `<div class="shop-slot${cls}"><button class="shop-item" data-i="${i}">${ico(v.icon)}<span class="price">${ico('coin')}${cost}</span></button>`
+          + (i === sel ? `<button class="shop-buy" data-buy="${i}">${t('shop.buy')}</button>` : '') + '</div>';
+      }).join('');
+      const rp = rerollPrice(shop.rerolls);
+      $('shop-reroll').classList.toggle('poor', state.gold < rp);
+      $('shop-reroll').innerHTML = `${t('shop.reroll')}<span class="cost">${ico('coin')}${rp}</span>`;
+      $('shop-leave').innerHTML = t('shop.leave');
+      $('shop-items').querySelectorAll('.shop-buy').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); buy(+b.dataset.buy); }; });
+      $('shop-items').querySelectorAll('.shop-item').forEach((b) => {
+        const i = +b.dataset.i;
+        b.onpointerenter = (ev) => { if (ev.pointerType === 'mouse' && sel < 0) showTip(i); };
+        b.onpointerleave = (ev) => { if (ev.pointerType === 'mouse' && sel < 0) hideTip(); };
+        b.onfocus = () => { if (sel < 0) showTip(i); }; // arrow keys (src/keynav.js)
+        b.onpointerdown = (ev) => { lastPointer = ev.pointerType; dragged = false; if (!shop.items[i].sold) dragBuy(ev, i, b); };
+        b.onclick = (ev) => {
+          ev.stopPropagation();
+          if (dragged) { dragged = false; return; }
+          // a tap / click picks the card: it lifts and the BUY tab slides out under it (Enter on a picked card buys)
+          if (ev.detail === 0 && sel === i) return buy(i);
+          playSfx('menu');
+          sel = sel === i ? -1 : i;
+          render();
+          if (ev.detail === 0) cardAt(i)?.focus({ preventScroll: true });
+        };
+      });
+      $('shop-owned').querySelectorAll('.shop-own[data-id]').forEach((el) => {
+        const id = el.dataset.id, u = upById(id);
+        el.onpointerdown = (ev) => dragOwn(ev, id, el);
+        el.onclick = (ev) => ev.stopPropagation();
+        el.onpointerenter = (ev) => { if (ev.pointerType === 'mouse' && !document.querySelector('.shop-ghost')) placeTip($('shop-own-panel'), el, { icon: u.icon, name: u.name, desc: u.desc((state.levels[id] || 1) - 1), rar: u.rarity, lvl: state.levels[id] }); };
+        el.onpointerleave = (ev) => { if (ev.pointerType === 'mouse' && sel < 0) hideTip(); };
+      });
+      if (focusI != null && !shop.items[focusI]?.sold) cardAt(focusI)?.focus({ preventScroll: true });
+      if (sel >= 0) showTip(sel);
+    };
+    $('shop-reroll').onclick = (ev) => {
+      ev.stopPropagation();
+      const rp = rerollPrice(shop.rerolls);
+      if (state.gold < rp) { playSfx('menu'); shake($('shop-reroll')); flash(t('shop.poor')); return; }
+      state.gold -= rp;
+      shop.rerolls++;
+      shop.items = [...rollShopItems(), ...shop.items.filter((d) => d.k === 'chest' || d.chestSlot)]; // the chest (or what came out of it) stays
+      sel = -1;
+      playSfx('menu');
+      saveShop();
+      updateHud();
+      render();
+      // the new cards are dealt in one by one: they spin in from above and land with a little bounce
+      $('shop-items').querySelectorAll('.shop-slot:not(.chest)').forEach((el, k) => {
+        el.style.animationDelay = `${k * 110}ms`;
+        el.classList.add('deal');
+        setTimeout(() => playSfx('menu'), k * 110 + 160);
+        el.addEventListener('animationend', () => { el.classList.remove('deal'); el.style.animationDelay = ''; }, { once: true });
+      });
+    };
+    $('shop-leave').onclick = (ev) => {
+      ev.stopPropagation();
+      playSfx('menu');
+      shopRedraw = null;
+      hideTip();
+      $('shop').onclick = null;
+      $('shop').classList.remove('show');
+      resolve();
+    };
+    // a tap anywhere else closes the details
+    $('shop').onclick = () => { if (sel >= 0) { sel = -1; render(); } else hideTip(); };
     render();
     shopRedraw = render;
-    $('shop-leave').onclick = () => { playSfx('menu'); shopRedraw = null; $('shop').classList.remove('show'); resolve(); };
     $('shop').classList.add('show');
   });
   state.heroFacing = null;
@@ -1706,16 +2480,15 @@ async function visitSeller(saved = null) {
     const s0 = seller;
     s0.greet?.();
     await wait(0.4);
-    // he wanders off while the next fight starts
-    s0.walkTo(new THREE.Vector3(11, 0, 1.6)).then(() => {
-      s0.dispose ? s0.dispose() : scene.remove(s0.root);
-      if (seller === s0) seller = null;
-    });
+    // he walks off; the hero waits until he is completely off the screen (any screen shape) before moving on
+    await s0.walkTo(new THREE.Vector3(18, 0, 1.6), 4.5); // brisk: just past the edge of a wide screen
+    s0.dispose ? s0.dispose() : scene.remove(s0.root);
+    if (seller === s0) seller = null;
   }
 }
 
 // ---------------------------------------------------------------------------
-// Relics: rare rule-changers from elite fights and events
+// Relics: rare rule-changers, sold now and then in the shop
 // ---------------------------------------------------------------------------
 const RELICS = {
   opening: {},
@@ -1772,7 +2545,8 @@ function randomRelic() {
 function addRelic(id) {
   if (!id || hasRelic(id)) return;
   state.relics.push(id);
-  RELICS[id].apply?.(state.stats, state);
+  RELICS[id].apply?.({ ...state.stats }, state); // its heal on the hero; the stats are rebuilt (recomputeStats)
+  recomputeStats();
   renderRelics();
   updateHud();
 }
@@ -1785,46 +2559,16 @@ function renderRelics() {
     b.onclick = () => { playSfx('menu'); toast(`${t('relic.' + b.dataset.id + '.n')}<small>${t('relic.' + b.dataset.id + '.d')}</small>`); b.blur(); };
   });
 }
-function relicReward(id = randomRelic()) {
-  if (!id) return Promise.resolve();
-  postAt('relic', { id });
-  return new Promise((resolve) => {
-    relicRedraw = () => {
-      $('relic-card').innerHTML = `${ico('relic-' + id)}<span class="nm">${t('relic.' + id + '.n')}</span><span class="ds">${t('relic.' + id + '.d')}</span>`;
-    };
-    relicRedraw();
-    playJingle('levelup');
-    $('relic-take').onclick = () => {
-      playSfx('menu');
-      relicRedraw = null;
-      addRelic(id);
-      hero.setExpression('happy', 0.8);
-      $('relic').classList.remove('show');
-      resolve();
-    };
-    $('relic').classList.add('show');
-  });
-}
 let relicRedraw = null, pathRedraw = null, eventRedraw = null;
 
 // ---------------------------------------------------------------------------
-// Paths: after battles 1, 3, 5 pick one of two roads
+// Paths: after battles 1, 3, 5 pick a road: normal, elite (tougher, double pay) or mystery (an event)
 // ---------------------------------------------------------------------------
 const PATHS = {
-  elite: { icon: 'path-elite', cls: 'elite', reward: 'star', weight: 3 },
-  camp: { icon: 'path-camp', cls: 'rest', reward: 'heart', weight: 3 },
-  shop: { icon: 'path-shop', cls: '', reward: 'coin', weight: 2 },
-  mystery: { icon: 'path-mystery', cls: 'mystery', reward: null, weight: 3 },
+  normal: { icon: 'route-battle', cls: '', reward: 'coin' },
+  elite: { icon: 'path-elite', cls: 'elite', reward: 'coin' },
+  // (no mystery road: every reward and every heal comes from the shop)
 };
-function rollPaths() {
-  const out = [];
-  while (out.length < 2) {
-    const left = Object.keys(PATHS).filter((k) => !out.includes(k));
-    let r = Math.random() * left.reduce((a, k) => a + PATHS[k].weight, 0);
-    out.push(left.find((x) => (r -= PATHS[x].weight) <= 0) || left[0]);
-  }
-  return out;
-}
 function routeStrip(n) {
   const total = state.zone.battles + 1;
   let h = '';
@@ -1835,9 +2579,9 @@ function routeStrip(n) {
   }
   return h;
 }
-function choosePath(n, saved = null) {
-  const opts = saved || rollPaths();
-  postAt('path', { opts });
+function choosePath(n) {
+  const opts = Object.keys(PATHS); // always the same two roads: the usual fight or a tough one for double pay
+  postAt('path');
   return new Promise((resolve) => {
     pathRedraw = () => {
       $('route').innerHTML = routeStrip(n);
@@ -1854,8 +2598,7 @@ function choosePath(n, saved = null) {
           $('paths').classList.remove('show');
           const k = b.dataset.k;
           if (k === 'elite') { state.eliteBattle = n + 1; postAt('done'); }
-          else if (k === 'camp') { postAt('camp'); await campfire(); }
-          else if (k === 'shop') await visitSeller();
+          else if (k === 'normal') postAt('done');
           else await mysteryEvent();
           resolve();
         };
@@ -1903,20 +2646,6 @@ function showEvent(art, key, choices) {
     $('event').classList.add('show');
   });
 }
-function campfire() {
-  const amt = Math.ceil(state.stats.maxHp * 0.4);
-  return showEvent('camp', 'camp', [
-    { key: 'camp.rest', icon: 'heart', cost: `+${amt}${ico('heart')}`, run: () => { healHero(amt); hero.setExpression('happy', 0.8); return null; } },
-  ]);
-}
-function randomUpgrade(rarities) {
-  const pool = rollChoices(state.levels, 6, Math.random, state.moves, state.zone?.id);
-  const u = pool.find((x) => !rarities || rarities.includes(x.rarity)) || pool[0];
-  if (!u) return null;
-  state.levels[u.id] = (state.levels[u.id] || 0) + 1;
-  u.apply(state.stats, state);
-  return u;
-}
 // Snowpeak events
 const SNOW_EVENTS = {
   hotspring: () => showEvent('hotspring', 'spring', [
@@ -1924,19 +2653,18 @@ const SNOW_EVENTS = {
     { key: 'ev.leave', icon: 'back', leave: true },
   ]),
   frozen: () => showEvent('frozen', 'frozenev', [
-    { key: 'frozenev.thaw', icon: 'heart', cost: `-8${ico('heart')}`, ok: () => state.hp > 8 && !!randomRelic(), run: () => {
+    { key: 'frozenev.thaw', icon: 'heart', cost: `-8${ico('heart')}`, ok: () => state.hp > 8, run: () => {
       state.hp -= 8;
-      const r = randomRelic();
-      addRelic(r);
-      playJingle('levelup');
-      return t('frozenev.got', { name: `${ico('relic-' + r)}${t('relic.' + r + '.n')}` });
+      state.gold += 25;
+      playSfx('heal');
+      return t('frozenev.got', { n: 25 });
     } },
     { key: 'ev.leave', icon: 'back', leave: true },
   ]),
   monastery: () => showEvent('monastery', 'monk', [
-    { key: 'monk.meditate', icon: 'coin', cost: `-20${ico('coin')}`, ok: () => state.gold >= 20, run: () => {
-      state.gold -= 20;
-      state.stats.reflex *= 1.1;
+    { key: 'monk.meditate', icon: 'coin', cost: `-8${ico('coin')}`, ok: () => state.gold >= 8, run: () => {
+      state.gold -= 8;
+      healHero(state.stats.maxHp);
       playJingle('levelup');
       return t('monk.done');
     } },
@@ -1959,16 +2687,14 @@ const DESERT_EVENTS = {
     { key: 'oasis.drink', icon: 'heart', cost: `+50%${ico('heart')}`, run: () => { healHero(Math.ceil(state.stats.maxHp * 0.5)); return null; } },
     { key: 'oasis.bathe', icon: 'star', run: () => {
       healHero(state.stats.maxHp);
-      state.eliteBattle = state.battle + 1; // the noise draws something big
-      state.eliteNoRelic = true;
+      state.eliteBattle = state.battle + 1; // the noise draws something big (it pays double, like any elite)
       return t('oasis.bathed');
     } },
     { key: 'ev.leave', icon: 'back', leave: true },
   ]),
   ruins: () => showEvent('ruins', 'ruins', [
     { key: 'ruins.dig', icon: 'star', run: () => {
-      const r = randomRelic();
-      if (r && Math.random() < 0.6) { addRelic(r); playJingle('levelup'); return t('ruins.found', { name: `${ico('relic-' + r)}${t('relic.' + r + '.n')}` }); }
+      if (Math.random() < 0.6) { state.gold += 25; playSfx('heal'); return t('ruins.found', { n: 25 }); }
       const d = Math.min(5, state.hp - 1);
       if (d > 0) damageHero(d);
       return t('ruins.ambush', { n: Math.max(0, d) });
@@ -1976,11 +2702,11 @@ const DESERT_EVENTS = {
     { key: 'ev.leave', icon: 'back', leave: true },
   ]),
   caravan: () => showEvent('caravan', 'caravan', [
-    { key: 'caravan.buy', icon: 'coin', cost: `-25${ico('coin')}`, ok: () => state.gold >= 25, run: () => {
-      state.gold -= 25;
-      const a = randomUpgrade(null), b = randomUpgrade(null);
-      playJingle('levelup');
-      return t('caravan.got', { a: a ? `${ico(a.icon)}${a.name}` : '', b: b ? `${ico(b.icon)}${b.name}` : '' });
+    { key: 'caravan.buy', icon: 'heart', cost: `-5${ico('heart')}`, ok: () => state.hp > 5, run: () => {
+      state.hp -= 5;
+      state.gold += 20;
+      playSfx('heal');
+      return t('caravan.got', { n: 20 });
     } },
     { key: 'ev.leave', icon: 'back', leave: true },
   ]),
@@ -2003,30 +2729,25 @@ const FOREST_EVENTS = {
   fairy: () => showEvent('fairy-ring', 'fairy', [
     { key: 'fairy.step', icon: 'star', run: () => {
       if (Math.random() < 0.55) { healHero(state.stats.maxHp); return t('fairy.heal'); }
-      state.stats.maxHp = Math.max(8, state.stats.maxHp - 3);
-      state.hp = Math.min(state.hp, state.stats.maxHp);
-      state.stats.reflex *= 1.1;
+      addMaxHp(-3);
       return t('fairy.curse');
     } },
     { key: 'ev.leave', icon: 'back', leave: true },
   ]),
-  // the hermit trades a bit of your strength (max HP) for a relic
+  // the hermit trades a bit of your strength (max HP) for a pouch of gold
   hermit: () => showEvent('hermit', 'hermit', [
-    { key: 'hermit.trade', icon: 'heart', cost: `-5${ico('heart')}`, ok: () => state.stats.maxHp > 12 && !!randomRelic(), run: () => {
-      state.stats.maxHp -= 5;
-      state.hp = Math.min(state.hp, state.stats.maxHp);
-      const r = randomRelic();
-      addRelic(r);
-      playJingle('levelup');
-      return t('hermit.got', { name: `${ico('relic-' + r)}${t('relic.' + r + '.n')}` });
+    { key: 'hermit.trade', icon: 'heart', cost: `-4${ico('heart')}`, ok: () => state.stats.maxHp > 12, run: () => {
+      addMaxHp(-4);
+      state.gold += 30;
+      playSfx('heal');
+      return t('hermit.got', { n: 30 });
     } },
     { key: 'ev.leave', icon: 'back', leave: true },
   ]),
   deer: () => showEvent('deer', 'deer', [
     { key: 'deer.help', icon: 'coin', cost: `-10${ico('coin')}`, ok: () => state.gold >= 10, run: () => {
       state.gold -= 10;
-      state.stats.maxHp += 4;
-      state.hp += 4;
+      addMaxHp(4);
       playJingle('levelup');
       return t('deer.thanks');
     } },
@@ -2054,22 +2775,26 @@ function mysteryEvent(ev = null) {
   if (own?.[ev]) return own[ev]();
   if (FOREST_EVENTS[ev]) return FOREST_EVENTS[ev]();
   if (ev === 'shrine') {
-    const gift = (rar) => { const u = randomUpgrade(rar); playJingle('levelup'); return t('shrine.got', { name: u ? `${ico(u.icon)}${u.name}` : '' }); };
+    // blood for gold, or gold for health
     return showEvent('shrine', 'shrine', [
-      { key: 'shrine.blood', icon: 'heart', cost: `-6${ico('heart')}`, ok: () => state.hp > 6, run: () => { state.hp -= 6; return gift(['rare', 'epic']); } },
-      { key: 'shrine.gold', icon: 'coin', cost: `-15${ico('coin')}`, ok: () => state.gold >= 15, run: () => { state.gold -= 15; return gift(null); } },
+      { key: 'shrine.blood', icon: 'heart', cost: `-6${ico('heart')}`, ok: () => state.hp > 6, run: () => { state.hp -= 6; state.gold += 20; playSfx('heal'); return t('shrine.coins', { n: 20 }); } },
+      { key: 'shrine.gold', icon: 'coin', cost: `-10${ico('coin')}`, ok: () => state.gold >= 10, run: () => {
+        state.gold -= 10;
+        const n = Math.ceil(state.stats.maxHp * 0.5);
+        healHero(n);
+        playJingle('levelup');
+        return t('shrine.healed', { n });
+      } },
       { key: 'ev.leave', icon: 'back', leave: true },
     ]);
   }
   if (ev === 'traveller') {
     return showEvent('traveller', 'trav', [
-      { key: 'trav.give', icon: 'coin', cost: `-20${ico('coin')}`, ok: () => state.gold >= 20, run: () => {
-        state.gold -= 20;
-        const id = randomRelic();
-        if (!id) { healHero(state.stats.maxHp); return t('trav.heal'); }
-        addRelic(id);
+      { key: 'trav.give', icon: 'coin', cost: `-12${ico('coin')}`, ok: () => state.gold >= 12, run: () => {
+        state.gold -= 12;
+        healHero(state.stats.maxHp);
         playJingle('levelup');
-        return t('trav.got', { name: `${ico('relic-' + id)}${t('relic.' + id + '.n')}` });
+        return t('trav.heal');
       } },
       { key: 'ev.leave', icon: 'back', leave: true },
     ]);
@@ -2113,6 +2838,13 @@ function enemyCam(e) {
 /** what a monster is and what is on it: [icon, name, desc, count] */
 function enemyTraits(e) {
   const out = [];
+  // shiny: its ability, then how many rounds before it runs away (a mirage copy shows the real one's)
+  const sh = e.mirrorOf || e;
+  if (sh.shiny) {
+    const left = Math.max(1, SHINY_FLEE_ROUNDS - (sh.shinyRounds || 0));
+    out.push([SHINY_ICON[sh.shiny], t('ei.' + SHINY_NAME[sh.shiny]), t('ei.' + SHINY_NAME[sh.shiny] + '.d')]);
+    out.push(['star', t('ei.flee', { n: left }), t('ei.flee.d'), left]);
+  }
   if (e.iced) out.push(['frozen', t('ei.ice'), t('ei.ice.d')]);
   if (e.armor > 0) out.push(['block', t('ei.armor', { n: e.armor }), t('ei.armor.d', { n: e.armor }), e.armor]);
   if (e.high) out.push(['feather', t('ei.fly'), t('ei.fly.d')]);
@@ -2134,11 +2866,14 @@ function showEnemyInfo(e) {
   const hidden = e.hideBar || state.weather === 'blizzard';
   const list = hidden ? [] : enemyTraits(e);
   const pct = Math.max(0, Math.min(100, (e.hp / e.maxHp) * 100));
-  box.innerHTML = `<div class="ename${e.trait && !hidden ? ' elite' : ''}">${hidden ? '???' : tx(e.name)}</div>
+  // ◀ ▶ step through every monster, left to right as they stand
+  const all = alive().slice().sort((a, b) => a.home.x - b.home.x);
+  const at = all.indexOf(e);
+  const nav = all.length > 1;
+  box.innerHTML = `<div class="ehead">${nav ? `<button class="enav" id="enav-prev">${ico('back')}</button>` : ''}<div class="ename${e.trait && !hidden ? ' elite' : ''}${e.shinyLook && !hidden ? ' shiny' : ''}">${hidden ? '???' : `${e.shinyLook ? ico('star') : ''}${tx(e.name)}`}</div>${nav ? `<button class="enav next" id="enav-next">${ico('back')}</button>` : ''}</div>
     <div class="ehp${hidden ? ' hidden' : ''}"><i class="pi pi-heart badge"></i><div class="fill" style="width:${hidden ? 100 : pct}%"></div><span class="num">${hidden ? '??' : `${Math.max(0, Math.ceil(e.hp))}/${e.maxHp}`}</span></div>
     ${list.length ? `<div class="row">${list.map((x, i) => `<button class="slot${x[4] ? ' bad' : ''}" data-i="${i}">${ico(x[0])}${x[3] ? `<b>${x[3]}</b>` : ''}</button>`).join('')}</div>` : ''}
-    <div class="desc" id="runinfo-desc"></div>
-    <button class="back" id="runinfo-back">${ico('back')}</button>`;
+    <div class="desc" id="runinfo-desc"></div>`; // no back button here: a tap outside (or Esc) closes it
   const desc = $('runinfo-desc');
   const show = (x) => { desc.innerHTML = `${ico(x[0])}<div class="txt"><div class="nm">${x[1]}</div><div class="ds">${x[2]}</div></div>`; };
   if (hidden) show(['warn', t('ei.unknown'), t('ei.unknown.d')]);
@@ -2149,7 +2884,11 @@ function showEnemyInfo(e) {
     b.onclick = (ev) => { ev.stopPropagation(); b.onfocus(); };
   });
   if (list.length) { show(list[0]); box.querySelector('.slot').classList.add('sel'); }
-  $('runinfo-back').onclick = (ev) => { ev.stopPropagation(); playSfx('menu'); hideRunInfo(); };
+  if (nav) {
+    const go = (d) => (ev) => { ev.stopPropagation(); playSfx('menu'); showEnemyInfo(all[(at + d + all.length) % all.length]); };
+    $('enav-prev').onclick = go(-1);
+    $('enav-next').onclick = go(1);
+  }
   box.onclick = (ev) => ev.stopPropagation();
   $('runinfo').classList.add('show', 'enemy');
   $('cmd-panel').classList.remove('show');
@@ -2165,9 +2904,11 @@ function showRunInfo() {
   };
   const sec = (key, list) => `<div><h4>${t(key)}</h4><div class="row">${list.length ? list.join('') : `<span class="none">${t('info.none')}</span>`}</div></div>`;
   const w = WEAPONS.find((x) => x.id === state.weapon);
-  const a = ARMORS.find((x) => x.id === save.equipped.armor);
-  const c = CHARMS.find((x) => x.id === save.equipped.charm);
+  const a = ARMORS.find((x) => x.id === (state.gear || save.equipped).armor);
+  const c = CHARMS.find((x) => x.id === (state.gear || save.equipped).charm);
   const gear = [w, a, c].filter((x) => x && x.id).map((x) => slot(x.icon, x.name, x.desc));
+  // forge levels bought in the shop sit with the gear
+  for (const [id, f] of Object.entries(FORGE)) if (state.forge?.[id]) gear.push(slot(f.icon, `${w?.name || ''}: ${t('forge.' + id)}`, t('forge.' + id + '.d'), state.forge[id]));
   const moves = (MOVES[state.weapon] || MOVES.sword).filter((m) => state.moves.has(m.id)).map((m) => slot(m.icon, m.name, m.desc()));
   const ups = Object.entries(state.levels).filter(([id, l]) => l > 0 && UPGRADES.some((u) => u.id === id))
     .map(([id, l]) => { const u = UPGRADES.find((x) => x.id === id); return slot(u.icon, u.name, u.desc(l - 1), l); });
@@ -2207,8 +2948,40 @@ function hideRunInfo() {
   hero.dirOverride = null;
   if (cmdRedraw) $('cmd-panel').classList.add('show');
 }
-// a tap outside the panel closes it
-$('runinfo').addEventListener('click', () => { playSfx('menu'); hideRunInfo(); });
+// what's under a tap on the battle view: Miro, or the nearest monster whose body is there
+function tapToScreen(v) {
+  const r = renderer.domElement.getBoundingClientRect();
+  const p = v.project(camera);
+  return [r.left + (p.x * 0.5 + 0.5) * r.width, r.top + (-p.y * 0.5 + 0.5) * r.height];
+}
+function heroAt(cx, cy) {
+  const [x, y] = tapToScreen(hero.root.position.clone().setY(1.1));
+  return Math.abs(cx - x) < 48 && Math.abs(cy - y) < 70;
+}
+function enemyAt(cx, cy, list = alive()) {
+  let best = null, bestD = Infinity;
+  for (const e of list) {
+    const base = e.root.position.clone();
+    if (e.high) base.y = e.body.position.y - e.height * 0.3;
+    const [lx, ly] = tapToScreen(base.clone());
+    const [, ty] = tapToScreen(base.clone().setY(base.y + e.height));
+    const h = Math.max(40, ly - ty), w = Math.max(40, h * 0.8);
+    const mx = lx, my = (ly + ty) / 2;
+    if (Math.abs(cx - mx) < w / 2 + 10 && Math.abs(cy - my) < h / 2 + 10) {
+      const d = Math.hypot(cx - mx, cy - my);
+      if (d < bestD) { bestD = d; best = e; }
+    }
+  }
+  return best;
+}
+// a tap outside the panel: on another monster (or Miro) switches to it, anywhere else closes it
+$('runinfo').addEventListener('click', (ev) => {
+  playSfx('menu');
+  const e = enemyAt(ev.clientX, ev.clientY);
+  if (e) return showEnemyInfo(e);
+  if (heroAt(ev.clientX, ev.clientY) && $('runinfo').classList.contains('enemy')) return showRunInfo();
+  hideRunInfo();
+});
 // arrow keys move focus (src/keynav.js): mirror it into the highlight + description
 addEventListener('keyup', () => {
   const el = document.activeElement;
@@ -2217,26 +2990,17 @@ addEventListener('keyup', () => {
 addEventListener('keydown', (e) => { if (e.code === 'Escape' && $('runinfo').classList.contains('show')) { e.stopImmediatePropagation(); hideRunInfo(); } }, true);
 // a tap on the hero while choosing a move (the command panel is up) opens the panel
 renderer.domElement.addEventListener('click', (ev) => {
-  if (state.mode !== 'battle' || paused || !cmdMain || !$('cmd-panel').classList.contains('show')) return;
+  if (state.mode !== 'battle' || paused || !$('cmd-panel').classList.contains('show')) return;
   if (camDragged) { camDragged = false; return; } // that was a camera drag
-  const r = renderer.domElement.getBoundingClientRect();
-  const toScreen = (v) => { const p = v.project(camera); return [r.left + (p.x * 0.5 + 0.5) * r.width, r.top + (-p.y * 0.5 + 0.5) * r.height]; };
-  const [x, y] = toScreen(hero.root.position.clone().setY(1.1));
-  if (Math.abs(ev.clientX - x) < 48 && Math.abs(ev.clientY - y) < 70) { playSfx('menu'); showRunInfo(); return; }
-  // a monster: the nearest one whose body is under the tap
-  let best = null, bestD = Infinity;
-  for (const e of alive()) {
-    const base = e.root.position.clone();
-    if (e.high) base.y = e.body.position.y - e.height * 0.3;
-    const [lx, ly] = toScreen(base.clone());
-    const [, ty] = toScreen(base.clone().setY(base.y + e.height));
-    const h = Math.max(40, ly - ty), w = Math.max(40, h * 0.8);
-    const cx = lx, cy = (ly + ty) / 2;
-    if (Math.abs(ev.clientX - cx) < w / 2 + 10 && Math.abs(ev.clientY - cy) < h / 2 + 10) {
-      const d = Math.hypot(ev.clientX - cx, ev.clientY - cy);
-      if (d < bestD) { bestD = d; best = e; }
-    }
+  // choosing a target: tap the monster itself
+  if (targetPick) {
+    const e = enemyAt(ev.clientX, ev.clientY, targetPick.list);
+    if (e) { playSfx('menu'); targetPick.pick(e); }
+    return;
   }
+  if (!cmdMain) return;
+  if (heroAt(ev.clientX, ev.clientY)) { playSfx('menu'); showRunInfo(); return; }
+  const best = enemyAt(ev.clientX, ev.clientY);
   if (best) { playSfx('menu'); showEnemyInfo(best); }
 });
 
@@ -2315,7 +3079,7 @@ function toTitle() {
   $('menu-btn').style.display = 'none';
   setWeather(null);
   showRiddle(null);
-  ['gameover', 'zoneclear', 'gear', 'zones', 'choice', 'shop', 'paths', 'event', 'relic'].forEach((id) => $(id).classList.remove('show'));
+  ['gameover', 'zoneclear', 'gear', 'zones', 'choice', 'shop', 'pay', 'paths', 'event', 'relic'].forEach((id) => $(id).classList.remove('show'));
   $('title').classList.add('show');
   renderTitleButtons();
   updateHud();
@@ -2477,7 +3241,8 @@ function updateEnemyHud() {
     const hidden = e.hideBar || state.weather === 'blizzard'; // whiteout: no name, no bar
     e.hud.classList.toggle('whiteout', hidden);
     e.hud.classList.toggle('elite', !!e.trait);
-    const nm = hidden ? '???' : `${e.charging ? '<i class="pi pi-warn warn"></i> ' : ''}${e.trait ? `<i class="pi pi-${TRAIT_ICON[e.trait]}"></i>` : ''}${tx(e.name)}${e.burnTurns > 0 ? ' <i class="pi pi-burn burn"></i>' : ''}`;
+    e.hud.classList.toggle('shiny', !!e.shinyLook);
+    const nm = hidden ? '???' : `${e.charging ? '<i class="pi pi-warn warn"></i> ' : ''}${e.trait ? `<i class="pi pi-${TRAIT_ICON[e.trait]}"></i>` : ''}${e.shinyLook ? ico('star') : ''}${tx(e.name)}${e.burnTurns > 0 ? ' <i class="pi pi-burn burn"></i>' : ''}`;
     if (e.hudNm.innerHTML !== nm) e.hudNm.innerHTML = nm;
     const shown = e.mirrorOf && e.mirrorOf.alive ? e.mirrorOf : e; // mirage copies show the real one's HP
     e.hudBar.style.width = (shown.hp / shown.maxHp) * 100 + '%';
@@ -2499,7 +3264,9 @@ let camYaw = 0, camPitch = 0, camZoom = 1, camDrag = null, camDragged = false;
 const _orbit = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _side = new THREE.Vector3();
 const camPointers = new Map(); // pointerId -> {x, y}, for the two-finger pinch
 let pinch = null;
+let camTouched = 0; // last time the player turned / tilted / zoomed the camera
 const clampCam = () => {
+  camTouched = performance.now();
   camYaw = Math.max(-CAM_YAW_MAX, Math.min(CAM_YAW_MAX, camYaw));
   camPitch = Math.max(CAM_PITCH_MIN, Math.min(CAM_PITCH_MAX, camPitch));
   camZoom = Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, camZoom));
@@ -2589,7 +3356,7 @@ addEventListener('rr-lang', () => {
   if ($('gear').classList.contains('show')) renderGear();
   if ($('zones').classList.contains('show')) renderZones();
   if (cmdRedraw) cmdRedraw();
-  if (cardsRedraw) cardsRedraw();
+  if (payRedraw) payRedraw();
   if (shopRedraw) shopRedraw();
   if (pathRedraw) pathRedraw();
   if (eventRedraw) eventRedraw();
@@ -2607,6 +3374,30 @@ if (ADMIN) {
   b.textContent = 'ADMIN';
   document.getElementById('app').appendChild(b);
   if (ADMIN_ZONE && getZone(ADMIN_ZONE)) setTimeout(() => startRun(getZone(ADMIN_ZONE)), 300);
+  // test buttons, bottom right, no game styling on purpose
+  const bar = document.createElement('div');
+  bar.style.cssText = 'position:absolute;right:4px;bottom:170px;z-index:50;display:flex;flex-direction:column;gap:3px;font:12px/1.2 monospace;';
+  const inBattle = () => state.mode === 'battle';
+  const tools = [
+    ['Walk', () => { if (inBattle() && state.zone) walkOn(state.zone); }],
+    ['New land', () => { if (state.zone?.newLand) state.zone.newLand(Math.random() * 2 ** 32); }],
+    ['Win fight', () => { if (!inBattle()) return; for (const e of alive()) killEnemy(e); cmdAbort?.(); }],
+    ['Heal', () => { state.hp = state.stats.maxHp; updateHud(); }],
+    ['Full EP', () => { state.ep = state.stats.maxEp; updateHud(); cmdRedraw?.(); }],
+    ['Gold +100', () => { state.gold = (state.gold || 0) + 100; updateHud(); shopRedraw?.(); }],
+    ['Shop', () => { if (inBattle() && !$('shop').classList.contains('show')) visitSeller(); }],
+  ];
+  for (const [label, fn] of tools) {
+    const btn = document.createElement('button');
+    btn.textContent = label;
+    btn.style.cssText = 'font:inherit;padding:3px 6px;background:#fff;color:#000;border:1px solid #000;cursor:pointer;';
+    btn.onclick = (ev) => { ev.stopPropagation(); fn(); };
+    btn.onpointerdown = (ev) => ev.stopPropagation(); // never counts as an ATTACK tap
+    bar.appendChild(btn);
+  }
+  document.getElementById('app').appendChild(bar);
+  // only during a run, never on the title / house screens
+  setInterval(() => { bar.style.display = state.mode === 'battle' ? 'flex' : 'none'; }, 250);
 }
 
 // ---------------------------------------------------------------------------
@@ -2711,6 +3502,8 @@ renderer.setAnimationLoop(() => {
 
   for (const e of state.enemies) {
     e.t += dt;
+    // shiny monsters: a light, steady trickle of pixel sparkles (about 8 a second)
+    if (e.shinyLook && e.alive && Math.random() < dt * 8) sparkleAround(e);
     e.flash = Math.max(0, e.flash - dt);
     const f = e.flash / 0.15;
     for (const m of e.mats) {
@@ -2721,7 +3514,7 @@ renderer.setAnimationLoop(() => {
     if (!e.busy && e.alive) {
       try { e.def.idle && e.def.idle(e, dt); } catch (err) { console.error(err); e.def.idle = null; }
       e.jolt = Math.max(0, e.jolt - dt);
-      e.root.position.set(e.home.x + Math.sin(now * 80) * e.jolt * 0.4, 0, e.home.z);
+      if (!e.entering) e.root.position.set(e.home.x + Math.sin(now * 80) * e.jolt * 0.4, 0, e.home.z); // (entrances move it themselves)
       const wantE = facingAngleTo(e.root.position, hero.root.position);
       let de = wantE - e.root.rotation.y;
       de = Math.atan2(Math.sin(de), Math.cos(de));
@@ -2740,6 +3533,12 @@ renderer.setAnimationLoop(() => {
     camLook.lerp(camGoal.look, 1 - Math.exp(-3 * dt));
   }
   camera.position.copy(camPos);
+  // once the player lets go, the camera drifts gently back to its normal view (like the title screen)
+  if (!camDrag && !pinch && performance.now() - camTouched > 250 && (camYaw || camPitch || camZoom !== 1)) {
+    const k = 1 - Math.exp(-2.4 * real);
+    camYaw += (0 - camYaw) * k; camPitch += (0 - camPitch) * k; camZoom += (1 - camZoom) * k;
+    if (Math.abs(camYaw) < 1e-3 && Math.abs(camPitch) < 1e-3 && Math.abs(camZoom - 1) < 1e-3) { camYaw = 0; camPitch = 0; camZoom = 1; }
+  }
   hero.viewDir = state.mode === 'battle' ? battleViewDir() : null;
   if (state.mode === 'battle' && (camYaw || camPitch || camZoom !== 1)) {
     // orbit (yaw), tilt (pitch) and zoom around what the camera looks at; limits are applied when input arrives
@@ -2778,4 +3577,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // dev-only hook for quick testing in the console
-if (import.meta.env.DEV) window.__rr = { scene, hero, renderer, showEnemyInfo: (e) => showEnemyInfo(e), showRunInfo: () => showRunInfo(), house, state, alive, save, damageEnemy, visitSeller: () => visitSeller(), chooseUpgrade: () => chooseUpgrade(), spawnEnemy, SLOTS, choosePath, relicReward, mysteryEvent, campfire, showEvent };
+if (import.meta.env.DEV) window.__rr = { scene, hero, renderer, showEnemyInfo: (e) => showEnemyInfo(e), showRunInfo: () => showRunInfo(), house, state, alive, save, damageEnemy, visitSeller: () => visitSeller(), spawnEnemy, SLOTS, choosePath, mysteryEvent, showEvent, makeShiny, recomputeStats, payDay: () => payDay(state.battle, state.zone) };

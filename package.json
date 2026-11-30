@@ -19,7 +19,8 @@
     "desert-enemies": "node art/build-desert-enemies.mjs",
     "snow-enemies": "node art/build-snow-enemies.mjs",
     "desert": "node art/build-desert.mjs",
-    "snow": "node art/build-snow.mjs"
+    "snow": "node art/build-snow.mjs",
+    "paintings": "node art/build-paintings.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

@@ -32,6 +32,9 @@ pal({
   4: "#ffe08c", 5: "#fff0b4", // light shafts (warm amber)
   1: "#fff2d6", 2: "#e9dcff", // GLOW KEYS: red-mushroom spots, violet-mushroom spots
   I: "#3d7d6c", 6: "#5c9c7e", h: "#2c6660", H: "#22524f", i: "#183c3c", // far canopy: haze, rim, mid, near, interior
+  K: "#10302c", O: "#1a4639", s: "#2a6a4c", // deep canopy (overhead leaves): shadow, base, lit lobe
+  7: "#e4f4f0", 8: "#8fc4a8",               // sky peeking through the canopy, its leafy rim
+  9: "#a8823e", 0: "#5a6ad8",               // reed heads, bluebells
 })
 
 const BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
@@ -559,6 +562,106 @@ sprite("log_bridge", { w: 28, h: 42 }, (c) => {
   ink(c)
 })
 
+
+// ---------------------------------------------------------------------------------------------
+// deep wood (the walking forest, src/zones/forest.js): giant trunks and a giant pine whose tops vanish
+// into a closed canopy, hanging leaf masses, the canopy seen from below (flat decals overhead), stepping
+// stones, reeds and woodland flowers
+// ---------------------------------------------------------------------------------------------
+// a giant trunk, 200 px (~14 units): the top fades into the canopy's shade, branch stubs, moss and ivy
+sprite("trunk_giant", { w: 30, h: 200, outline: "k" }, (c) => {
+  trunk(c, 8, 0, 14, 200)
+  c.rect(8, 0, 14, 26, "T"); c.rect(16, 0, 6, 26, "K"); c.dither(8, 26, 14, 16, "T", "t", 0.5)
+  c.line(8, 30, 1, 20, "t", 3); c.line(21, 44, 28, 34, "T", 3); c.line(8, 70, 3, 64, "t", 2)
+  c.px(1, 19, "U"); c.px(28, 33, "u")
+  const rnd = c.rng(21)
+  for (let y = 120; y < 190; y += 3) { const x = 8 + Math.floor(rnd() * 4); c.px(x, y, rnd() < 0.5 ? "m" : "f"); if (rnd() < 0.5) c.px(x + 1, y + 1, "M") }
+  c.rect(10, 150, 3, 2, "m"); c.px(10, 150, "M"); c.rect(9, 168, 4, 2, "f"); c.px(11, 168, "l")
+})
+sprite("trunk_tall", { w: 22, h: 150, outline: "k" }, (c) => {
+  trunk(c, 6, 0, 10, 150)
+  c.rect(6, 0, 10, 20, "T"); c.rect(12, 0, 4, 20, "K"); c.dither(6, 20, 10, 10, "T", "t", 0.5)
+  c.line(6, 26, 1, 18, "t", 2); c.line(15, 40, 20, 33, "T", 2)
+  c.rect(7, 120, 3, 2, "m"); c.px(7, 120, "M")
+})
+pine("pine_giant", 64, 196, 12, 6, 2.4, 20, 14, 3)
+
+// deep-canopy leaf lobes: shadow K, base O, lit s, glint F
+function darkCrown(c, lobes) {
+  const order = [...lobes].sort((p, q) => p[1] - q[1])
+  for (const [x, y, r] of order) {
+    c.circ(x, y, r, "K")
+    c.circ(x - 1, y - 1, r - 2, "O")
+    if (r >= 6) c.circ(x - 2, y - 3, r - 4, "s")
+    if (r >= 9) { c.px(x - 4, y - 5, "F"); c.px(x - 3, y - 6, "F"); c.px(x - 5, y - 4, "F") }
+  }
+}
+function darkTicks(c, seed, n) {
+  const rnd = c.rng(seed)
+  for (let i = 0; i < n; i++) {
+    const x = Math.floor(rnd() * c.w), y = Math.floor(rnd() * c.h)
+    if (c.is(x, y, "O") && c.is(x + 1, y + 1, "O")) { c.px(x, y, "K"); c.px(x + 1, y + 1, "K") }
+    else if (c.is(x, y, "s") && c.is(x + 1, y, "s")) c.px(x, y, "O")
+  }
+}
+// a hanging mass of leaves (billboard, placed high on the trunks and along the sides)
+for (const [name, w, h, seed] of [["canopy_hang_a", 120, 58, 3], ["canopy_hang_b", 92, 50, 8], ["canopy_hang_c", 140, 46, 13]]) {
+  sprite(name, { w, h, outline: "k" }, (c) => {
+    const rnd = c.rng(seed), lobes = []
+    for (let x = 10; x < w - 8; x += 9 + Math.floor(rnd() * 5)) lobes.push([x, 13 + Math.floor(rnd() * 5), 10 + Math.floor(rnd() * 4)])
+    for (let x = 14; x < w - 12; x += 11 + Math.floor(rnd() * 8)) lobes.push([x, h - 14 - Math.floor(rnd() * 8), 7 + Math.floor(rnd() * 5)])
+    for (let x = 8; x < w - 8; x += 16 + Math.floor(rnd() * 10)) lobes.push([x, h - 7, 4 + Math.floor(rnd() * 2)])
+    darkCrown(c, lobes)
+    darkTicks(c, seed, w * 2)
+  })
+}
+// the canopy seen from below: a big leaf mass, some with gaps where the sky peeks through (flat decal)
+for (const [name, n, seed, gaps] of [["canopy_under_a", 96, 5, 3], ["canopy_under_b", 80, 11, 2], ["canopy_under_c", 96, 17, 0]]) {
+  sprite(name, { w: n, h: n }, (c) => {
+    const rnd = c.rng(seed), m = n / 2
+    for (let i = 0; i < 26; i++) {
+      const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * (m - 14)
+      c.circ(Math.round(m + Math.cos(a) * r), Math.round(m + Math.sin(a) * r), 8 + Math.floor(rnd() * 7), "K")
+    }
+    for (let i = 0; i < 34; i++) {
+      const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * (m - 16)
+      const x = Math.round(m + Math.cos(a) * r), y = Math.round(m + Math.sin(a) * r), rr = 3 + Math.floor(rnd() * 5)
+      c.circ(x, y, rr, "O"); if (rr > 5) c.circ(x - 1, y - 1, rr - 3, "s")
+    }
+    for (let i = 0; i < gaps; i++) {
+      const x = Math.round(m + (rnd() - 0.5) * m), y = Math.round(m + (rnd() - 0.5) * m), rr = 2 + Math.floor(rnd() * 2)
+      c.circ(x, y, rr + 1, "8"); c.circ(x, y, rr, "7"); c.px(x - rr, y, "8"); c.px(x + rr, y - 1, "8")
+    }
+  })
+}
+// stepping stones across the stream, seen from above (flat decal, laid along the way across)
+sprite("stepping_stones", { w: 22, h: 44 }, (c) => {
+  for (const [x, y, rx, ry] of [[11, 6, 7, 4], [9, 17, 6, 4], [12, 28, 7, 4], [10, 38, 6, 4]]) {
+    c.ellipse(x, y + 1, rx, ry, "W"); c.ellipse(x, y, rx, ry, "R"); c.ellipse(x - 1, y - 1, rx - 1, ry - 1, "r")
+    c.ellipse(x - 2, y - 1, rx - 3, ry - 2, "q"); c.px(x - 3, y - 2, "Q"); c.hline(x - 2, y - ry, 3, "m")
+  }
+})
+// reeds with cattails for the banks, and woodland flowers
+sprite("reeds_a", { w: 15, h: 22, outline: "o" }, (c) => {
+  for (const [x, top, lean] of [[2, 9, -1], [5, 3, 0], [7, 6, 1], [10, 2, 0], [12, 8, 1]]) { c.line(x, 21, x + lean, top, "f"); c.px(x + lean, top, "l") }
+  for (const [x, y] of [[5, 4], [10, 3]]) { c.rect(x, y, 2, 5, "t"); c.vline(x, y, 5, "u"); c.px(x, y - 1, "9") }
+  c.line(4, 21, 4, 12, "l"); c.line(9, 21, 9, 10, "F")
+})
+sprite("reeds_b", { w: 11, h: 16, outline: "o" }, (c) => {
+  for (const [x, top, lean] of [[1, 6, -1], [4, 2, 0], [6, 4, 1], [9, 7, 1]]) { c.line(x, 15, x + lean, top, "f"); c.px(x + lean, top, "l") }
+  c.rect(4, 3, 2, 4, "t"); c.vline(4, 3, 4, "u"); c.px(4, 2, "9"); c.line(3, 15, 3, 8, "F")
+})
+sprite("bluebells", { w: 13, h: 10, outline: "o" }, (c) => {
+  for (const [x, top] of [[2, 3], [6, 1], [10, 2]]) { c.vline(x, top, 10 - top, "f"); c.px(x + 1, top, "f") }
+  for (const [x, y] of [[3, 4], [3, 6], [7, 2], [7, 4], [8, 6], [11, 3], [11, 5], [1, 7]]) { c.px(x, y, "0"); c.px(x, y + 1, "V") }
+  c.px(5, 8, "l"); c.px(9, 8, "l")
+})
+sprite("anemones", { w: 13, h: 8, outline: "o" }, (c) => {
+  for (const [x, top] of [[2, 3], [6, 2], [10, 4]]) c.vline(x, top, 8 - top, "f")
+  for (const [x, y] of [[2, 2], [6, 1], [10, 3]]) { c.px(x - 1, y, "p"); c.px(x + 1, y, "p"); c.px(x, y - 1, "p"); c.px(x, y + 1, "P"); c.px(x, y, "z") }
+  c.px(4, 6, "l"); c.px(8, 6, "l")
+})
+
 // ---------------------------------------------------------------------------------------------
 // repeating textures
 // ---------------------------------------------------------------------------------------------
@@ -685,6 +788,7 @@ sprite("canopy", { w: 128, h: 72 }, (c) => {
 sheet("forest", [
   "oak_*", "pine_*", "bush_*", "rock_*", "fern_*", "grass_*", "log_a", "log_b", "stump_*", "mush_*", "glow_pool_*",
   "shaft_*", "shadow", "shadow_s", "leaves_*", "dirt_*", "path", "stream", "stream_stones", "pond", "log_bridge",
+  "trunk_giant", "trunk_tall", "canopy_hang_*", "canopy_under_*", "stepping_stones", "reeds_*", "bluebells", "anemones",
 ], { pad: 2 })
 
 // ---------------------------------------------------------------------------------------------
@@ -717,6 +821,11 @@ scene("glow_contact", { w: 200, h: 44, bg: "i" },
 
 scene("canopy_contact", { w: 256, h: 96, bg: "#b3defa" },
   pattern("canopy", 0, 4, 256, 72), pattern("ground", 0, 76, 256, 20))
+
+scene("deep_contact", { w: 420, h: 220, bg: "i" },
+  stamp("trunk_giant", 4, 10), stamp("trunk_tall", 40, 60), stamp("pine_giant", 66, 14), stamp("canopy_hang_a", 130, 4), stamp("canopy_hang_b", 130, 70),
+  stamp("canopy_hang_c", 230, 70), stamp("canopy_under_a", 260, 0), stamp("canopy_under_b", 330, 110), stamp("canopy_under_c", 130, 124),
+  stamp("stepping_stones", 240, 130), stamp("reeds_a", 270, 140), stamp("reeds_b", 290, 146), stamp("bluebells", 310, 150), stamp("anemones", 310, 170))
 
 scene("small_contact", { w: 150, h: 64, bg: "a" },
   stamp("fern_a", 2, 4), stamp("fern_b", 28, 6), stamp("fern_c", 50, 2), stamp("grass_a", 84, 10), stamp("grass_b", 98, 10),
