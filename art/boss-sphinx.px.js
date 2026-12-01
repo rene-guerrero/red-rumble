@@ -1,8 +1,8 @@
-// Red Rumble – The Sand Sphinx, the Sunscorch Desert boss: a colossal sphinx lying on the sand, half
-// lioness and half statue. Its front (chest, forelegs) is tawny lioness fur; towards the back the fur
-// turns into carved sandstone blocks, split by cracks that glow gold. A striped lapis-and-gold
-// headdress, a braided beard, and eyes that light up. Phase 2 (Sandstorm): the face cracks open and
-// sand whirls round the head.
+// Red Rumble – The Sand Sphinx, the Sunscorch Desert boss: an ancient guardian statue come alive.
+// A heavy lion's body carved from weathered sandstone (sculpted with a height field, lit by a low sun),
+// a folded broken wing, gold-and-lapis collar, girdle, pauldron and bracers, hieroglyphs on the flank,
+// bone claws. A stern pharaoh's face under a striped nemes with the cobra on the brow, a plaited beard,
+// and narrow eyes that burn. Phase 2 (Sandstorm): the face cracks open and sand whirls round the head.
 // ONE view: three-quarter front, facing screen-LEFT. Same pixel scale as the hero (32 px = 2.2 world
 // units) and the hero's dark-brown outline. Designed to read at 1:1: about 72 px from the sand to the
 // top of the headdress, so the runtime does not need to scale it.
@@ -24,13 +24,13 @@ include("enemy-lib.px.js")
 const { Buf, rad } = globalThis.EL
 
 pal({
-  k: "#30160d", // outline (the hero's)
-  K: "#47261c", // soft inner outline, nose
-  F: "#6b3420", f: "#a8622e", l: "#d89a4a", L: "#f2c674", c: "#f8e2a8", // lioness fur: deep, shadow, base, light, chest cream
-  x: "#6a4c3c", X: "#a2865f", s: "#d4bb8a", S: "#f0e0b2", // sandstone: deep, shadow, base, light
+  k: "#27120d", // outline
+  K: "#47261c", // soft inner outline (breath rim)
+  d: "#38202a", x: "#5e3b2d", X: "#8e6641", s: "#bb9159", S: "#e6c789", c: "#fff2c4", // weathered sandstone: deepest (cool), deep, shadow, base, light, sun-hot
   O: "#c8701a", o: "#ffb02a", z: "#fff07a", W: "#ffffff", w: "#c9c6d6", // gold glow: rim, mid, core · white, its shade
-  B: "#1a2860", b: "#2f4ea8", Y: "#c8902a", y: "#f2c84a", // headdress: lapis deep, lapis, gold shade, gold
-  I: "#5a1a1a", i: "#b84040", // mouth, tongue
+  n: "#0f1638", B: "#1b2a6c", b: "#3152b0", u: "#6790e6", // lapis: deepest, deep, base, light
+  D: "#74431a", Y: "#b9801f", y: "#efc23c", g: "#fff2a2", // gold: deep, shade, base, glint
+  I: "#3a0f16", i: "#a83232", // mouth
   7: "#f0d8a0", 8: "#cfa466", 9: "#9a6c3c", // sand
   V: "#221830", v: "#3e2c4e", // riddle tablet: backing, inner bevel
 })
@@ -40,22 +40,73 @@ const hash = (a, b) => { let t = (a * 374761393 + b * 668265263) | 0; t = Math.i
 const dir = (a) => [Math.cos(rad(a)), Math.sin(rad(a))] // screen degrees: 0 right, 90 down, 180 left, 270 up
 const fill = (b, fn) => { for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) { const k = fn(x, y); if (k) b.set(x, y, k) } return b }
 const emit = (name, b) => sprite(name, { w: b.w, h: b.h }, b.str())
-const tone = (b, key, cx, cy, r, light, dark, lo = -0.45, hi = 0.5) => fill(b, (x, y) => {
-  if (b.get(x, y) !== key) return null
-  const d = ((x - cx) * 0.6 + (y - cy) * 0.8) / r
-  return d < lo ? light : d > hi ? dark : null
-})
-// a glowing crack along a polyline: gold core, a darker rim on the stone/fur around it
+const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+
+// material ramps, dark -> light (index = the sculpted tone 0..4)
+const STONE = "dxXsS", GOLD = "DDYyg", LAPIS = "nBBbu"
+const remat = (b, x, y, to, from = STONE) => { const i = from.indexOf(b.get(x, y)); if (i >= 0) b.set(x, y, to[i]) }
+const darken = (b, x, y, n = 1, ramp = STONE) => { const i = ramp.lastIndexOf(b.get(x, y)); if (i >= 0) b.set(x, y, ramp[Math.max(0, i - n)]) }
+const lighten = (b, x, y, n = 1, ramp = STONE) => { const i = ramp.lastIndexOf(b.get(x, y)); if (i >= 0) b.set(x, y, ramp[Math.min(4, i + n)]) }
+
+// Clay: a height field built from balls and tubes, lit from the top-left and cut into 5 tones.
+// This is what gives the statue its carved muscles: deep shadow under every bulge, a hot rim on top.
+class Clay {
+  constructor(w, h) { this.w = w; this.h = h; this.z = new Float32Array(w * h).fill(-99) }
+  put(x, y, z) { if (x < 0 || y < 0 || x >= this.w || y >= this.h) return; const i = y * this.w + x; if (z > this.z[i]) this.z[i] = z }
+  at(x, y) { return x < 0 || y < 0 || x >= this.w || y >= this.h ? -99 : this.z[y * this.w + x] }
+  ball(cx, cy, rx, ry, rz = Math.min(rx, ry), z0 = 0) {
+    for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++)
+      for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
+        const q = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
+        if (q <= 1.02) this.put(x, y, z0 + rz * Math.sqrt(Math.max(0, 1 - q)))
+      }
+    return this
+  }
+  tube(pts, radii, z0 = 0, k = 1) {
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2))
+      for (let j = 0; j <= n; j++) { const t = j / n, r = radii[i] + (radii[i + 1] - radii[i]) * t; this.ball(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, r, r, r * k, z0) }
+    }
+    return this
+  }
+  clip(fn) { for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) if (fn(x, y)) this.z[y * this.w + x] = -99; return this }
+  tone(x, y) {
+    const z = this.at(x, y); if (z < -50) return -1
+    const g = (ax, ay) => { const v = this.at(x + ax, y + ay); return v < -50 ? z - 1.6 : v }
+    const nx = (g(-1, 0) - g(1, 0)) / 2, ny = (g(0, -1) - g(0, 1)) / 2
+    const v = (nx * -0.53 + ny * -0.72 + 0.45) / Math.hypot(nx, ny, 1) // a low, raking sun
+    return v >= 0.9 ? 4 : v >= 0.56 ? 3 : v >= 0.26 ? 2 : v >= -0.06 ? 1 : 0
+  }
+  paint(b, ramp = STONE, shift = 0) {
+    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) { const t = this.tone(x, y); if (t >= 0) b.set(x, y, ramp[Math.max(0, Math.min(4, t + shift))]) }
+    return b
+  }
+}
+// a crack along a polyline. Cold: a dark fissure with a lit lower lip. Hot: molten gold with a rim.
 function crack(b, pts, on, hot = false) {
   const c = new Buf(b.w, b.h)
-  for (let i = 0; i + 1 < pts.length; i++) c.line(...pts[i], ...pts[i + 1], hot ? "z" : "o")
-  const rim = []
+  for (let i = 0; i + 1 < pts.length; i++) c.line(...pts[i], ...pts[i + 1], "z")
+  const core = [], rim = []
   for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) {
-    if (c.get(x, y) !== ".") continue
-    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ax, ay]) => c.get(x + ax, y + ay) !== ".")) rim.push([x, y])
+    if (c.get(x, y) !== ".") { if (b.is(x, y, on)) core.push([x, y]) }
+    else if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ax, ay]) => c.get(x + ax, y + ay) !== ".") && b.is(x, y, on)) rim.push([x, y, c.get(x - 1, y) !== "." || c.get(x, y - 1) !== "."])
   }
-  for (const [x, y] of rim) if (b.is(x, y, on)) b.set(x, y, hot ? "o" : "O")
-  for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (c.get(x, y) !== "." && b.is(x, y, on + "oOz")) b.set(x, y, c.get(x, y))
+  if (hot) { for (const [x, y] of rim) b.set(x, y, "O"); for (const [x, y] of core) b.set(x, y, "z"); core.forEach(([x, y], i) => { if (i % 3 === 2) b.set(x, y, "o") }) }
+  else { for (const [x, y, lit] of rim) if (lit) lighten(b, x, y); for (const [x, y] of core) b.set(x, y, "d") }
+}
+// hieroglyphs, 3x5 each
+const GLYPHS = [
+  [".#.", "#.#", ".#.", "###", ".#."], // ankh
+  ["##.", ".##", ".##", ".#.", "##."], // ibis
+  ["###", "#.#", "###", "..#", ".##"], // eye
+  ["#.#", ".#.", "...", "#.#", ".#."], // water
+  [".#.", ".##", ".#.", ".#.", "###"], // reed
+  ["#.#", "###", ".#.", ".#.", ".#."], // sceptre
+]
+// carve a glyph two tones deep
+function glyph(b, i, gx, gy) {
+  const g = GLYPHS[i % GLYPHS.length]
+  for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) if (g[y][x] === "#" && b.is(gx + x, gy + y, STONE)) b.set(gx + x, gy + y, b.is(gx + x, gy + y, "dx") ? "d" : "x")
 }
 
 const META = {
@@ -67,140 +118,221 @@ const META = {
 }
 
 // ---------------------------------------------------------------------------------------------
-// body: lying lioness, front in fur, back in sandstone blocks
+// body: a lying lion carved from sandstone, heavy shoulders and haunch, a folded and broken wing,
+// a gold-and-lapis broad collar on the chest, a gold girdle, a register of hieroglyphs on the flank
 //   chest: centre of the chest mass · ch: its half-height · back: top line [shoulder, mid, hip]
-//   haunch: centre · tail: path from the rump to the tuft · hurt: a gold flash in the cracks
+//   haunch: centre · tail: path from the rump to the blade · wing: lift in degrees (- = raised)
+//   hot: the cracks flare gold (hurt)
 // ---------------------------------------------------------------------------------------------
 const BW = 140, BH = 56, GY = 52
 const SHOULDER = [46, 33] // fixed: the paws hang here
 const B_ANCHOR = [64, GY + 2]
 function body(p) {
-  const { chest = [38, 34], ch = 20, back = [[50, 19], [74, 22], [96, 24]], haunch = [104, 39], hr = [16, 14], tail = [[118, 46], [127, 49], [134, 45], [133, 37]], hot = false, fx } = p
+  const { chest = [38, 34], ch = 20, back = [[50, 19], [74, 22], [96, 24]], haunch = [104, 39], hr = [16, 14], tail = [[118, 46], [127, 49], [134, 45], [133, 37]], wing = 0, hot = false, fx } = p
   const b = new Buf(BW, BH)
   const [cx, cy] = chest, [hx, hy] = haunch
-  // the tail: stone, with a fur tuft
-  const tl = new Buf(BW, BH)
-  tl.path(tail, tail.map((_, i) => 2.4 - (1.1 * i) / (tail.length - 1)), "s")
-  tl.rim("s", "S", "X")
-  const [tx, ty] = tail[tail.length - 1]
-  tl.disc(tx, ty - 1, 2.6, "f"); tl.disc(tx - 0.6, ty - 1.6, 1.4, "l")
-  b.over(tl)
-  // torso silhouette
-  const t = new Buf(BW, BH)
-  t.ellipse(cx, cy, 14, ch, "l")
-  t.poly([[cx + 2, cy - ch + 2], ...back, [hx, hy - hr[1]], [hx + hr[0] - 2, GY], [cx - 8, GY]], "l")
-  t.ellipse(hx, hy, hr[0], hr[1], "l")
-  t.ellipse(back[0][0] + 6, back[0][1] + 4, 9, 5, "l") // shoulder blades
-  for (let y = GY + 1; y < BH; y++) for (let x = 0; x < BW; x++) t.set(x, y, "_")
-  // statue half: right of a slanted, jagged line the body is sandstone
-  const split = (y) => 72 + (y - 30) * 0.45 + Math.round(hash(y >> 1, 9) * 2)
-  fill(t, (x, y) => (t.get(x, y) === "l" && x > split(y) ? "s" : null))
-  // fur shading + chest cream + shoulder muscle
-  t.rim("l", "L", null)
-  fill(t, (x, y) => (t.is(x, y, "l") && y >= GY - 3 && x > cx - 6 ? "f" : null)) // the belly in shadow
-  fill(t, (x, y) => (t.is(x, y, "lL") && x < cx - 3 && y > cy - ch * 0.55 && Math.hypot((x - cx + 7) / 5, (y - cy + 1) / (ch * 0.55)) < 1 ? "c" : null)) // cream chest
-  // ribcage and the line of the flank, in shadow
-  const flank = [[back[0][0] + 12, back[0][1] + 4], [back[0][0] + 16, back[0][1] + 12], [back[0][0] + 17, GY - 9], [back[0][0] + 14, GY - 4]]
-  for (let i = 0; i + 1 < flank.length; i++) { const tt = new Buf(BW, BH); tt.line(...flank[i], ...flank[i + 1], "f"); for (let y = 0; y < BH; y++) for (let x = 0; x < BW; x++) if (tt.get(x, y) !== "." && t.is(x, y, "lL")) t.set(x, y, "f") }
-  for (const [x, y] of [[back[0][0] + 2, back[0][1] + 1], [back[0][0] + 3, back[0][1] + 2], [back[0][0] + 9, back[0][1] + 1]]) if (t.is(x, y, "lL")) t.set(x, y, "f") // shoulder blade dimples
-  // the stone creeping into the fur: loose patches just left of the seam
-  for (const [ox, y] of [[-6, 26], [-9, 34], [-5, 41], [-11, 45]]) { const x = split(y) + ox; if (t.is(x, y, "lLf") && t.is(x + 3, y + 1, "lLf")) { t.rect(x, y, 3, 2, "s"); t.set(x, y, "S"); t.rect(x, y + 2, 3, 1, "X") } }
-  // stone shading
-  tone(t, "s", hx - 6, hy - 6, 18, "S", "X", -0.55, 0.45)
-  // block courses and offset joints, only on the stone
+  // --- the tail: stone, ending in a gold blade
+  {
+    const c = new Clay(BW, BH).tube(tail, tail.map((_, i) => 3 - (1.3 * i) / (tail.length - 1)))
+    const t = c.paint(new Buf(BW, BH), STONE, -1)
+    const [tx, ty] = tail[tail.length - 1]
+    const bl = new Buf(BW, BH)
+    bl.poly([[tx, ty - 7], [tx + 3, ty - 2], [tx, ty + 1], [tx - 3, ty - 2]], "y")
+    bl.rim("y", "g", "Y"); bl.set(tx, ty - 2, "b")
+    t.over(bl, "D")
+    b.over(t)
+  }
+  // --- the wing, folded along the back: a gold arm, long stone primaries, two of them snapped
+  {
+    const R = [back[0][0] + 9, back[0][1] + 5], [wc, ws] = dir(wing)
+    const P = (dx, dy) => [R[0] + dx * wc - dy * ws, Math.max(2.5, R[1] + dx * ws + dy * wc)]
+    const arm = [P(0, 0), P(6, -13), P(20, -19)]
+    const tips = [[59, -13, 1], [57, -7, 1], [51, -2, 0.6], [44, 1, 1], [35, 3, 0.7], [25, 4, 1]]
+    const w = new Buf(BW, BH)
+    tips.forEach(([dx, dy, cut], i) => {
+      const base = i < 3 ? lerp(arm[2], arm[1], i / 3) : lerp(arm[1], arm[0], (i - 3) / 3)
+      const tip = lerp(base, P(dx, dy), cut)
+      const f = new Clay(BW, BH).tube([base, lerp(base, tip, 0.55), tip], cut < 1 ? [2.6, 3.1, 2.6] : [2.6, 3.2, 0.8], 0, 0.45).paint(new Buf(BW, BH), STONE, i > 3 ? -1 : 0)
+      // the quill: a dark line along the feather
+      const q = new Buf(BW, BH); q.line(...lerp(base, tip, 0.25), ...lerp(base, tip, cut < 1 ? 0.8 : 0.9), "x")
+      fill(f, (x, y) => (q.get(x, y) !== "." && f.is(x, y, "sSX") ? "x" : null))
+      if (cut < 1) { const [ex, ey] = tip.map(Math.round); f.set(ex + 1, ey - 1, "_"); f.set(ex + 2, ey, "_"); f.set(ex + 1, ey + 2, "_") } // the snapped end
+      w.over(f, "d")
+    })
+    // coverts: a row of short scales under the arm, then the gold arm itself
+    for (let i = 0; i < 6; i++) { const c0 = i < 3 ? lerp(arm[2], arm[1], (i + 0.5) / 3) : lerp(arm[1], arm[0], (i - 2.5) / 3); w.over(new Clay(BW, BH).ball(c0[0] + 3, c0[1] + 2.5, 3.2, 2.6, 2).paint(new Buf(BW, BH), STONE), "x") }
+    const a = new Clay(BW, BH).tube(arm, [2.8, 2.3, 1.7]).paint(new Buf(BW, BH), GOLD)
+    w.over(a, "d")
+    b.over(w)
+  }
+  // --- torso: barrel, chest, shoulder blade, haunch, the hind foot tucked forward
+  const top = [[cx + 2, cy - ch + 2], ...back, [hx, hy - hr[1]]]
+  const topAt = (x) => { for (let i = 0; i + 1 < top.length; i++) if (x <= top[i + 1][0]) return top[i][1] + ((top[i + 1][1] - top[i][1]) * (x - top[i][0])) / (top[i + 1][0] - top[i][0]); return top[top.length - 1][1] }
+  const C = new Clay(BW, BH)
+  for (let x = cx + 2; x <= hx; x++) { const ty = topAt(x), r = (GY + 4 - ty) / 2; C.ball(x, ty + r, 2.5, r, 12, -4) }
+  C.ball(cx, cy, 14, ch, 11, 1)                                   // chest
+  C.ball(cx - 4, cy + 6, 9, 11, 10, 3)                            // the pectoral, pushed forward
+  C.ball(back[0][0] + 8, back[0][1] + 8, 11, 8, 8, 2.5)           // shoulder blade
+  C.ball(back[0][0] + 24, GY - 12, 9, 12, 8, 1.2)                 // ribcage
+  C.ball(hx, hy, hr[0], hr[1], 12, 3)                             // haunch
+  C.ball(hx - 7, GY - 8, 11, 9, 11, 5.5)                          // thigh and knee
+  C.tube([[hx + 10, GY - 3], [hx - 13, GY - 2.5]], [3.8, 3.4], 12) // hind foot
+  C.ball(hx - 17, GY - 2.6, 6, 3.7, 4, 13)
+  for (const ox of [-22, -19, -16]) C.ball(hx + ox, GY - 1.4, 1.8, 1.9, 2, 15.5)
+  C.clip((x, y) => y > GY)
+  const t = C.paint(new Buf(BW, BH))
+  // the belly and everything close to the ground sits in shadow
+  fill(t, (x, y) => { if (y >= GY - 1 && x > cx - 6 && x < hx - 24) darken(t, x, y, y >= GY ? 2 : 1); return null })
+  // --- the broad collar: rings of gold and lapis round the base of the neck, a row of drops
+  const N = [cx - 5, cy - ch + 4]
   fill(t, (x, y) => {
-    if (!t.is(x, y, "sSX")) return null
-    const row = Math.floor((y - 20) / 7)
-    if ((y - 20) % 7 === 0 && x > split(y) + 2) return "X"
-    if ((x + (row % 2) * 6) % 12 === 0 && (y - 20) % 7 !== 0 && x > split(y) + 3) return "X"
+    if (!t.is(x, y, STONE) || x > cx + 12) return null
+    const r = Math.hypot(x - N[0], (y - N[1]) * 0.92), a = Math.atan2(y - N[1], x - N[0])
+    if (r < 6.5) return null
+    if (r < 8.5) remat(t, x, y, GOLD)
+    else if (r < 9.6) remat(t, x, y, LAPIS)
+    else if (r < 12) remat(t, x, y, GOLD)
+    else if (r < 13) remat(t, x, y, LAPIS)
+    else if (r < 14.2) remat(t, x, y, GOLD)
+    else if (r < 16.2 && Math.floor(a * 6.2 + 20) % 2 === 0) remat(t, x, y, GOLD) // drops
+    else if (r < 15.2) darken(t, x, y)                                            // their shadow on the chest
     return null
   })
-  // the tucked hind paw, in front of the haunch
-  const hp = new Buf(BW, BH)
-  hp.ellipse(hx - 13, GY - 2, 8, 3.4, "s"); hp.rim("s", "S", "X")
-  for (const ox of [-6, -3]) hp.set(hx - 13 + ox, GY - 1, "X")
-  b.over(t, "x")
-  b.over(hp, "x")
-  // the split seam glows, and cracks run through the stone
-  const seam = []
-  for (let y = 0; y < BH; y++) { const x = split(y); if (b.is(x, y, "lLfsSX")) seam.push([x, y]) }
-  const seamPts = seam.filter((_, i) => i % 3 === 0)
-  if (seamPts.length > 1) crack(b, seamPts, "lLfcsSX", hot)
-  crack(b, [[88, 24], [91, 29], [89, 33], [94, 38], [93, 43]], "sSX", hot)
-  crack(b, [[108, 27], [105, 32], [109, 36]], "sSX", hot)
-  crack(b, [[118, 37], [114, 42], [116, 47]], "sSX", hot)
+  // --- the girdle: a gold band round the barrel, lapis studs
+  const gx0 = back[0][0] + 12
+  for (let y = 0; y <= GY; y++) {
+    const ty = topAt(gx0 + 2), u = (y - ty) / (GY - ty), bow = Math.round(2.2 * Math.sin(Math.PI * Math.min(1, Math.max(0, u))))
+    for (let i = -1; i < 5; i++) {
+      const x = gx0 + bow + i
+      if (!t.is(x, y, STONE)) continue
+      if (i === -1 || i === 4) { darken(t, x, y, i === 4 ? 2 : 1); continue } // the groove it sits in
+      remat(t, x, y, GOLD)
+      if (i === 3) darken(t, x, y, 1, GOLD)
+      if (i === 0) lighten(t, x, y, 1, GOLD)
+      if ((i === 1 || i === 2) && y % 6 < 2) t.set(x, y, i === 1 && y % 6 === 0 ? "u" : "b")
+    }
+  }
+  // --- the register: two ruled lines and a row of glyphs between girdle and haunch
+  {
+    const x0 = gx0 + 8, x1 = hx - hr[0] - 1, gy = Math.round((topAt((x0 + x1) / 2) + GY) / 2) - 5
+    for (let x = x0; x <= x1; x++) { darken(t, x, gy - 2); darken(t, x, gy + 6) }
+    for (let i = 0, x = x0 + 1; x + 2 <= x1; i++, x += 5) glyph(t, i + 1, x, gy)
+    // and a cartouche on the haunch
+    const kx = hx + 2, ky = hy - 6
+    for (let y = 0; y < 13; y++) for (let x = 0; x < 7; x++) {
+      const edge = x === 0 || x === 6 || y === 0 || y === 12, corner = (x === 0 || x === 6) && (y === 0 || y === 12)
+      if (edge && !corner) darken(t, kx + x, ky + y)
+    }
+    glyph(t, 0, kx + 2, ky + 1); glyph(t, 2, kx + 2, ky + 7)
+  }
+  // --- weathering: fissures, and chips knocked out of the top line
+  crack(t, [[hx - 10, hy - 11], [hx - 7, hy - 6], [hx - 9, hy - 2], [hx - 5, hy + 3]], STONE, hot)
+  crack(t, [[hx + 11, hy - 7], [hx + 9, hy - 1], [hx + 12, hy + 4], [hx + 11, hy + 8]], STONE, hot)
+  crack(t, [[back[1][0] - 4, back[1][1] + 1], [back[1][0] - 2, back[1][1] + 5], [back[1][0] - 5, back[1][1] + 8]], STONE, hot)
+  crack(t, [[cx - 9, cy + 6], [cx - 7, cy + 10], [cx - 9, cy + 13], [cx - 6, cy + 16]], STONE, hot)
+  for (const [x, n] of [[back[1][0] + 6, 1], [back[1][0] + 7, 2], [back[1][0] + 8, 1], [hx + 6, 1], [hx + 7, 1], [back[0][0] + 18, 1]]) {
+    for (let y = 0, k = 0; y < BH && k < n; y++) if (t.get(x, y) !== ".") { t.set(x, y, "_"); k++ }
+    for (let y = 0; y < BH; y++) if (t.get(x, y) !== ".") { lighten(t, x, y, 2); break }
+  }
+  // claws of the hind foot
+  for (const ox of [-23, -20, -17]) { t.set(hx + ox, GY, "c"); t.set(hx + ox - 1, GY, "c") }
+  b.over(t, "d")
   b.outline("k")
   if (fx) fx(b)
+  const [tx, ty] = tail[tail.length - 1]
   const at = { neck: [cx - 2, cy - ch + 2], shoulder: SHOULDER, back: back[1], tail: [tx, ty] }
   return { b, at }
 }
 const B_FRAMES = {
   idle_0: {},
-  idle_1: { chest: [38, 33], back: [[50, 18], [74, 21], [96, 24]] },
+  idle_1: { chest: [38, 33], back: [[50, 18], [74, 21], [96, 24]], wing: -2 },
   // hit: rocks back, the cracks flare
-  hurt: { chest: [40, 35], ch: 19, back: [[52, 21], [75, 23], [97, 25]], hot: true },
-  // Paw Slam wind-up: chest low, haunch up
-  crouch: { chest: [37, 37], ch: 17, back: [[50, 24], [76, 21], [98, 21]], haunch: [104, 37] },
+  hurt: { chest: [40, 35], ch: 19, back: [[52, 21], [75, 23], [97, 25]], wing: 5, hot: true },
+  // Paw Slam wind-up: chest low, haunch up, the wing lifts
+  crouch: { chest: [37, 37], ch: 17, back: [[50, 24], [76, 21], [98, 21]], haunch: [104, 37], wing: -10 },
   // Roar / Sand Breath: chest thrown up
-  roar: { chest: [37, 31], ch: 23, back: [[50, 15], [74, 20], [96, 24]] },
+  roar: { chest: [37, 31], ch: 23, back: [[50, 15], [74, 20], [96, 24]], wing: -6 },
 }
 META.layers.body = { cell: [BW, BH], anchor: B_ANCHOR, frames: {} }
 const B_NAMES = []
 for (const [n, p] of Object.entries(B_FRAMES)) { const { b, at } = body(p); emit(`body_${n}`, b); META.layers.body.frames[`body_${n}`] = at; B_NAMES.push(`body_${n}`) }
 
 // ---------------------------------------------------------------------------------------------
-// paws: the two front legs lying forward on the sand (gold bracelets on the wrists)
-//   n / f: near / far leg as [shoulder, elbow, wrist, paw centre] · claws: show claws on the near paw
-//   up: the near paw is raised (pads to the front)
+// paws: the two FRONT legs lying forward on the sand: a heavy shoulder under a gold pauldron,
+// a gold-and-lapis bracer on each forearm, long bone claws
+//   n / f: near / far leg as [shoulder, elbow, wrist, paw centre] · up: the near paw is raised
+//   (claws are always out; `claws` is kept in the frame table for reference)
 // ---------------------------------------------------------------------------------------------
 const PW = 72, PH = 60, PP = [50, 30] // pivot = the body's shoulder
 const PGY = PP[1] + (GY - SHOULDER[1]) // the ground line in paw coordinates
-function foreleg(b, [s, e, w, pw], far, { claws = false, up = false } = {}) {
-  const t = new Buf(PW, PH), key = far ? "f" : "l"
-  if (far) t.path([e, w], [4.4, 3.4], key) // the far upper arm is hidden behind the chest
-  else t.path([s, e, w], [6, 4.4, 3.4], key)
+function foreleg(b, [s, e, w, pw], far, { up = false } = {}) {
+  const C = new Clay(PW, PH), sh = far ? -1 : 0
+  if (far) C.tube([e, w], [4.6, 4]) // the far upper arm is hidden behind the chest
+  else { C.tube([s, e, w], [7.6, 6.2, 4.4]); C.ball(s[0], s[1] - 1, 8.6, 8.2, 8, 2); C.ball(e[0] + 1.5, e[1] - 0.5, 5.6, 5.4, 6, 1.5) }
+  const toes = []
   if (up) {
-    t.ellipse(pw[0], pw[1], 4, 5, key)
-    for (const oy of [-3, 0, 3]) t.disc(pw[0] - 3, pw[1] + oy, 1.7, key) // toes, pads to the front
+    C.ball(pw[0], pw[1], 6.4, 7, 5, 1)
+    for (const [ox, oy] of [[-2, -6.5], [-5.5, -3], [-6, 1.5], [-4, 5.5]]) { C.ball(pw[0] + ox, pw[1] + oy, 2.5, 2.5, 2.6, 3); toes.push([pw[0] + ox, pw[1] + oy]) }
   } else {
-    t.ellipse(pw[0], pw[1], 6.4, 3.6, key)
-    for (const ox of [-5, -2, 1]) t.disc(pw[0] + ox, pw[1] + 0.6, 1.8, key)
+    C.ball(pw[0], pw[1] - 0.8, 8.4, 4.8, 5, 1)
+    for (const ox of [-7, -3.2, 0.6]) { C.ball(pw[0] + ox, pw[1] + 1.3, 2.6, 2.7, 2.6, 4); toes.push([pw[0] + ox, pw[1] + 1.3]) }
   }
-  far ? t.rim("f", "l", "F") : t.rim("l", "L", "f")
-  // toe splits
-  if (up) for (const oy of [-1.5, 1.5]) { t.set(pw[0] - 4, pw[1] + oy, "f"); t.set(pw[0] - 3, pw[1] + oy, "f") }
-  else for (const ox of [-3.5, -0.5]) { t.set(pw[0] + ox, pw[1] + 2, far ? "F" : "f"); t.set(pw[0] + ox, pw[1] + 1, far ? "F" : "f") }
-  // bracelet: a gold band across the forearm near the wrist
+  const t = C.paint(new Buf(PW, PH), STONE, sh)
+  // the bracer: a gold cuff on the forearm, a lapis band through the middle
   const [ex, ey] = e, [wx, wy] = w, L = Math.hypot(wx - ex, wy - ey), ux = (wx - ex) / L, uy = (wy - ey) / L
-  const bx = ex + ux * L * 0.62, by = ey + uy * L * 0.62
-  for (let o = -4.5; o <= 4.5; o += 0.5) for (const d of [0, 1]) { const x = Math.round(bx + -uy * o + ux * d), y = Math.round(by + ux * o + uy * d); if (t.is(x, y, "lLfF")) t.set(x, y, d ? "Y" : far ? "Y" : "y") }
-  b.over(t, far ? "F" : "f")
-  if (claws) {
-    if (up) for (const oy of [-3, 0, 3]) { b.set(pw[0] - 6, pw[1] + oy, "W"); b.set(pw[0] - 7, pw[1] + oy + 1, "W") }
-    else for (const ox of [-6, -3, 0]) { b.set(pw[0] + ox - 1, pw[1] + 3, "W") }
+  fill(t, (x, y) => {
+    const along = (x - ex) * ux + (y - ey) * uy, off = Math.abs((x - ex) * -uy + (y - ey) * ux)
+    if (off > 7 || along < L * 0.4 || along > L * 0.86 || !t.is(x, y, STONE)) return null
+    const q = (along - L * 0.4) / (L * 0.46)
+    remat(t, x, y, q > 0.4 && q < 0.6 ? LAPIS : GOLD)
+    if (q < 0.1 || q > 0.9) darken(t, x, y, 1, GOLD)
+    return null
+  })
+  // the pauldron: a gold cap over the top of the shoulder, studded
+  if (!far) {
+    const cap = (x, y) => Math.hypot(x - s[0], y - s[1] + 1) < 9.5 && y - s[1] < -3 - Math.abs(x - s[0]) * 0.3
+    fill(t, (x, y) => { if (cap(x, y) && t.is(x, y, STONE)) remat(t, x, y, GOLD); return null })
+    fill(t, (x, y) => (cap(x, y) && !cap(x, y + 1) && t.get(x, y) !== "." ? "D" : null)) // its lower lip
+    t.rect(s[0] - 1, s[1] - 7, 2, 2, "b"); t.set(s[0] - 1, s[1] - 7, "u")
+    // carved muscle: the triceps line down the upper arm
+    const m = new Buf(PW, PH); m.line(s[0] + 3, s[1] + 3, e[0] + 3, e[1] - 4, "x")
+    fill(t, (x, y) => { if (m.get(x, y) !== "." && t.is(x, y, "sSX")) darken(t, x, y); return null })
+  }
+  // toe splits
+  for (let i = 0; i + 1 < toes.length; i++) { const [mx, my] = lerp(toes[i], toes[i + 1], 0.5); darken(t, Math.round(mx), Math.round(my), 2); if (!up) darken(t, Math.round(mx), Math.round(my) - 1, 1) }
+  b.over(t, "d")
+  // claws: bone hooks, a shaded underside
+  for (const [tx, ty] of toes) {
+    const x = Math.round(tx), y = Math.round(ty), c1 = far ? "S" : "c", c2 = far ? "X" : "S"
+    if (up) { for (const [ax, ay, k] of [[-3, 0, c1], [-4, 0, c1], [-5, 0, c1], [-4, 1, c2], [-5, 1, c1], [-6, 1, c1], [-6, 2, c2], [-7, 2, c1], [-7, 3, c1]]) b.set(x + ax, y + ay, k) }
+    else { for (const [ax, ay, k] of [[-2, 1, c1], [-3, 1, c1], [-3, 2, c2], [-4, 2, c1], [-5, 3, c1], [-4, 3, c2]]) b.set(x + ax, y + ay, k) }
   }
 }
 function paws(p) {
-  const { n, f, claws = false, up = false, fx } = p
+  const { n, f, up = false, fx } = p
   const b = new Buf(PW, PH)
   foreleg(b, f, true)
-  foreleg(b, n, false, { claws, up })
+  const nb = new Buf(PW, PH)
+  foreleg(nb, n, false, { up })
+  b.over(nb, "d")
   b.outline("k")
+  // where the legs lie over the body the outline is a soft carved line, not a hard black one
+  fill(b, (x, y) => (b.get(x, y) === "k" && y > 19 && y < PGY - 1 && ((x - 42) / 11) ** 2 + ((y - 32) / 16) ** 2 < 1 ? "d" : null))
+  fill(b, (x, y) => (b.get(x, y) === "k" && y > 22 && y < PGY - 2 && x > 46 && x < PW - 1 ? "d" : null))
   // nothing below the sand
   for (let y = PGY + 2; y < PH; y++) for (let x = 0; x < PW; x++) b.d[y][x] = "."
   if (fx) fx(b)
   return { b, at: { pawN: n[3].map(Math.round), pawF: f[3].map(Math.round) } }
 }
-const FAR_REST = [[54, 27], [48, 42], [32, PGY - 4], [24, PGY - 4]]
+const FAR_REST = [[54, 27], [48, 43], [34, PGY - 5], [25, PGY - 5]]
 const L_FRAMES = {
-  rest: { n: [PP, [44, 45], [26, PGY - 3], [16, PGY - 3]], f: FAR_REST },
+  rest: { n: [PP, [45, 44], [27, PGY - 4], [16, PGY - 4]], f: FAR_REST },
   // the near paw lifts high, claws out
-  raise: { n: [PP, [40, 30], [30, 16], [24, 10]], f: FAR_REST, claws: true, up: true },
-  // ... and slams down: claws in the sand, cracks and dust in front
-  slam: { n: [PP, [42, 45], [22, PGY - 3], [12, PGY - 3]], f: FAR_REST, claws: true,
+  raise: { n: [PP, [37, 35], [19, 20], [11, 10]], f: FAR_REST, claws: true, up: true },
+  // ... and slams down: claws in the sand, the ground splits, dust in front
+  slam: { n: [PP, [43, 44], [23, PGY - 4], [12, PGY - 4]], f: FAR_REST, claws: true,
     fx: (b) => {
-      for (const [x, y, k] of [[2, PGY - 1, "8"], [1, PGY - 3, "7"], [4, PGY - 6, "7"], [6, PGY - 9, "8"], [22, PGY - 5, "7"], [25, PGY - 8, "8"], [0, PGY - 7, "8"], [3, PGY - 11, "7"]]) b.set(x, y, k)
-      for (const [x, y] of [[8, 42], [5, 41], [10, 39], [20, 40]]) b.set(x, y - 30 + PGY - 18, "W")
+      for (const [x, y, k] of [[2, PGY - 1, "8"], [1, PGY - 3, "7"], [3, PGY - 7, "7"], [5, PGY - 10, "8"], [0, PGY - 8, "8"], [2, PGY - 12, "7"], [8, PGY - 12, "9"], [0, PGY - 14, "9"]]) b.set(x, y, k)
     } },
 }
 META.layers.paws = { cell: [PW, PH], pivot: PP, attach: { to: "body", point: "shoulder" }, frames: {} }
@@ -208,113 +340,176 @@ const L_NAMES = []
 for (const [n, p] of Object.entries(L_FRAMES)) { const { b, at } = paws(p); emit(`paws_${n}`, b); META.layers.paws.frames[`paws_${n}`] = at; L_NAMES.push(`paws_${n}`) }
 
 // ---------------------------------------------------------------------------------------------
-// head: lioness face carved in sandstone, a striped nemes headdress, a braided beard
+// head: a stern pharaoh's face in stone under a striped nemes headdress, the cobra on the brow,
+// a plaited false beard. The eyes are narrow slits that burn.
 //   tilt: shear (+ = leans back) · dy: face drops (bow) · mouth: shut | roar · eyes: open | glow | shut
 //   set: normal | glow | storm (phase 2) · flick: 0 | 1 (storm sand flicker)
 // ---------------------------------------------------------------------------------------------
-const HW = 56, HH = 56, HP = [30, 45] // pivot = base of the neck (the lappets overlap the chest a little)
+const HW = 56, HH = 56, HP = [30, 45] // pivot = base of the neck (neck, lappets and beard overlap the chest)
+const FX = 11, FY = 18 // where the face grid sits
+const DROP = 5 // the whole head sits this low on the shoulders: a hunched, heavy carriage
+// E / e = near / far eye · the brows are cut deep and slant down to the nose
+const FACE = EL.G("face", `
+  ..sSSSSSSSSSSSSsX.
+  ..sSSSSSSSSSSsssXX
+  .xxsSSSSssssxxxsXX
+  .xdddsSSdddddxxxXX
+  .ddeexSSddEEEEdxsX
+  ..XddXSSXxddddxssX
+  ..sXXsSSXsXXXXsssX
+  ..sssSSSXXSSSSssXX
+  .ssSSSSSXXsSSssXXx
+  sSSSSSSsxXXsssXXXx
+  sXdxXdxxXXXsXXXXx.
+  .xXsssXXXsssXXxxx.
+  .dddddddddXXXXxxx.
+  .dXsSSSsXXdXXxxx..
+  ..xXsssXXXXXxxx...
+  ..sSSSSSssXXxx....
+  ..sSSSSssXXxx.....
+  ...sSssXXXxx......
+  ....XXXXxx........`)
+// the roaring lower face: replaces the rows from the upper lip down (the jaw drops 3 px)
+const FACE_ROAR = EL.G("face_roar", `
+  .xXsssXXXsssXXxxx.
+  ..dWWIWIWWIdXXxxx.
+  ..dWIIIIIWIdXxxx..
+  ..dIIIIIIIIdXxx...
+  ..dIIiiiIIIdXxx...
+  ..dIWiiIWIdXxxx...
+  ..XsSSSSsXXxxx....
+  ..sSSSSSsXXxx.....
+  ..sSSSSssXXxx.....
+  ...sSssXXXxx......
+  ....XXXXxx........`)
+const ROAR_ROW = 11
 function head(p, set, flick = 0) {
   const { tilt = 0, dy = 0, mouth = "shut", eyes = "open", fx } = p
-  const glow = set !== "normal" && eyes !== "shut", storm = set === "storm"
-  const hx = 24, hy = 28 + dy
+  const glow = set !== "normal" && eyes !== "shut", storm = set === "storm", roar = mouth === "roar"
   let b = new Buf(HW, HH)
-  // nemes stripes: 2 px lapis / 2 px gold, bowed round the head; the bottom-right edge is shaded
-  const stripes = (bb, dark) => {
-    fill(bb, (x, y) => {
-      if (bb.get(x, y) !== "q") return null
-      const band = Math.floor((y - hy + 0.03 * (x - hx - 2) ** 2) / 2) & 1
-      return band ? (dark ? "B" : "b") : dark ? "Y" : "y"
-    })
-    const D = []
-    for (let y = 0; y < HH; y++) for (let x = 0; x < HW; x++) {
-      if (!bb.is(x, y, "by")) continue
-      if (bb.get(x + 1, y) === "." || bb.get(x + 2, y) === "." || bb.get(x, y + 1) === ".") D.push([x, y])
+  // nemes stripes: 2 px lapis / 2 px gold, bowed round the head; mode: 0 lit · 1 in shade
+  const stripes = (bb, mode) => fill(bb, (x, y) => {
+    if (bb.get(x, y) !== "q") return null
+    const band = Math.floor((y + 0.011 * (x - 26) ** 2) / 2) & 1
+    let t = mode ? 1 : 3
+    if (!mode) {
+      if ((x - 26) * 0.55 + (y - 14) * 0.8 < -5.2) t = 4                   // the crown of the dome catches the sun
+      if (x - 41 - (y - 14) * 0.34 > 0) t = 2                              // the back of the hood turns away
+      if (x - 46 - (y - 14) * 0.34 > 0) t = 1
     }
-    for (const [x, y] of D) bb.d[y][x] = bb.d[y][x] === "b" ? "B" : "Y"
-    return bb
-  }
-  // hood: a wide cap and the wing that falls behind the head
+    if (bb.get(x + 1, y) === "." || bb.get(x, y + 1) === ".") t = Math.max(0, t - 1)
+    return (band ? LAPIS : GOLD)[mode ? Math.min(t, 2) : t]
+  })
+  // far side: the hood's far wing and lappet, in shade behind the face
+  const far = new Buf(HW, HH)
+  far.poly([[13, 11], [9, 19], [5, 31], [6, 35], [13, 34], [15, 20]], "q")
+  far.poly([[8, 33], [13, 33], [14, 44], [9, 44]], "q")
+  stripes(far, 1)
+  b.over(far)
+  // hood: the dome and the near wing, flaring out to a hard point over the shoulder
   const hood = new Buf(HW, HH)
-  hood.ellipse(hx + 3, hy - 5, 13, 9.5, "q")
-  hood.poly([[hx + 7, hy - 9], [hx + 15, hy - 5], [hx + 18, hy + 4], [hx + 20, hy + 17], [hx + 9, hy + 17], [hx + 8, hy + 5]], "q")
-  hood.poly([[hx - 9, hy - 6], [hx - 11, hy + 3], [hx - 4, hy + 3]], "q")
-  stripes(hood)
-  // the far lappet peeks out beside the chin
-  const farL = new Buf(HW, HH)
-  farL.poly([[hx - 11, hy + 2], [hx - 7, hy + 2], [hx - 7, hy + 15], [hx - 12, hy + 15]], "q")
-  stripes(farL, true)
-  b.over(farL); b.over(hood, "B")
-  // face: stone, with a short lion muzzle
+  hood.ellipse(25, 14, 13, 9, "q")
+  hood.poly([[29, 5], [37, 8], [43, 15], [48, 25], [52, 38], [49, 41], [37, 40], [34, 28], [31, 16]], "q")
+  stripes(hood, 0)
+  // inside the hood, behind the neck: deep shade
+  fill(hood, (x, y) => { if (x < 39 - (y - 28) * 0.1 && y > 27 && x > 30) { const k = hood.get(x, y); if (GOLD.includes(k)) hood.set(x, y, "D"); else if (LAPIS.includes(k)) hood.set(x, y, "n") } return null })
+  b.over(hood, "n")
+  // neck: a thick stone column, in the shadow of the jaw
+  const neck = new Clay(HW, HH).tube([[25, 33], [26.5, 51]], [6, 6.6]).paint(new Buf(HW, HH), STONE, -1)
+  fill(neck, (x, y) => { if (y < 40 - (x - 20) * 0.25) darken(neck, x, y, 2); else if (y < 42 - (x - 20) * 0.25) darken(neck, x, y, 1); return null })
+  b.over(neck, "d")
+  // the face
   const face = new Buf(HW, HH)
-  face.ellipse(hx - 2, hy + 1, 8, 8.5, "s")
-  face.ellipse(hx - 8, hy + 4, 4.8, 3.8, "s")
-  face.rim("s", "S", "X")
-  for (const [x, y] of [[hx + 2, hy + 4], [hx + 3, hy + 3], [hx + 4, hy + 2], [hx + 1, hy + 5], [hx - 3, hy + 8], [hx - 2, hy + 8]]) face.set(x, y, "X") // cheek, chin shadow
-  b.over(face, "x")
-  // the beard: a braided gold-and-lapis plait under the chin
-  const beard = new Buf(HW, HH)
-  beard.rect(hx - 9, hy + 9, 3, 6, "q"); beard.rect(hx - 10, hy + 14, 5, 2, "q")
-  fill(beard, (x, y) => (beard.get(x, y) === "q" ? ((y - hy) % 2 ? "y" : "b") : null))
-  b.over(beard, "x")
-  // near lappet, in front of the neck
+  const rowsF = roar ? [...FACE.slice(0, ROAR_ROW), ...FACE_ROAR] : FACE
+  face.grid(FX, FY, rowsF)
+  // ear, set against the hood
+  face.grid(28, 21, ["sS.", "SsX", "sxX", "SxX", "sXx", ".Xx"])
+  b.over(face, "d")
+  // the false beard: a gold plait bound in lapis, curling forward at the tip
+  {
+    const by = FY + rowsF.length - 1, bd = new Buf(HW, HH)
+    for (let i = 0; i < 10; i++) {
+      const y = by + i, wdt = i < 2 ? 3 : i < 8 ? 4 : 5, x0 = 15 - (i >= 8 ? 1 : 0)
+      for (let j = 0; j < wdt; j++) bd.set(x0 + j, y, i % 3 === 2 ? (j === 0 ? "u" : j === wdt - 1 ? "n" : "b") : j === 0 ? "g" : j === wdt - 1 ? "D" : (i + j) % 2 ? "y" : "Y")
+    }
+    bd.set(13, by + 9, "y"); bd.set(13, by + 8, "Y")
+    b.over(bd, "d")
+  }
+  // near lappet, falling in front of the shoulder
   const nearL = new Buf(HW, HH)
-  nearL.poly([[hx + 3, hy + 2], [hx + 9, hy], [hx + 11, hy + 17], [hx + 3, hy + 17]], "q")
-  stripes(nearL)
-  b.over(nearL, "x")
-  // headband: the hood's gold front edge over the brow, and the cobra (uraeus)
-  for (let x = hx - 10; x <= hx + 7; x++) { const y = Math.round(hy - 6 - (x - hx + 10) * 0.16); b.set(x, y, "y"); b.set(x, y - 1, "Y") }
-  b.rect(hx - 9, hy - 11, 2, 4, "y"); b.set(hx - 10, hy - 11, "y"); b.set(hx - 9, hy - 12, "b"); b.set(hx - 8, hy - 12, "b"); b.set(hx - 8, hy - 9, "Y")
-  // nose and mouth
-  b.rect(hx - 13, hy + 2, 2, 2, "K"); b.set(hx - 12, hy + 2, "x")
-  if (mouth === "roar") {
-    b.poly([[hx - 13, hy + 5], [hx - 5, hy + 5], [hx - 6, hy + 9], [hx - 12, hy + 10]], "I")
-    for (let x = hx - 12; x <= hx - 6; x += 2) b.set(x, hy + 5, "W")
-    b.set(hx - 11, hy + 9, "W"); b.set(hx - 8, hy + 9, "W"); b.rect(hx - 10, hy + 8, 3, 1, "i")
-  } else { b.set(hx - 12, hy + 4, "K"); for (let x = hx - 11; x <= hx - 6; x++) b.set(x, hy + 5, "X"); b.set(hx - 5, hy + 4, "X") }
-  // eyes: near (bigger) and far, kohl-lined; lit = white-hot gold
-  const eyeN = [hx - 2, hy - 2], eyeF = [hx - 9, hy - 2]
-  b.rect(eyeN[0] - 1, eyeN[1] - 2, 5, 1, "X") // brow
-  if (eyes === "shut") {
-    b.rect(eyeN[0] - 1, eyeN[1] + 1, 4, 1, "x"); b.set(eyeN[0] + 3, eyeN[1], "x")
-    b.rect(eyeF[0], eyeF[1] + 1, 2, 1, "x")
-  } else if (glow) {
-    b.rect(eyeN[0] - 1, eyeN[1], 4, 2, "z"); b.set(eyeN[0], eyeN[1], "W"); b.set(eyeN[0] + 1, eyeN[1], "W"); b.set(eyeN[0] + 3, eyeN[1] + 1, "o"); b.set(eyeN[0] + 4, eyeN[1] - 1, "o")
-    b.rect(eyeF[0], eyeF[1], 2, 2, "z"); b.set(eyeF[0], eyeF[1], "W")
+  nearL.poly([[31, 30], [38, 30], [40, 47], [32, 47]], "q")
+  stripes(nearL, 0)
+  fill(nearL, (x, y) => (nearL.get(x, y) !== "." && y >= 45 ? (x < 34 ? "y" : "Y") : null)) // its gold hem
+  b.over(nearL, "n")
+  // the brow band, and the cobra rearing off it
+  for (let x = 12; x <= 30; x++) { const y = Math.round(17.2 - (x - 12) * 0.13); b.set(x, y, x < 15 ? "Y" : "y"); b.set(x, y - 1, x < 22 ? "g" : "y"); b.set(x, y + 1, "D") }
+  {
+    const cb = new Buf(HW, HH)
+    cb.grid(14, 4, [
+      "..ggy..",
+      ".gyyyD.",
+      ".yIyID.",
+      "..yyD..",
+      ".gyyyD.",
+      "gyubyyD",
+      "gybbyYD",
+      "gyybyYD",
+      ".gybYD.",
+      ".gyyYD.",
+      "..yyD..",
+      "..yYD.."])
+    b.over(cb, "n")
+  }
+  // eyes: narrow slits. normal = banked embers · glow / storm = white-hot · shut = a carved line
+  const eyeN = [FX + 11, FY + 4], eyeF = [FX + 3, FY + 4]
+  fill(b, (x, y) => {
+    const k = b.get(x, y); if (k !== "E" && k !== "e") return null
+    if (eyes === "shut") return "x"
+    if (glow) return k === "E" ? (x === FX + 10 || x === FX + 13 ? "z" : "W") : x === FX + 3 ? "z" : "W"
+    return k === "E" ? (x === FX + 11 ? "z" : x === FX + 12 ? "o" : "O") : x === FX + 3 ? "O" : "o"
+  })
+  if (glow) {
+    // the fire spills into the sockets and onto the cheek
+    for (const [x, y] of [[FX + 9, FY + 4], [FX + 14, FY + 4], [FX + 10, FY + 5], [FX + 11, FY + 5], [FX + 12, FY + 5], [FX + 13, FY + 5], [FX + 11, FY + 3], [FX + 12, FY + 3], [FX + 2, FY + 4], [FX + 3, FY + 5], [FX + 4, FY + 5]]) b.set(x, y, "o")
+    for (const [x, y] of [[FX + 13, FY + 3], [FX + 10, FY + 3], [FX + 3, FY + 3]]) b.set(x, y, "O")
+  }
+  if (roar && storm) fill(b, (x, y) => (b.get(x, y) === "I" ? "O" : b.get(x, y) === "i" ? "z" : null)) // the storm burns in its throat
+  // weathering: a chipped hood and one old fissure in phase 1; in phase 2 the face splits open
+  const C1 = [[FX + 15, FY - 1], [FX + 14, FY + 2], [FX + 15, FY + 6], [FX + 13, FY + 9], [FX + 14, FY + 12]]
+  if (!storm) {
+    crack(b, C1.slice(2), STONE, false)
+    b.set(44, 16, "_"); b.set(45, 17, "_"); b.set(45, 18, "_")
   } else {
-    b.rect(eyeN[0] - 1, eyeN[1], 4, 2, "k"); b.set(eyeN[0], eyeN[1], "W"); b.set(eyeN[0] + 4, eyeN[1] - 1, "k")
-    b.rect(eyeF[0], eyeF[1], 2, 2, "k")
+    crack(b, C1, STONE + GOLD, true)
+    crack(b, [[FX + 7, FY], [FX + 8, FY + 2], [FX + 7, FY + 3]], STONE, true)
+    crack(b, [[38, 10], [41, 16], [39, 21], [43, 27], [42, 32]], GOLD + LAPIS, true)
+    // a chunk of the headdress broken off at the top, and the hood's point snapped
+    for (const [x, y] of [[33, 5], [34, 5], [35, 6], [36, 6], [34, 6], [35, 7], [36, 7], [37, 7], [37, 8], [38, 8], [36, 8], [44, 16], [45, 17], [45, 18], [46, 19], [51, 38], [52, 38], [51, 39], [50, 40]]) b.set(x, y, "_")
   }
-  // cracks in the face: a dormant one in phase 1, a glowing web in phase 2
-  const C1 = [[hx + 1, hy - 7], [hx, hy - 5], [hx + 3, hy - 1], [hx + 2, hy + 3]]
-  if (!storm) for (let i = 0; i + 1 < C1.length; i++) { const t = new Buf(HW, HH); t.line(...C1[i], ...C1[i + 1], "x"); for (let y = 0; y < HH; y++) for (let x = 0; x < HW; x++) if (t.get(x, y) !== "." && b.is(x, y, "sSX")) b.set(x, y, "X") }
-  else {
-    crack(b, C1, "sSX", true)
-    crack(b, [[hx - 6, hy + 1], [hx - 4, hy + 4], [hx - 5, hy + 7]], "sSX", true)
-    crack(b, [[hx + 7, hy - 7], [hx + 10, hy - 2], [hx + 9, hy + 2]], "ybYB", true)
-    // a chunk of the headdress broken off at the top
-    for (const [x, y] of [[hx + 8, hy - 15], [hx + 9, hy - 15], [hx + 10, hy - 14], [hx + 11, hy - 14], [hx + 10, hy - 13], [hx + 11, hy - 13], [hx + 12, hy - 13], [hx + 12, hy - 12]]) b.set(x, y, "_")
-  }
+  b = new Buf(HW, HH).over(b, null, 0, dy + DROP)
   if (tilt) b = b.shear(tilt, HP[1])
   b.outline("k")
-  const sh = (pt) => [Math.round(pt[0] + (HP[1] - pt[1]) * tilt), pt[1]]
+  // the neck, beard and lappets lie over the chest: a soft carved line there instead of the black outline
+  fill(b, (x, y) => (b.get(x, y) === "k" && y >= 44 && x > 12 && x < 44 ? "d" : null))
+  const sh = (pt) => [Math.round(pt[0] + (HP[1] - pt[1] - dy - DROP) * tilt), pt[1] + dy + DROP]
   // glow: short rays off the lit eyes
   if (glow) {
     const [nx, ny] = sh(eyeN), [fx2, fy] = sh(eyeF)
-    for (const [x, y, k] of [[nx + 5, ny - 2, "z"], [nx + 6, ny - 2, "o"], [nx - 2, ny - 1, "o"], [fx2 - 1, fy - 1, "z"], [fx2 - 2, fy - 2, "o"]]) b.set(x, y, k)
+    for (const [x, y, k] of [[nx + 5, ny - 2, "z"], [nx + 6, ny - 3, "o"], [nx + 4, ny - 1, "z"], [fx2 - 3, fy - 1, "z"], [fx2 - 4, fy - 2, "o"]]) b.set(x, y, k)
   }
   // phase 2: sand whirling round the head
-  if (storm) for (let i = 0; i < 16; i++) {
-    const a = i * 22.5 + flick * 11, [dx, dy2] = dir(a), R = 21 + (i % 3) * 2
-    const x = Math.round(hx + 3 + dx * R), y = Math.round(hy - 2 + dy2 * R * 0.62)
-    if (b.get(x, y) === ".") { b.set(x, y, i % 2 ? "7" : "8"); if (i % 3 === flick) b.set(x + (dy2 > 0 ? -1 : 1), y, "7") }
+  if (storm) for (let i = 0; i < 18; i++) {
+    const a = i * 20 + flick * 10, [dx, dy2] = dir(a), R = 24 + (i % 3) * 2
+    const x = Math.round(27 + dx * R), y = Math.round(24 + DROP + dy + dy2 * R * 0.72)
+    if (b.get(x, y) === ".") { b.set(x, y, i % 2 ? "7" : "8"); if (i % 3 === flick && b.get(x + (dy2 > 0 ? -1 : 1), y) === ".") b.set(x + (dy2 > 0 ? -1 : 1), y, "7") }
   }
   if (fx) fx(b)
-  return { b, at: { mouth: sh([hx - 10, hy + 6]), eyeN: sh(eyeN), eyeF: sh(eyeF), crown: sh([hx + 3, hy - 15]), riddle: sh([hx + 2, hy - 22]) } }
+  return { b, at: { mouth: sh([FX + 4, FY + (roar ? 14 : 12)]), eyeN: sh(eyeN), eyeF: sh(eyeF), crown: sh([27, 5]), riddle: sh([27, 2]) } }
 }
 const H_POSES = {
   idle: {},
-  roar: { tilt: 0.12, dy: -1, mouth: "roar" },
-  hurt: { tilt: 0.2, dy: 1, eyes: "shut", mouth: "roar" },
+  roar: { tilt: 0.1, dy: -1, mouth: "roar" },
+  hurt: { tilt: 0.18, dy: 1, eyes: "shut", mouth: "roar" },
 }
 const H_LIST = [
   ["head_idle", "idle", "normal"], ["head_roar", "roar", "normal"], ["head_hurt", "hurt", "normal"],
@@ -327,6 +522,7 @@ for (const [name, pose, set, flick] of H_LIST) {
   const { b, at } = head(H_POSES[pose], set, flick)
   emit(name, b); META.layers.head.frames[name] = at; META.layers.head.sets[set].push(name); H_NAMES.push(name)
 }
+
 
 // ---------------------------------------------------------------------------------------------
 // props

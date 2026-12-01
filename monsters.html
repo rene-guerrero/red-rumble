@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Red Rumble – Monster sprites</title>
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/src/style.css" />
+  <style>
+    html, body { overflow: auto; touch-action: auto; height: auto; background: #2a1a16; }
+    .mx { max-width: 1200px; margin: 0 auto; padding: 16px 14px 60px; color: var(--cream); text-align: left; }
+    .mx-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .mx h1 { font-size: var(--fs-l); color: var(--gold-l); text-shadow: var(--ol2); margin: 0; }
+    .mx .sub { font-size: var(--fs-s); color: var(--cream-d); margin: 4px 0 14px; }
+    .mx a { color: var(--gold-l); }
+    .mx-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+    .mx-bar button { font: inherit; font-size: var(--fs-s); padding: 4px 10px 2px; background: #4a2f27; color: var(--cream); border: 2px solid var(--ink); border-radius: 4px; cursor: pointer; }
+    .mx-bar button.on { background: var(--gold); color: var(--ink); }
+    .mx h2 { font-size: var(--fs-m); color: var(--gold-l); text-shadow: var(--ol1); margin: 26px 0 6px; }
+    .mx-card { background: #241612; border-radius: 10px; box-shadow: inset 0 0 0 2px #1c110e; padding: 12px; margin: 10px 0; }
+    .mx-card h3 { margin: 0 0 8px; font-size: var(--fs-m); color: var(--cream); }
+    .mx-card.props .mx-strip { margin-top: 0; }
+    .mx-card h3 small { color: var(--cream-d); font-size: var(--fs-s); margin-left: 8px; }
+    .mx-anims { display: flex; flex-wrap: wrap; gap: 12px; }
+    .mx-anim { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10px; color: var(--cream-d); }
+    .mx-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .mx-fr { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 9px; color: var(--cream-d); }
+    .mx canvas { image-rendering: pixelated; border-radius: 4px; display: block; }
+    body.bg-grass .mx canvas { background: #6fbf5a; }
+    body.bg-sand .mx canvas { background: #e8c98a; }
+    body.bg-snow .mx canvas { background: #dfe9f2; }
+    body.bg-dark .mx canvas { background: #1a1a2a; }
+    body.bg-check .mx canvas { background: repeating-conic-gradient(#3a2a26 0 25%, #2e201c 0 50%) 0 0 / 16px 16px; }
+  </style>
+</head>
+<body class="bg-grass">
+  <div class="mx">
+    <div class="mx-top">
+      <h1>Monster sprites</h1>
+      <div class="mx-bar" id="bar"></div>
+    </div>
+    <div class="sub">Every monster sheet the game loads, each animation playing, then every frame by name. <a href="./">back to the game</a> · <a href="zone-viewer.html">zone viewer</a></div>
+    <div class="mx-bar" id="zoom"></div>
+    <div id="out"></div>
+  </div>
+  <script type="module" src="/src/monsters.js"></script>
+</body>
+</html>

@@ -2,8 +2,8 @@
 // planes, with flat pixel cards for the furniture) that lives far away from the battle arena.
 //
 //   const house = new House(scene)
-//   house.show(save) / house.hide()      visible only on the title; show() also re-reads the unlocked gear
-//   house.setGear(save)                  weapon rack (every unlocked weapon), armour stands, charms on the mantel
+//   house.show(save) / house.hide()      visible only on the title; show() also re-reads the unlocked weapons
+//   house.setGear(save)                  weapon rack (every unlocked weapon) and the two armour stands
 //   house.update(dt)                     fire, sparks, steam, clock, cat, curtains, dust, window view, the drag easing
 //   house.frame(camera, pos, look)       writes the title camera (default framing + the player's pan)
 //   house.viewShift(aspect)              how far the picture slides up (portrait: the menu covers the bottom)
@@ -11,11 +11,19 @@
 //   house.seat, house.heroDir, house.heroTint   where the hero sits, the drawing to use, his interior light
 //   fadeThrough(fn) / fadeIn(until)      the black wipe between the house and a zone
 //
-// Art: art/house.px.js -> public/sprites/house*.png (npm run house). Light: no real lights; one small
-// shader multiplies every texel by ambient + banded warm pools (lantern, fire, candle), per sprite pixel.
+//   house.lightHero(hero, on)            the fire's one-pixel rim light on the hero while he sits here
+//   house.rumble(k)                      a tremor now (k 0..1); they also come by themselves, see RUMBLE below
+//
+// Art: art/house.px.js -> public/sprites/house*.png (npm run house): crisp pixel art, nearest-neighbour.
+// Light: no real lights. The art is untouched; only the light on it is smooth. One small shader multiplies
+// every texel by ambient + soft pools (lantern, fire, candle, window), darkens the room's corners and grades
+// the colour; on top come bloom halos, god rays, a warm haze, a mirror of the room in the floor boards and a
+// light vignette. Halos and rays are depth-tested at their source, so whatever stands in front of a flame
+// (the hero, his stool, the pot) covers its glow. (?time=night | day in the URL previews a time of day.)
 import * as THREE from 'three';
 import { loadScenery, PX } from './zones/scenery.js';
 import { getDaytime } from './daytime.js';
+import { playSfx } from './audio.js';
 
 // room, in sprite pixels: x across (-HW..HW), y up, z from the back wall (0) to the open front (D)
 const W = 152, H = 72, D = 80, HW = W / 2;
@@ -26,16 +34,35 @@ const RACK = { x: 49, y: 40, order: ['sword', 'axe', 'katana', 'spear', 'bow'] }
 const LANTERN = { x: -8, y: 46, z: 40.6 };   // hangs from the middle beam
 const TABLE = { x: 32, z: 40 };
 const CLOCK = { x: -32, y: 36 };             // bottom of the wall clock, between the hearth and the window
-const MANTEL = 36;                           // top of the mantel shelf (the charms and tapers stand on it)
+const MANTEL = 36;                           // top of the mantel shelf (the tapers stand on it)
 const CAT = { x: WIN.x - 7, y: 13, z: 4.5 }; // asleep on the window seat
 const STANDS = [44, 56, 62, 64];             // armour stands: x, x, z, z
 const VOID = 0x1a0f0c;
+
+// ---- the rumble that comes before (docs/rift-plan.md) -------------------------------------------------
+// Now and then the ground growls under the house: a low sound, a small shake in whole pixels, dust and
+// little stones out of the beams, the lantern swings, the jars hop, the cat's ears go flat, the fire ducks.
+// It grows with the zones cleared (index = how many of these four), and stops for good once the Rift is beaten.
+const RUMBLE_ZONES = ['plains', 'forest', 'desert', 'snow'];
+const RUMBLE = [ // k: strength 0..1; wait: seconds between two rumbles (min, max)
+  { k: 0.22, wait: [170, 300] }, // nothing cleared: rare, and so faint it could be the wind
+  { k: 0.42, wait: [90, 150] },
+  { k: 0.62, wait: [70, 120] },
+  { k: 0.82, wait: [55, 100] },
+  { k: 1.0, wait: [40, 70] },    // Snowpeak cleared: the strongest, the most often
+];
+// dev: ?rumble = one 2 s after the house loads (then the normal rhythm); ?rumble=0..4 also picks the strength
+let RUMBLE_TEST = null;
+try { const q = new URLSearchParams(location.search); if (q.has('rumble')) RUMBLE_TEST = q.get('rumble'); } catch { /* no location */ }
+const GRIT = ['dust_0', 'dust_1', 'puff_0', 'puff_1', 'puff_2', 'pebble_0', 'pebble_1', 'pebble_2'];
+const BEAM_Y = H - 7; // the underside of the ceiling beams
+const smooth = (a, b, v) => { const k = clamp((v - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
 
 const wx = (x) => ORIGIN.x + x * PX, wy = (y) => ORIGIN.y + y * PX, wz = (z) => ORIGIN.z + z * PX;
 const clamp = THREE.MathUtils.clamp;
 
 // ---- light shader -----------------------------------------------------------------------------------
-const LIGHTS = 3;
+const LIGHTS = 4; // lantern, fire, candle, window
 const VERT = /* glsl */ `
 attribute float aMul;
 varying vec2 vUv;
@@ -54,23 +81,48 @@ uniform vec3 uAmbient;
 uniform vec4 uLPos[${LIGHTS}];  // xyz, radius
 uniform vec3 uLCol[${LIGHTS}];
 uniform float uPx;
+uniform vec4 uRoom;   // room: centre x, half width, height, depth (world)
+uniform float uAlpha; // the floor lets the mirrored room show through
 varying vec2 vUv;
 varying vec3 vW;
 varying float vMul;
 void main() {
-  vec4 c = texture2D(map, vUv);
+  vec4 c = texture2D(map, vUv); // the art: nearest-neighbour, crisp
   if (c.a < 0.5) discard;
-  // light is worked out per sprite pixel, in a few flat bands with a checker between two bands
-  vec3 cell = floor(vW / uPx + 0.001);
-  vec3 q = (cell + 0.5) * uPx;
-  float chk = mod(cell.x + cell.y + cell.z, 2.0) * 0.5;
+  vec3 P = vW;
+  #ifdef MIRROR
+  // the room upside down under the floor: only what the eye sees THROUGH the floor, fading with depth
+  P.y = -P.y;
+  float mt = cameraPosition.y / (cameraPosition.y - vW.y);
+  vec3 hit = cameraPosition + (vW - cameraPosition) * mt;
+  float deep = P.y / (30.0 * uPx);
+  if (deep < 0.0 || deep > 1.0 || hit.z > uRoom.w || abs(hit.x - uRoom.x) > uRoom.y) discard;
+  #endif
+  #ifdef UNLIT
+  vec3 col = c.rgb * vMul;
+  #else
+  // the light is worked out per screen pixel: smooth pools, no bands, no dither
   vec3 light = uAmbient;
   for (int i = 0; i < ${LIGHTS}; i++) {
-    float f = clamp(1.0 - distance(q, uLPos[i].xyz) / uLPos[i].w, 0.0, 1.0);
-    f = floor(f * f * 5.0 + chk * 0.2 + 0.4) / 5.0;
-    light += uLCol[i] * f;
+    float f = clamp(1.0 - distance(P, uLPos[i].xyz) / uLPos[i].w, 0.0, 1.0);
+    light += uLCol[i] * f * f;
   }
-  gl_FragColor = vec4(c.rgb * min(light, vec3(1.35)) * vMul, 1.0);
+  // corners: where two of the room's faces meet it gets darker (the median of the three distances)
+  vec3 r = vec3(uRoom.y - abs(P.x - uRoom.x), min(P.y, uRoom.z - P.y), P.z);
+  float a = max(min(r.x, r.y), min(max(r.x, r.y), r.z));
+  float ao = clamp(1.0 - a / (11.0 * uPx), 0.0, 1.0);
+  light *= 1.0 - 0.62 * ao * ao;
+  vec3 col = c.rgb * min(light, vec3(1.9)) * vMul;
+  // grade: richer colour, deeper shadows that lean cool
+  float l = dot(col, vec3(0.299, 0.587, 0.114));
+  col = max(mix(vec3(l), col, 1.18), 0.0);
+  vec3 cc = clamp(col, 0.0, 1.0);
+  col = mix(col, cc * cc * (3.0 - 2.0 * cc), 0.35) + vec3(0.004, 0.003, 0.012) * (1.0 - min(l * 4.0, 1.0));
+  #endif
+  #ifdef MIRROR
+  col *= 0.9 * (1.0 - deep) * (1.0 - deep);
+  #endif
+  gl_FragColor = vec4(col / uAlpha, uAlpha); // (the floor: its own colour in full, plus the mirror behind it)
   #include <colorspace_fragment>
 }`;
 
@@ -244,9 +296,11 @@ export class House {
         new THREE.Vector4(wx(LANTERN.x), wy(LANTERN.y + 6), wz(LANTERN.z + 1), 66 * PX), // lantern
         new THREE.Vector4(wx(-56), wy(12), wz(9), 60 * PX),                               // fire
         new THREE.Vector4(wx(TABLE.x + 3), wy(27), wz(TABLE.z + 1), 26 * PX),            // candle
+        new THREE.Vector4(wx(WIN.x - 4), wy(WIN.y + 10), wz(10), 74 * PX),               // window
       ] },
-      uLCol: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] },
+      uLCol: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] },
       uPx: { value: PX },
+      uRoom: { value: new THREE.Vector4(wx(0), HW * PX, H * PX, D * PX) },
     };
     this.lamp = 0;        // 0..1: lantern and candles are lit (the hearth fire always burns)
     this.pan = new THREE.Vector2();    // the player's look-around offset (world units), eased
@@ -259,6 +313,14 @@ export class House {
     this.skyTimer = 0;
     this.save = null;
     this.loaded = false;
+    this.quake = null;          // the rumble that is running: { t, k, seed }
+    this.rumbleIn = Infinity;   // seconds until the next one
+    this.rumbleLevel = 0;
+    this.rumbleTest = RUMBLE_TEST !== null;
+    this.shakeX = 0; this.shakeY = 0; // the camera's shake, in world units (whole art pixels)
+    this.fireDip = 0;
+    this.lanternSwing = 0;
+    this.fireBase = new THREE.Color();
 
     // a dark shell, so nothing of the arena's sky or fog colour ever shows round the room
     const shell = new THREE.Mesh(new THREE.BoxGeometry(70, 50, 70), new THREE.MeshBasicMaterial({ color: VOID, side: THREE.BackSide, fog: false }));
@@ -269,8 +331,12 @@ export class House {
     this.ready = loadScenery('house', ['wall', 'floor']).then((s) => this._build(s)).catch((e) => console.error('house failed to load', e));
   }
 
-  _mat(map) {
-    return new THREE.ShaderMaterial({ uniforms: { ...this.uniforms, map: { value: map } }, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide });
+  /** the lit material for a texture; defs: MIRROR (the room under the floor), UNLIT (things that glow) */
+  _mat(map, defs = null) {
+    return new THREE.ShaderMaterial({
+      uniforms: { ...this.uniforms, map: { value: map }, uAlpha: { value: 1 } },
+      defines: { ...defs }, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide,
+    });
   }
 
   _build(s) {
@@ -294,13 +360,15 @@ export class House {
     // ceiling (the same planks, in shadow) and the cut edge of the floor at the open front
     walls.quad([wx(-HW), wy(H), wz(0)], [wx(HW), wy(H), wz(0)], [wx(HW), wy(H), wz(D)], [wx(-HW), wy(H), wz(D)], 0, 0, W / T, D / T, 0.6);
     walls.quad([wx(-HW - 6), wy(-8), wz(D)], [wx(HW + 6), wy(-8), wz(D)], [wx(HW + 6), wy(0), wz(D)], [wx(-HW - 6), wy(0), wz(D)], 0, 0, (W + 12) / T, 0.25, 0.45);
-    g.add(walls.mesh(this._mat(s.tex.wall)));
+    const wallMat = this._mat(s.tex.wall), wallMesh = walls.mesh(wallMat);
+    g.add(wallMesh);
 
     const ft = s.tex.floor; // seen at a low angle: mipmaps keep the board lines calm
     ft.minFilter = THREE.LinearMipmapLinearFilter; ft.generateMipmaps = true; ft.anisotropy = 4; ft.needsUpdate = true;
     const floor = new Quads({}, [1, 1]);
     floor.quad([wx(-HW), wy(0), wz(D)], [wx(HW), wy(0), wz(D)], [wx(HW), wy(0), wz(0)], [wx(-HW), wy(0), wz(0)], 0, D / T, W / T, 0);
-    g.add(floor.mesh(this._mat(ft)));
+    const floorMat = this._mat(ft), floorMesh = floor.mesh(floorMat);
+    g.add(floorMesh);
 
     // ---- furniture and decoration (static: one mesh) ----
     const b = q();
@@ -314,11 +382,9 @@ export class House {
     b.up('clock', CLOCK.x, CLOCK.y, 0.5);
     b.up('window', WIN.x, WIN.y - 6, 0.4);
     b.up('rod', WIN.x, WIN.y + WIN.h + 3, 1.3);
-    b.up('shelf_hi', WIN.x, WIN.y + WIN.h + 7, 0.5);
     b.up('flowerpot', WIN.x + 14, WIN.y - 3, 1.4);
     b.up('seat', WIN.x, 0, 4).up('pillow', WIN.x + 18, 13, 4.6);
     b.up('rack', RACK.x, RACK.y, 0.4);
-    b.up('shelf_lo', RACK.x, RACK.y - 14, 0.5);
     b.flat('shadow', 50, 13, { cw: 30 }).up('bed', 50, 0, 10, { flip: true });
     // the floor
     b.flat('rug', -8, 48, { y: 0.1 });
@@ -335,7 +401,8 @@ export class House {
     b.up('cobweb', -HW + 6, H - 7 - 10, D - 0.6, { left: true }).up('cobweb', HW - 18, H - 7 - 10, D - 0.6, { left: true, flip: true });
     b.side('door', -1, 50, 0);
     b.side('picture', 1, 46, 34);
-    g.add(b.mesh(lit));
+    const staticMesh = b.mesh(lit);
+    g.add(staticMesh);
 
     // ---- things that move: two dynamic batches (one draw call each), frames switched by uv ----
     const L = this.live = new Live(s.frames, s.size);
@@ -343,20 +410,25 @@ export class House {
     this.slot = {
       curtainL: L.add(seq('curtain', 4), WIN.x - WIN.w / 2 - 8, WIN.y - 1, 1.2, { left: true }),
       curtainR: L.add(seq('curtain', 4), WIN.x + WIN.w / 2 - 3, WIN.y - 1, 1.2, { left: true, flip: true }),
-      lanternOff: L.add(seq('lantern_off', 3), LANTERN.x, LANTERN.y, LANTERN.z),
-      cat: L.add(seq('cat', 2), CAT.x, CAT.y, CAT.z),
+      lanternOff: L.add(seq('lantern_off', 7), LANTERN.x, LANTERN.y, LANTERN.z),
+      cat: L.add(seq('cat', 3), CAT.x, CAT.y, CAT.z), // asleep (breathing out, in), startled
+      shelfHi: L.add(seq('shelf_hi', 3), WIN.x, WIN.y + WIN.h + 7, 0.5),   // at rest, two jiggles
+      shelfLo: L.add(seq('shelf_lo', 3), RACK.x, RACK.y - 14, 0.5),
       tail: L.add(seq('cattail', 3), CAT.x + 9, CAT.y, CAT.z - 0.1, { left: true }),
       pendulum: L.add(seq('pendulum', 5), CLOCK.x, CLOCK.y + 4, 0.7),
       mhand: L.add(seq('mhand', 8), CLOCK.x, CLOCK.y + 18, 0.7),
       hhand: L.add(seq('hhand', 8), CLOCK.x, CLOCK.y + 19, 0.75),
       steam: [0, 1, 2].map(() => L.add(seq('steam', 4), -68, 13, 1.8)),
-      fire: G.add(seq('fire', 4), -56, 6, 1.2),
+      fire: G.add([...seq('fire', 4), ...seq('firemid', 4), ...seq('firelow', 4)], -56, 6, 1.2), // full, ducking, low
       flame: G.add(seq('flame', 2), TABLE.x + 3, 23, TABLE.z + 0.7),
       taperFlames: [[-50, 1.05], [-45, 1.15]].map(([x, z]) => G.add(seq('flame', 2), x, MANTEL + 7, z)),
-      lanternOn: G.add(seq('lantern_on', 3), LANTERN.x, LANTERN.y, LANTERN.z + 0.01),
+      lanternOn: G.add(seq('lantern_on', 7), LANTERN.x, LANTERN.y, LANTERN.z + 0.01),
       sparks: Array.from({ length: 7 }, () => G.add(['dot_x', 'dot_O', 'dot_o'], -56, 8, 1.4)),
     };
-    g.add(L.mesh(lit), G.mesh(glow));
+    // what a rumble shakes out of the beams: dust specks and little stones (a pool of slots, hidden until then)
+    this.grit = Array.from({ length: 28 }, () => ({ slot: L.add(GRIT, 0, 0, 41, { mul: 1.25 }), on: false }));
+    const glowMesh = G.mesh(glow);
+    g.add(L.mesh(lit), glowMesh);
     this.sparks = this.slot.sparks.map((_, i) => ({ life: hash(i + 3), speed: 0.7 + hash(i + 9) * 0.6, x: 0 }));
 
     // the window's light: a pool on the floor and a faint shaft through the air (additive, tinted by the
@@ -373,7 +445,7 @@ export class House {
     this.shaft = sh.mesh(this.shaftMat);
     this.dustMat = this.patchMat.clone();
     const M = this.liveDust = new Live(s.frames, s.size);
-    this.motes = Array.from({ length: 16 }, (_, i) => ({ slot: M.add(['dot_w'], 0, 0, 0), a: hash(i + 1), b: hash(i + 21), c: hash(i + 51), sp: 0.5 + hash(i + 71) }));
+    this.motes = Array.from({ length: 30 }, (_, i) => ({ slot: M.add(['dot_w'], 0, 0, 0), a: hash(i + 1), b: hash(i + 21), c: hash(i + 51), sp: 0.5 + hash(i + 71) }));
     g.add(this.patch, this.shaft, M.mesh(this.dustMat));
 
     // ---- what the window looks at: a little canvas painted from the time of day ----
@@ -390,6 +462,7 @@ export class House {
     bd.position.set(wx(WIN.x), wy(WIN.y + WIN.h / 2), wz(-8));
     bd.frustumCulled = false;
     g.add(bd);
+    this._cinema({ wallMesh, floorMesh, floorMat, staticMesh, glowMesh });
 
     this.loaded = true;
     this.dayKey = '';
@@ -411,11 +484,9 @@ export class House {
       const f = this.art.frames['w_' + id];
       if (f) k.up('w_' + id, RACK.x - 17 + 8 * i, RACK.y + 12 - Math.round(f[3] / 2), 0.9);
     });
-    k.flat('shadow_s', STANDS[0], STANDS[2] + 1).up(has(u.armors, 'vest') ? 'stand_vest' : 'stand', STANDS[0], 0, STANDS[2]);
-    k.flat('shadow_s', STANDS[1], STANDS[3] + 1).up(has(u.armors, 'gel') ? 'stand_gel' : 'stand', STANDS[1], 0, STANDS[3]);
-    // charms on the mantel
-    if (has(u.charms, 'clover')) k.up('charm_clover', -69, MANTEL, 1.0);
-    if (has(u.charms, 'feather')) k.up('charm_feather', -61, MANTEL, 1.0);
+    // the armour stands are just furniture now (there's no armour to unlock)
+    k.flat('shadow_s', STANDS[0], STANDS[2] + 1).up('stand_vest', STANDS[0], 0, STANDS[2]);
+    k.flat('shadow_s', STANDS[1], STANDS[3] + 1).up('stand', STANDS[1], 0, STANDS[3]);
     this.gear = k.mesh(this.lit);
     this.group.add(this.gear);
   }
@@ -427,11 +498,114 @@ export class House {
     this.dayKey = '';
     if (save) this.setGear(save);
     this._daytime();
+    this._rumblePlan(save || this.save);
   }
 
   hide() {
     this.group.visible = false;
     this.dragging = false;
+    this._rumbleEnd();
+  }
+
+  // ---- the rumble -------------------------------------------------------------------------------------
+  /** how strong and how often, from the save's cleared zones; and when the next one comes */
+  _rumblePlan(save) {
+    const cleared = (save && save.cleared) || [];
+    this.rumbleLevel = RUMBLE_ZONES.filter((z) => cleared.includes(z)).length;
+    this.rumbleCalm = cleared.includes('rift'); // the Red Rumble is beaten: the house is calm for good
+    if (RUMBLE_TEST !== null) {
+      this.rumbleCalm = false;
+      if (/^[0-4]$/.test(RUMBLE_TEST)) this.rumbleLevel = +RUMBLE_TEST;
+    }
+    const [a, b] = RUMBLE[this.rumbleLevel].wait;
+    this.rumbleIn = this.rumbleCalm ? Infinity : this.rumbleTest ? 2 : a + Math.random() * (b - a);
+    this.rumbleTest = false;
+  }
+
+  /** a tremor, now. k = strength 0..1 (default: what the cleared zones give) */
+  rumble(k = RUMBLE[this.rumbleLevel].k) {
+    if (!this.loaded || !this.group.visible) return;
+    k = clamp(k, 0.1, 1);
+    this.quake = { t: 0, k, seed: Math.random() * 50 };
+    playSfx('rumble', { gain: 0.3 + 0.7 * k });
+    // dust from both beams (the middle one, and behind the front one); every fourth bit is a little stone
+    const n = Math.round(5 + 21 * k);
+    this.grit.forEach((p, i) => {
+      p.on = i < n;
+      if (!p.on) return;
+      const front = Math.random() < 0.45, s = this.live.slots[p.slot];
+      p.stone = k > 0.3 && i % 4 === 3;
+      p.puff = !p.stone && i % 3 === 0;
+      p.i = i;
+      p.delay = 0.04 + Math.random() * (0.5 + 0.5 * k);
+      p.x = Math.round((Math.random() * 2 - 1) * (HW - 10));
+      p.y = BEAM_Y - 1;
+      p.vx = p.stone ? (Math.random() - 0.5) * 8 : 0;
+      p.vy = p.stone ? -6 : -(8 + Math.random() * 9);
+      p.life = 1.5 + Math.random() * 1.5;
+      p.hits = 0; p.rest = 0;
+      s.z = front ? D - 1.4 : 40.8;
+    });
+  }
+
+  /** per frame: the wait, then the running tremor (everything it moves reads this.quake) */
+  _rumbleTick(dt) {
+    if (!this.quake) {
+      this.rumbleIn -= dt;
+      if (this.rumbleIn <= 0) {
+        const [a, b] = RUMBLE[this.rumbleLevel].wait;
+        this.rumbleIn = a + Math.random() * (b - a);
+        this.rumble();
+      }
+      if (!this.quake) return;
+    }
+    const q = this.quake, L = this.live, k = q.k;
+    q.t += dt;
+    const t = q.t;
+    // the shake: whole art pixels, re-rolled 30 times a second, swelling fast and dying over a second
+    const env = t < 0.12 ? t / 0.12 : Math.max(0, 1 - (t - 0.12) / 1.0);
+    const amp = Math.max(1, Math.round(3 * k)) * env, step = Math.floor(t * 30);
+    this.shakeX = Math.round((hash(step + q.seed) * 2 - 1) * (amp + 0.49)) * PX;
+    this.shakeY = Math.round((hash(step * 1.7 + q.seed + 9) * 2 - 1) * (amp * 0.7 + 0.49)) * PX;
+    if (env <= 0) this.shakeX = this.shakeY = 0;
+    // the lantern is knocked into a wide swing that dies down; the fire ducks, then climbs back
+    this.lanternSwing = k * 3.3 * Math.exp(-t / 1.5) * Math.sin(t * 6);
+    this.fireDip = k * smooth(0, 0.25, t) * (1 - smooth(0.9, 2.4, t));
+    // dust drifts down and fades; stones drop, bounce once and lie there a moment
+    let busy = false;
+    for (const p of this.grit) {
+      if (!p.on) { L.set(p.slot, -1); continue; }
+      const a = t - p.delay, s = L.slots[p.slot];
+      if (a < 0) { busy = true; L.set(p.slot, -1); continue; }
+      let f;
+      if (p.stone) {
+        if (p.rest > 0) { p.rest -= dt; if (p.rest <= 0) p.on = false; } else {
+          p.vy -= 170 * dt; p.y += p.vy * dt; p.x += p.vx * dt;
+          if (p.y <= 0) { p.y = 0; if (p.hits++ < 1) { p.vy = -p.vy * 0.28; p.vx *= 0.5; } else p.rest = 0.5 + hash(p.i) * 0.6; }
+        }
+        f = 5 + (p.i >> 2) % 3;
+      } else if (p.puff && a < 0.3) f = 2 + Math.floor(a / 0.1); // it comes loose in a little puff
+      else {
+        const b = a - (p.puff ? 0.3 : 0);
+        p.y = BEAM_Y - 1 + p.vy * b;
+        if (b > p.life || p.y < 1) p.on = false;
+        f = b > p.life * 0.6 ? (b > p.life * 0.85 && Math.floor(b * 12) % 2 ? -1 : 1) : 0;
+        s.x = Math.round(p.x + Math.sin(b * 2.2 + p.i) * 1.5);
+      }
+      if (!p.on) { L.set(p.slot, -1); continue; }
+      busy = true;
+      if (p.stone) s.x = Math.round(p.x);
+      else if (f >= 2) s.x = p.x;
+      s.y = f >= 2 && f <= 4 ? BEAM_Y - 3 : Math.round(p.y);
+      L.set(p.slot, f, 0, 0, true);
+    }
+    if (!busy && t > 3.2) this._rumbleEnd();
+  }
+
+  _rumbleEnd() {
+    this.quake = null;
+    this.lanternSwing = 0; this.fireDip = 0; this.shakeX = this.shakeY = 0;
+    if (this.grit && this.live.posA) for (const p of this.grit) { p.on = false; this.live.set(p.slot, -1); }
   }
 
   // ---- time of day ----------------------------------------------------------------------------------
@@ -449,6 +623,8 @@ export class House {
     lantern.setRGB(1.0, 0.72, 0.38).multiplyScalar(0.8 * this.lamp);
     fire.setRGB(1.0, 0.5, 0.2).multiplyScalar(0.9 * Math.max(this.lamp, 0.3)); // the hearth burns all day
     candle.setRGB(1.0, 0.78, 0.45).multiplyScalar(0.45 * this.lamp);
+    this._cinemaLight(look, night, d.hour);
+    this.fireBase.copy(fire); // (a rumble dims it from here, every frame)
     // the hero is one flat colour: the light where he sits, kept bright enough to read
     this.heroTint.copy(amb);
     this.uniforms.uLPos.value.forEach((p, i) => {
@@ -457,6 +633,7 @@ export class House {
     });
     this.heroTint.r = Math.min(this.heroTint.r, 1.15); this.heroTint.g = Math.min(this.heroTint.g, 1.1); this.heroTint.b = Math.min(this.heroTint.b, 1.1);
     this.heroTint.lerp(WHITE, 0.2);
+    this._heroRim();
     if (!this.loaded) return;
     // sun or moon through the window
     const sunUp = d.hour > 6.5 && d.hour < 19.2;
@@ -468,6 +645,7 @@ export class House {
     this.shaftMat.color.copy(this.patchMat.color).multiplyScalar(0.22);
     this.dustMat.color.copy(this.patchMat.color).multiplyScalar(sunUp ? 2.6 : 2);
     this.motesOn = lightOn;
+    this._cinemaDay(look, night, sunUp, lightOn);
     this.tinted.clear();
     this._paintSky();
   }
@@ -569,11 +747,15 @@ export class House {
 
     const S = this.slot, L = this.live, G = this.liveGlow;
     const on = this.lamp > 0.2, f = Math.floor(t * 7) % 4, c = Math.floor(t * 4) % 2;
-    // fire, candle flames and the lantern (it swings slowly on its chain)
-    G.set(S.fire, f);
+    this._rumbleTick(dt);
+    const q = this.quake, qt = q ? q.t : 0, dip = this.fireDip;
+    // fire (it ducks in a rumble), candle flames and the lantern (it swings slowly on its chain: frames
+    // 2..4 of 7; a rumble throws it wider)
+    G.set(S.fire, f + (dip > 0.6 ? 8 : dip > 0.25 ? 4 : 0));
     G.set(S.flame, on ? c : -1);
     S.taperFlames.forEach((s, i) => G.set(s, on ? (c + i) % 2 : -1));
-    const sw = Math.sin(t * 1.4), lf = sw < -0.55 ? 0 : sw > 0.55 ? 2 : 1;
+    const sw = Math.sin(t * 1.4), calm = sw < -0.55 ? -1 : sw > 0.55 ? 1 : 0;
+    const lf = 3 + (Math.abs(this.lanternSwing) > 0.5 ? clamp(Math.round(this.lanternSwing), -3, 3) : calm);
     G.set(S.lanternOn, on ? lf : -1);
     L.set(S.lanternOff, on ? -1 : lf);
     // sparks: rise from the logs, cool from white to orange, and die
@@ -594,12 +776,18 @@ export class House {
     const hr = this.day ? this.day.hour : 12;
     L.set(S.hhand, Math.round(((hr % 12) / 12) * 8) % 8);
     L.set(S.mhand, Math.round((hr % 1) * 8) % 8);
-    // the cat breathes slowly; every few seconds the tail tip flicks
-    L.set(S.cat, Math.floor(t / 1.5) % 2);
+    // the cat breathes slowly; every few seconds the tail tip flicks. A rumble wakes it for a moment:
+    // ears flat, eyes open, the tail lashing (a faint one only makes the tail twitch)
+    const scared = q && qt > 0.1 && qt < 1.5 + q.k;
+    L.set(S.cat, scared && q.k > 0.3 ? 2 : Math.floor(t / 1.5) % 2);
     const tt = t % 7;
-    L.set(S.tail, tt < 0.8 ? [1, 2, 1, 2, 1, 0][Math.floor(tt / 0.14)] ?? 0 : 0);
-    // curtains stir in gusts
-    const gust = Math.sin(t * 0.6) > 0.1;
+    L.set(S.tail, scared ? [1, 2][Math.floor(qt / 0.12) % 2] : tt < 0.8 ? [1, 2, 1, 2, 1, 0][Math.floor(tt / 0.14)] ?? 0 : 0);
+    // the jars, bottles and pots on the two shelves hop while the ground shakes
+    const jig = q && qt < 0.5 + 0.7 * q.k ? 1 + Math.floor(qt * 14) % 2 : 0;
+    L.set(S.shelfHi, jig);
+    L.set(S.shelfLo, jig ? 3 - jig : 0);
+    // curtains stir in gusts (and in a rumble)
+    const gust = Math.sin(t * 0.6) > 0.1 || (q && qt < 1.6);
     L.set(S.curtainL, gust ? Math.floor(t * 3) % 4 : 0);
     L.set(S.curtainR, gust ? (Math.floor(t * 3) + 2) % 4 : 0);
     // dust motes drifting in the window light (in the shaft between the window and the pool)
@@ -616,8 +804,182 @@ export class House {
     L.flush(); G.flush(); M.flush();
     // the fire's pool of light breathes in whole pixels
     const P = this.uniforms.uLPos.value;
-    P[1].w = (60 + [0, 2, -1, 1][f]) * PX;
+    P[1].w = (60 + [0, 2, -1, 1][f] - 14 * dip) * PX;
     P[2].w = (26 + c) * PX;
+    this.uniforms.uLCol.value[1].copy(this.fireBase).multiplyScalar(1 - 0.5 * dip);
+    this._cinemaTick(t, f);
+  }
+
+  // ---- the cinematic layer: mirror floor, bloom halos, god rays, haze, vignette ------------------------------
+  _cinema({ wallMesh, floorMesh, floorMat, staticMesh, glowMesh }) {
+    const g = this.group, s = this.art;
+    // -- the polished floor: the room, upside down under the boards, seen through them
+    const REFLECT = 0.2;
+    floorMat.transparent = true;
+    floorMat.uniforms.uAlpha.value = 1 - REFLECT;
+    floorMesh.renderOrder = -5; // before every other see-through thing
+    const flip = (mesh, mat) => { const m = new THREE.Mesh(mesh.geometry, mat); m.scale.y = -1; m.frustumCulled = false; g.add(m); };
+    flip(wallMesh, this._mat(s.tex.wall, { MIRROR: 1 }));
+    flip(staticMesh, this._mat(s.atlas, { MIRROR: 1 }));
+    flip(glowMesh, this._mat(s.atlas, { MIRROR: 1, UNLIT: 1 }));
+
+    // -- soft textures, painted once: a round halo and a sheet of rays
+    const canvasTex = (w, h, paint) => {
+      const cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      paint(cv.getContext('2d'), w, h);
+      const t = new THREE.CanvasTexture(cv);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    };
+    const grey = (v) => { const n = Math.round(v * 255); return `rgb(${n},${n},${n})`; };
+    const halo = canvasTex(64, 64, (c) => {
+      const gr = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+      for (const [k, v] of [[0, 1], [0.12, 0.62], [0.3, 0.3], [0.55, 0.11], [0.8, 0.03], [1, 0]]) gr.addColorStop(k, grey(v));
+      c.fillStyle = gr; c.fillRect(0, 0, 64, 64);
+    });
+    const rays = canvasTex(128, 64, (c, w, h) => { // top row = the floor end, bottom row = the window
+      c.fillStyle = '#000'; c.fillRect(0, 0, w, h);
+      for (let x = 0; x < w; x++) {
+        const pane = Math.abs(x - w / 2) < 4 ? 0 : 1; // the mullion's shadow
+        const k = pane * (0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(x * 0.37 + Math.sin(x * 0.11) * 4), 2)) * Math.min(1, x / 8, (w - 1 - x) / 8);
+        const gr = c.createLinearGradient(0, h, 0, 0);
+        gr.addColorStop(0, grey(k)); gr.addColorStop(0.5, grey(k * 0.45)); gr.addColorStop(1, '#000');
+        c.fillStyle = gr; c.fillRect(x, 0, 1, h);
+      }
+    });
+    // Depth: every glow is a plane AT ITS SOURCE's depth and is depth-tested. It lights what is behind the
+    // flame (the hearth, the wall) and whatever stands in front of it (the hero, his stool, the pot) covers it.
+    const soft = (map) => new THREE.MeshBasicMaterial({ map, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, depthTest: true, fog: false, toneMapped: false, side: THREE.DoubleSide, color: 0x000000 });
+    const plane = new THREE.PlaneGeometry(1, 1);
+    /** an upright halo (x, y = centre; w, h in room px) or, with flat, a pool of light lying on the floor */
+    const bloom = (x, y, z, w, h, flat = false) => {
+      const m = new THREE.Mesh(plane, soft(halo));
+      m.position.set(wx(x), flat ? wy(0.5) : wy(y), wz(z));
+      if (flat) m.rotation.x = -Math.PI / 2;
+      m.scale.set(w * PX, h * PX, 1);
+      m.userData.size = [w * PX, h * PX];
+      m.renderOrder = flat ? 2 : 6;
+      m.frustumCulled = false;
+      g.add(m);
+      return m;
+    };
+    this.fx = {
+      // just in front of the flames (z 1.2), behind the pot (1.6)
+      fire: bloom(-56, 15, 1.3, 104, 84), fireCore: bloom(-56, 12, 1.35, 40, 34), firePool: bloom(-54, 0, 17, 96, 46, true),
+      lantern: bloom(LANTERN.x, LANTERN.y + 7, LANTERN.z + 0.1, 64, 60), lanternPool: bloom(LANTERN.x, 0, LANTERN.z + 2, 80, 40, true),
+      candle: bloom(TABLE.x + 3, 25, TABLE.z + 0.8, 30, 30),
+      tapers: [bloom(-50, MANTEL + 9, 1.2, 18, 18), bloom(-45, MANTEL + 9, 1.25, 18, 18)],
+      window: bloom(WIN.x, WIN.y + WIN.h / 2, 0.45, 96, 84), // on the frame: curtains, seat and cat cover it
+      haze: bloom(-10, 30, 20, 230, 110),                   // warm air in the back half of the room
+    };
+    // -- god rays: two soft sheets from the window down to the floor. They end behind the hero's depth, so
+    // the depth test keeps them off him; over the window seat they are in front, as a shaft of light is.
+    const rayMat = this.rayMat = soft(rays);
+    const rq = new Quads({}, [1, 1]);
+    const x0 = WIN.x - WIN.w / 2, x1 = WIN.x + WIN.w / 2;
+    for (const [yT, zB, sh] of [[WIN.y + WIN.h - 2, 27, 11], [WIN.y + 3, 14, 5]]) {
+      rq.quad([wx(x0 - sh - 5), wy(0.5), wz(zB)], [wx(x1 - sh + 5), wy(0.5), wz(zB)], [wx(x1), wy(yT), wz(1)], [wx(x0), wy(yT), wz(1)], 0, 1, 1, 0);
+    }
+    // ... and the pool itself: soft, in place of the pixel patch
+    rq.quad([wx(x0 - 18), wy(0.45), wz(30)], [wx(x1 - 8), wy(0.45), wz(30)], [wx(x1 - 2), wy(0.45), wz(11)], [wx(x0 - 6), wy(0.45), wz(11)], 0, 0.62, 1, 0.3);
+    this.rays = rq.mesh(rayMat);
+    this.rays.renderOrder = 5;
+    g.add(this.rays);
+
+    // -- over everything: a light vignette (no grain: the pixels stay clean)
+    const post = this.post = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'varying vec2 vUv; void main() { vec2 p = vUv * 2.0 - 1.0; gl_FragColor = vec4(0.0, 0.0, 0.0, smoothstep(0.55, 1.5, length(p * vec2(0.92, 1.0))) * 0.4); }',
+      transparent: true, depthTest: false, depthWrite: false,
+    }));
+    post.renderOrder = 50;
+    post.frustumCulled = false;
+    g.add(post);
+  }
+
+  /**
+   * the hero sits by the fire: his edges that face it catch its light (a one-pixel warm rim on his own
+   * sprite grid). on = false takes it away again (outside the house). (battle.js calls it on entering / leaving the house.)
+   */
+  lightHero(hero, on = true) {
+    if (!hero || !hero.material) return;
+    const mat = hero.material;
+    if (!this.heroRim) {
+      const u = this.heroRim = { uRim: { value: new THREE.Color(0, 0, 0) }, uRimStep: { value: new THREE.Vector2(1 / 64, 1 / 64) } };
+      const img = mat.map && mat.map.image;
+      if (img) u.uRimStep.value.set(1 / img.width, 1 / img.height);
+      mat.onBeforeCompile = (sh) => {
+        sh.uniforms.uRim = u.uRim; sh.uniforms.uRimStep = u.uRimStep;
+        sh.fragmentShader = sh.fragmentShader
+          .replace('void main() {', 'uniform vec3 uRim;\nuniform vec2 uRimStep;\nvoid main() {')
+          .replace('#include <color_fragment>', `#include <color_fragment>
+          #ifdef USE_MAP
+          { // the fire is to his left and low: an empty texel on that side, or below, means a lit edge
+            float sx = dFdx(vMapUv.x) > 0.0 ? -1.0 : 1.0;
+            float side = texture2D(map, vMapUv + vec2(sx * uRimStep.x, 0.0)).a;
+            if (side < 0.5) diffuseColor.rgb += uRim * (0.3 + 0.6 * diffuseColor.rgb);
+          }
+          #endif`);
+      };
+      mat.customProgramCacheKey = () => 'house-rim';
+      mat.needsUpdate = true;
+    }
+    this.heroRimOn = on;
+    this._heroRim();
+  }
+
+  _heroRim() {
+    if (!this.heroRim) return;
+    const c = this.heroRim.uRim.value.setRGB(0, 0, 0);
+    if (!this.heroRimOn) return;
+    const p = this.uniforms.uLPos.value[1], f = clamp(1 - Math.hypot(p.x - this.seat.x, p.y - (this.seat.y + 1.1), p.z - this.seat.z) / (p.w * 1.6), 0, 1);
+    c.copy(this.uniforms.uLCol.value[1]).multiplyScalar(f);
+  }
+
+  /** the room's light: a dim ambient, a strong warm fire, and the window as a cool (or sunny) light of its own */
+  _cinemaLight(look, night, hour) {
+    const [lantern, fire, candle, win] = this.uniforms.uLCol.value;
+    const sunUp = hour > 6.5 && hour < 19.2;
+    this.uniforms.uAmbient.value.multiplyScalar(0.8 - 0.16 * night).lerp(_c.setRGB(0.2, 0.26, 0.5), 0.3 * night);
+    this.uniforms.uLPos.value[1].w = 84 * PX;
+    lantern.setRGB(1.0, 0.66, 0.3).multiplyScalar(1.1 * this.lamp);
+    fire.setRGB(1.0, 0.46, 0.16).multiplyScalar(1.4 * Math.max(this.lamp, 0.5));
+    candle.setRGB(1.0, 0.74, 0.4).multiplyScalar(0.55 * this.lamp);
+    if (sunUp) win.setHex(look.sun[0]).lerp(_c.setHex(look.sky[2]), 0.35).multiplyScalar(0.42 * (1 - night));
+    else win.setRGB(0.3, 0.45, 1.0).multiplyScalar(0.42);
+  }
+
+  _cinemaDay(look, night, sunUp, lightOn) {
+    const fx = this.fx;
+    if (!fx) return;
+    const lamp = this.lamp;
+    this.shaft.visible = this.patch.visible = false; // the pixel shaft and patch are replaced by the soft rays
+    this.patchMat.color.multiplyScalar(1.5);
+    this.dustMat.color.copy(this.patchMat.color).multiplyScalar(1.6);
+    this.rays.visible = lightOn;
+    this.rayMat.color.copy(this.patchMat.color).multiplyScalar(sunUp ? 0.55 : 0.5);
+    fx.fire.material.color.setRGB(1.0, 0.42, 0.12).multiplyScalar(0.34 + 0.2 * night);
+    fx.fireCore.material.color.setRGB(1.0, 0.7, 0.3).multiplyScalar(0.5);
+    fx.firePool.material.color.setRGB(1.0, 0.42, 0.14).multiplyScalar(0.3 + 0.22 * night);
+    fx.lantern.material.color.setRGB(1.0, 0.62, 0.22).multiplyScalar(0.5 * lamp);
+    fx.lanternPool.material.color.setRGB(1.0, 0.6, 0.25).multiplyScalar(0.2 * lamp);
+    fx.candle.material.color.setRGB(1.0, 0.7, 0.3).multiplyScalar(0.42 * lamp);
+    fx.tapers.forEach((m) => m.material.color.setRGB(1.0, 0.7, 0.3).multiplyScalar(0.36 * lamp));
+    // the window blooms in the colour of the sky near the horizon (a pale blue glow at night)
+    if (sunUp) fx.window.material.color.setHex(look.sky[3]).multiplyScalar(0.34 * (1 - night));
+    else fx.window.material.color.setRGB(0.25, 0.36, 0.9).multiplyScalar(0.3);
+    fx.haze.material.color.setRGB(1.0, 0.5, 0.22).multiplyScalar(0.035 + 0.035 * night);
+    for (const m of [fx.lantern, fx.lanternPool, fx.candle, ...fx.tapers]) m.visible = lamp > 0.2;
+  }
+
+  _cinemaTick(t, f) {
+    const fx = this.fx;
+    if (!fx) return;
+    // the fire's halo breathes with the flames; the lantern's follows its swing
+    const k = (1 + [0, 0.05, -0.03, 0.03][f]) * (1 - 0.4 * this.fireDip);
+    for (const m of [fx.fire, fx.fireCore, fx.firePool]) m.scale.set(m.userData.size[0] * k, m.userData.size[1] * k, 1);
+    fx.lantern.position.x = wx(LANTERN.x + (Math.abs(this.lanternSwing) > 0.5 ? this.lanternSwing : Math.sin(t * 1.4) * 1.2));
   }
 
   /** portrait: the menu covers the lower half, so the picture slides up by this fraction of the height */
@@ -648,8 +1010,10 @@ export class House {
     const minX = aspect >= 1 ? -0.7 : Math.min(-0.5, -lim - x), maxX = aspect >= 1 ? 0.7 : Math.max(0.5, lim - x);
     this.panMin = minX; this.panMaxX = maxX;
     const px = softClamp(this.pan.x, minX, maxX), py = softClamp(this.pan.y, -0.45, 0.6);
-    pos.set(ORIGIN.x + x + px * 0.9, y + py * 0.5, ORIGIN.z + front + dist);
-    look.set(ORIGIN.x + x + px * 1.12, lookY + py, ORIGIN.z + front * 0.5);
+    // (the rumble's shake moves the eye and its target together, by whole art pixels: the picture hops, the
+    // DOM menu on top of it does not)
+    pos.set(ORIGIN.x + x + px * 0.9 + this.shakeX, y + py * 0.5 + this.shakeY, ORIGIN.z + front + dist);
+    look.set(ORIGIN.x + x + px * 1.12 + this.shakeX, lookY + py + this.shakeY, ORIGIN.z + front * 0.5);
     this.dist = dist; this.th = th;
   }
 

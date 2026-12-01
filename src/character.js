@@ -45,7 +45,9 @@ export const EXPRESSIONS = {
 // Sprite atlas (public/sprites/hero.png + hero.json, built by art/build-hero.mjs)
 // ---------------------------------------------------------------------------
 const BASE = (import.meta.env && import.meta.env.BASE_URL) || '/';
-const ATLAS = { img: null, meta: null, ready: false };
+const ATLAS = { img: null, meta: null, gear: null, ready: false };
+/** Gear the hero can wear, in the order the overlays are drawn (bit i of the hero's gear mask). */
+export const GEAR_IDS = ['plate', 'furscarf', 'pauldrons']; // the cloak art is still in the atlas but no longer used
 let _atlasPromise = null;
 /** Resolves once the hero sprite sheet is loaded (the hero is invisible until then). */
 export function loadHeroSprites() {
@@ -54,11 +56,22 @@ export function loadHeroSprites() {
     const meta = await (await fetch(`${BASE}sprites/hero.json`)).json();
     const img = new Image();
     img.src = `${BASE}sprites/${meta.image}`;
+    // the gear overlays load alongside; without them he is simply drawn bare
+    const gearLoad = (async () => {
+      const g = await (await fetch(`${BASE}sprites/hero-gear.json`)).json();
+      g.img = new Image();
+      g.img.src = `${BASE}sprites/${g.image}`;
+      await g.img.decode();
+      return g;
+    })().catch((e) => { console.warn('hero gear sprites failed to load', e); return null; });
     await img.decode();
+    ATLAS.gear = await gearLoad;
     // total length and impact time of every animation, in seconds
     for (const a of Object.values(meta.anims)) {
       a.total = a.ms.reduce((s, v) => s + v, 0) / 1000;
       a.impactAt = a.impact === undefined ? -1 : a.ms.slice(0, a.impact).reduce((s, v) => s + v, 0) / 1000;
+      // bow moves: the moment the arrow leaves the string (the same moment as impactAt)
+      a.releaseAt = a.release === undefined ? -1 : a.ms.slice(0, a.release).reduce((s, v) => s + v, 0) / 1000;
     }
     ATLAS.img = img;
     ATLAS.meta = meta;
@@ -71,6 +84,13 @@ export function loadHeroSprites() {
 // timings the gameplay relies on are also kept here, so they hold before the sheet has loaded
 const IMPACT = { slash: 0.09, thrust: 0.1, overhead: 0.15, spin: 0.13 };
 const DURATION = { slash: 0.31, thrust: 0.35, overhead: 0.51, spin: 0.31, parry: 0.25 };
+// The own moves of the two-handed weapons (art/hero.px.js, META.anims): [seconds to the impact /
+// release (-1 = none), length, held]. A held move stays in its last frame (bow_aim keeps looping)
+// until the next action or stopAction(). The sheet's own timings replace these once it has loaded.
+export const TWO_HANDED_MOVES = {
+  spear_thrust: [0.11, 0.38], spear_vault: [0.38, 0.71], spear_spin: [0.2, 0.53], spear_brace: [-1, 0.53, true], spear_skewer: [0.4, 0.81],
+  bow_draw: [-1, 0.36, true], bow_aim: [-1, 0.52, true], bow_release: [0.05, 0.41], bow_quick: [0.15, 0.37], bow_volley: [0.3, 0.6],
+};
 // celebrate: dip, jump (only the weapon arm pumps), three times, then a held cheer
 const CHEER = { dip: 0.11, air: 0.3, jumps: 3, height: 0.42 };
 
@@ -171,10 +191,11 @@ export class Hero {
     this.lookOverride = null;
     this.move = 0;
     this.weaponId = 'sword';
+    this.gearMask = 0;       // bit i = GEAR_IDS[i] is worn
     this.loco = 'idle';
     this.locoT = 0;
     this.act = null;
-    this._act = { kind: '', anim: '', t: 0, impactAt: 0, dur: 0, cb: null, impacted: false, startDir: 0 };
+    this._act = { kind: '', anim: '', t: 0, impactAt: 0, dur: 0, cb: null, impacted: false, startDir: 0, hold: false };
     this.slashSide = 1;
     this.charge = 0;
     this.guarding = false;
@@ -212,12 +233,39 @@ export class Hero {
   }
 
   /**
-   * kind: 'slash' | 'thrust' | 'overhead' | 'spin'. onImpact fires once, on the impact frame.
+   * Show exactly these pieces of gear on him: any of GEAR_IDS ('plate' | 'furscarf' | 'pauldrons').
+   * Unknown ids are ignored; setGear([]) or setGear() takes everything off.
+   */
+  setGear(ids) {
+    let mask = 0;
+    if (ids) for (const id of ids) { const i = GEAR_IDS.indexOf(id); if (i >= 0) mask |= 1 << i; }
+    this.gearMask = mask;
+  }
+
+  /** The gear he wears now, as a new array of ids. */
+  getGear() {
+    return GEAR_IDS.filter((_, i) => this.gearMask & (1 << i));
+  }
+
+  /**
+   * kind: 'slash' | 'thrust' | 'overhead' | 'spin', or one of the two-handed moves (TWO_HANDED_MOVES):
+   * 'spear_thrust' | 'spear_vault' | 'spear_spin' | 'spear_brace' | 'spear_skewer' |
+   * 'bow_draw' | 'bow_aim' | 'bow_release' | 'bow_quick' | 'bow_volley'.
+   * onImpact fires once, on the impact frame (bow: when the arrow leaves the string).
    * Returns true if started (false while an earlier attack has not landed yet).
    */
   attack(kind = 'slash', target = null, onImpact = null) {
     this._clearKo();
     if (this.act && this.act.impactAt >= 0 && !this.act.impacted) return false;
+    const two = TWO_HANDED_MOVES[kind];
+    if (two) {
+      const a = ATLAS.ready ? ATLAS.meta.anims[kind] : null;
+      this._start(kind, kind, a ? a.impactAt : two[0], a ? a.total : two[1], onImpact);
+      this.act.hold = a ? !!a.hold : !!two[2];
+      this.charge = 0;
+      if (two[0] >= 0 && (!this.tempExpr || this.tempExpr === 'determined' || this.tempExpr === 'angry')) this.setExpression('angry', 0.45);
+      return true;
+    }
     let anim = kind;
     if (kind !== 'thrust' && kind !== 'overhead' && kind !== 'spin') {
       kind = 'slash';
@@ -228,6 +276,11 @@ export class Hero {
     this.charge = 0;
     if (!this.tempExpr || this.tempExpr === 'determined' || this.tempExpr === 'angry') this.setExpression('angry', 0.45);
     return true;
+  }
+
+  /** Ends a held move (spear_brace, bow_draw, bow_aim): back to idle. Other actions end by themselves. */
+  stopAction() {
+    if (this.act && this.act.hold) this.act = null;
   }
 
   /** old name: a quick slash */
@@ -241,7 +294,7 @@ export class Hero {
   }
 
   guard(on) {
-    if (on) this._clearKo(); // guard(false) is only "stop guarding": it leaves him lying there
+    if (on) { this._clearKo(); this.stopAction(); } // guard(false) is only "stop guarding": it leaves him lying there
     this.guarding = !!on;
   }
 
@@ -259,11 +312,13 @@ export class Hero {
   /** dir: -1 = towards local -X, +1 = towards local +X. Only the body moves, the root stays. */
   dodge(dir = 1) {
     this._clearKo();
+    this.stopAction();
     this.dodgeDir = dir < 0 ? -1 : 1;
     this.dodgeT = 0;
   }
 
   hurt() {
+    this.stopAction(); // a hit breaks his aim / his brace
     this.hurtTimer = 0.35;
     this.flashTimer = 0.15;
     this.setExpression('hurt', 0.6);
@@ -272,6 +327,7 @@ export class Hero {
   /** Three jumps pumping the weapon arm, then the cheer pose is held until `duration` is over. */
   celebrate(duration = 1.6) {
     this._clearKo();
+    this.stopAction();
     duration = Math.max(duration, CHEER.jumps * (CHEER.dip + CHEER.air) + CHEER.dip + 0.2);
     this.celebrateTimer = duration;
     this.celebrateT = 0;
@@ -346,6 +402,7 @@ export class Hero {
     a.dur = dur;
     a.cb = cb;
     a.impacted = false;
+    a.hold = false;
     a.startDir = Math.max(0, TURN.indexOf(this.dir));
     this.act = a;
   }
@@ -378,7 +435,7 @@ export class Hero {
         act.cb = null;
         if (cb) cb(this);
       }
-      if (act.t >= act.dur) this.act = null;
+      if (act.t >= act.dur && !act.hold) this.act = null;
     }
 
     if (this.celebrateTimer > 0) { this.celebrateTimer -= dt; this.celebrateT += dt; }
@@ -411,14 +468,25 @@ export class Hero {
     } else if (this.act) {
       const a = anims && anims[act.anim];
       if (a) {
-        const i = frameAt(a, act.t * 1000, false);
+        const i = frameAt(a, act.t * 1000, !!a.loop);
         frame = a.frames[Math.min(i, a.frames.length - 1)];
         // spin: the same pose seen from every side in turn, starting where he faces now
-        if (a.turn) frameDir = TURN[(act.startDir + Math.floor((act.t * 1000) / a.ms[0])) % TURN.length];
-        // the bow has one move: draw, then loose on the impact frame
-        if (this.weaponId === 'bow' && act.kind !== 'parry') { frame = act.impacted ? 'thrust_1' : 'thrust_0'; frameDir = null; }
+        // (turn: [from, to) = only those frames turn, e.g. between a wind-up and a recover frame)
+        if (a.turn === true) frameDir = TURN[(act.startDir + Math.floor((act.t * 1000) / a.ms[0])) % TURN.length];
+        else if (a.turn && i >= a.turn[0] && i < a.turn[1]) frameDir = TURN[(act.startDir + i - a.turn[0]) % TURN.length];
+        const own = !!TWO_HANDED_MOVES[act.anim];
+        // with the bow the one-handed attacks are one move: draw, then loose on the impact frame
+        if (this.weaponId === 'bow' && act.kind !== 'parry' && !own) { frame = act.impacted ? 'thrust_1' : 'thrust_0'; frameDir = null; }
         // a little lunge towards the target on the hit frames
-        if (act.kind !== 'spin' && act.kind !== 'parry' && act.impacted) offZ = 0.18 * Math.max(0, 1 - (act.t - act.impactAt) / 0.2);
+        const lunge = a.lunge === undefined ? 0.18 : a.lunge;
+        if (act.kind !== 'spin' && act.kind !== 'parry' && act.impacted) offZ = lunge * Math.max(0, 1 - (act.t - act.impactAt) / 0.2);
+        // air: [from, to) frames he is off the ground (the spear vault): lifted on an arc, carried forward
+        if (a.air) {
+          let t0 = 0, t1 = 0;
+          for (let j = 0; j < a.air[1]; j++) { if (j < a.air[0]) t0 += a.ms[j]; t1 += a.ms[j]; }
+          const k = (act.t * 1000 - t0) / (t1 - t0);
+          if (k > 0 && k < 1) { offY = 4 * k * (1 - k) * (a.height || 0.6); offZ = lunge * k; }
+        }
       }
     } else if (hurting) {
       frame = 'hurt_0';
@@ -531,25 +599,34 @@ export class Hero {
     let [d, flip, fd] = table[dir] || table.S;
     // a frame that is not drawn for this direction (K.O. in the back three-quarter views) borrows the nearest one
     if (!meta.frames[`${d}_${this.frame}`] && KO_FALLBACK[dir] && meta.frames[`${DRAWN[KO_FALLBACK[dir]][0]}_${this.frame}`]) [d, flip, fd] = DRAWN[KO_FALLBACK[dir]];
-    const name = `${d}_${this.frame}`;
-    const f = meta.frames[name] || meta.frames[`${d}_idle_0`];
+    // two-handed weapons have their own drawing of most frames: both hands on the spear / the bow
+    const two = meta.two && meta.two[this.weaponId];
+    const fr = (two && two[this.frame]) || this.frame;
+    let name = `${d}_${fr}`;
+    if (!meta.frames[name] && fr !== this.frame) name = `${d}_${this.frame}`;
+    if (!meta.frames[name] && two && two.idle_0) name = `${d}_${two.idle_0}`;
+    if (!meta.frames[name]) name = `${d}_idle_0`;
+    const f = meta.frames[name];
     let expr = this.tempExpr || this.baseExpr;
     if (expr === 'neutral' && this.blinkT > 0) expr = 'blink';
     const face = f.face && expr !== 'neutral' ? meta.frames[`face_${fd}_${expr}`] : null;
     const flash = this.flashTimer > 0 ? Math.ceil((this.flashTimer / 0.15) * 3) : 0;
     // weapon layer: which sprite, at the hand position stored with the frame
     let wid = this.weaponId;
-    if (wid === 'bow' && this.frame === 'thrust_0') wid = 'bowdrawn';
+    // the bow's own frames say which bow they show: arrow on the string, half drawn, drawn, loosed
+    if (wid === 'bow' && f.wv) wid = f.wv;
+    else if (wid === 'bow' && this.frame === 'thrust_0') wid = 'bowdrawn';
     const w = f.wp;
     // side views carry the weapon forward at 45 degrees; a bow tilted like that lies across the
     // legs, so it is held upright at arm's length instead (arrow direction = the way he faces)
-    const bowUp = !!w && wid === 'bow' && w[2] === 45 && (d === 'E' || d === 'W');
+    const bowUp = !!w && wid === 'bow' && !f.wv && w[2] === 45 && (d === 'E' || d === 'W');
     const wa = bowUp ? 0 : w && w[2];
     const wx = w ? w[0] + (bowUp ? 5 : 0) : 0;
     const wf = wid && w ? meta.frames[`weapon_${wid}_${wa}`] : null;
     // w[4]: the weapon stands in the ground; each one sinks in by its own depth
     const wy = w ? w[1] + (w[4] && meta.weapon.plant ? meta.weapon.plant[wid] || 0 : 0) : 0;
-    const key = `${name}|${flip}|${face ? expr : ''}|${flash}|${wf ? wid + wa : ''}`;
+    const gear = ATLAS.gear ? this.gearMask : 0;
+    const key = `${name}|${flip}|${face ? expr : ''}|${flash}|${wf ? wid + wa : ''}|${gear}`;
     if (key === this._drawn) return;
     this._drawn = key;
 
@@ -569,10 +646,17 @@ export class Hero {
     if (wf && w[3]) g.drawImage(ATLAS.img, wf.x, wf.y, wf.w, wf.h, wx - hand, wy - hand, wf.w, wf.h);
     g.drawImage(ATLAS.img, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
     if (face) g.drawImage(ATLAS.img, face.x, face.y, face.w, face.h, f.face[0], f.face[1], face.w, face.h);
+    // gear: each piece has an overlay for this very frame (already cut where the body covers it)
+    for (let i = 0; gear >> i; i++) {
+      if (!(gear & (1 << i))) continue;
+      const at = ATLAS.gear.frames[GEAR_IDS[i]][name];
+      if (at) g.drawImage(ATLAS.gear.img, at[0], at[1], CELL_W, CELL_H, 0, 0, CELL_W, CELL_H);
+    }
     if (wf && !w[3]) {
       g.drawImage(ATLAS.img, wf.x, wf.y, wf.w, wf.h, wx - hand, wy - hand, wf.w, wf.h);
       g.fillStyle = meta.weapon.skin; // the hand closes over the grip
       g.fillRect(w[0], w[1], 2, 2);
+      if (f.h2) g.fillRect(f.h2[0], f.h2[1], 2, 2); // and so does the second hand of a two-handed grip
     }
     if (flash) {
       g.setTransform(1, 0, 0, 1, 0, 0);

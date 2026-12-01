@@ -1353,16 +1353,24 @@ function decorate(group) {
 // =================================================================================================
 // ZONE
 // =================================================================================================
-// docs/forest-plan.md: one option per battle is picked at random.
-const ENCOUNTERS = [
-  [['thornling', 'puffcap'], ['thornling', 'thornling']],
-  [['stumpkin'], ['nightwing', 'thornling']],
-  [['puffcap', 'nightwing', 'thornling'], ['stumpkin', 'thornling']],
-  [['stumpkin', 'puffcap'], ['nightwing', 'nightwing', 'puffcap']],
-  [['stumpkin', 'nightwing', 'thornling'], ['puffcap', 'stumpkin', 'nightwing']],
-  [['stumpkin', 'stumpkin', 'puffcap'], ['nightwing', 'stumpkin', 'thornling']],
+// Hand-made groups (src/battle.js pickEncounter; the rules are in zones/plains.js above GROUPS).
+// Wisps only come out at night (night: true); by day those groups are skipped. Names: i18n 'grp.forest.<id>'.
+const GROUPS = [
+  { id: 'thornPatch', tier: 1, ids: ['thornling', 'thornling'] },             // spine volleys go through a guard: DODGE practice
+  { id: 'mushroomMedic', tier: 1, ids: ['thornling', 'puffcap'] },            // a healer: kill it first
+  { id: 'nightFlight', tier: 1, ids: ['nightwing', 'thornling'] },            // feint dives: wait for the real swoop
+  { id: 'willOWisp', tier: 1, ids: ['thornling', 'wisp'], night: true },      // elusive: only perfect presses hurt it
+  { id: 'stumpWall', tier: 2, ids: ['puffcap', 'thornling', 'stumpkin'], guard: 2 }, // the armoured stump shields the healer: Lunge through it
+  { id: 'barkAmbush', tier: 2, ids: ['nightwing', 'stumpkin'], opener: [1] }, // Bark Slam on turn one: Cleave to stagger
+  { id: 'talonFlock', tier: 2, ids: ['nightwing', 'puffcap', 'nightwing'] },  // two divers kept topped up: medic first, then defend
+  { id: 'wispDance', tier: 2, ids: ['wisp', 'wisp'], night: true },           // two elusive flames: patience and perfect presses
+  { id: 'groveKeepers', tier: 3, ids: ['stumpkin', 'puffcap', 'stumpkin'] },  // two armoured stumps and their medic: kill order matters
+  { id: 'thornHedge', tier: 3, ids: ['thornling', 'thornling', 'stumpkin'], guard: 2 }, // a wall of bark, needles behind: break it or go wide
+  { id: 'rootAmbush', tier: 3, ids: ['puffcap', 'nightwing', 'stumpkin'], opener: [2] }, // a slam to stagger while the medic heals
+  { id: 'midnightCourt', tier: 3, ids: ['wisp', 'puffcap', 'stumpkin'], guard: 2, night: true }, // the stump guards the flame and the healer
+  { id: 'wardenAlone', tier: 'boss', ids: ['warden'] },
+  { id: 'wardenHerd', tier: 'boss', ids: ['puffcap', 'warden', 'thornling'] }, // he comes with a medic and a thornling
 ];
-const WISP_CHANCE = 0.7; // at night: how often one slot of a battle becomes a Wisp
 
 export default {
   id: 'forest',
@@ -1375,19 +1383,8 @@ export default {
   // procedural land: a new one every run, and the hero walks on between fights (src/battle.js)
   newLand: (seed) => resetLand(seed),
   travel,
-  battles: 6,
-  encounter(n) {
-    const row = ENCOUNTERS[Math.max(1, Math.min(ENCOUNTERS.length, n | 0)) - 1];
-    const ids = row[Math.floor(Math.random() * row.length)].slice();
-    if (isNight() && Math.random() < WISP_CHANCE) {
-      // never the only Stumpkin or the healer's last patient: swap a Thornling or Nightwing if there is one
-      let i = ids.findIndex((id) => id === 'thornling');
-      if (i < 0) i = ids.findIndex((id) => id === 'nightwing');
-      if (i < 0 && ids.length > 1) i = ids.length - 1;
-      if (i >= 0) ids[i] = 'wisp';
-    }
-    return ids;
-  },
+  battles: 4, // + the boss (battle 5)
+  groups: GROUPS,
   boss: 'warden',
   enemies: { puffcap, thornling, nightwing, stumpkin, wisp, warden },
 };

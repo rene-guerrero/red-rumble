@@ -349,7 +349,7 @@ function nightwing(p) {
   hd.poly([[hx - 9, hy - 2], [hx - 10, hy - 10], [hx - 3, hy - 6]], "f")
   hd.poly([[hx + 9, hy - 2], [hx + 11, hy - 10], [hx + 3, hy - 6]], "f")
   hd.rim("f", "j", "F")
-  const eL = [hx - 5, hy + 0.5, 2.7], eR = [hx + 2.5, hy + 0.5, 3.3]
+  const eL = [hx - 5.5, hy + 0.5, 3], eR = [hx + 3.5, hy + 0.5, 3] // both eyes the same size
   fill(hd, (x, y) => {
     if (hd.get(x, y) === ".") return null
     for (const [ex, ey, r] of [eL, eR]) {
@@ -376,7 +376,7 @@ function nightwing(p) {
     if (eyes === "shut") { const sd = ex < hx - 1 ? 1 : -1; hd.line(ex - sd * 2, ey - 2, ex + sd * 1, ey, "F"); hd.line(ex + sd * 1, ey, ex - sd * 2, ey + 2, "F") } // > <
     else if (eyes !== "wide") hd.set(Math.round(ex - 1.4), Math.round(ey - 1.2), "W")
   }
-  hd.grid(hx - 3, hy + 2, ["oo.", "oQ.", ".Q."])
+  hd.grid(hx - 2, hy + 2, ["oo.", "oQ.", ".Q."]) // centred between the eyes
   b.over(hd, "F")
   if (front) b.over(wings, "F")
   b.outline("k")

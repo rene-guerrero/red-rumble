@@ -23,6 +23,31 @@ function sparkleTex() {
   return SPARKLE_TEX;
 }
 
+// a spinning pixel coin (same pixel size as the sprites): 4 frames, full face -> edge-on -> full face
+const COIN_ROWS = [
+  ['.oooo.', 'ollgdo', 'olggdo', 'olggdo', 'oggddo', '.oooo.'],
+  ['.oo.', 'olgo', 'olgo', 'olgo', 'ogdo', '.oo.'],
+  ['oo', 'lo', 'go', 'go', 'do', 'oo'],
+];
+const COIN_PAL = { o: '#5a3412', l: '#fff1a0', g: '#f4bf3a', d: '#c47d1a' };
+let COIN_TEX = null;
+function coinTex() {
+  if (COIN_TEX) return COIN_TEX;
+  COIN_TEX = COIN_ROWS.map((rows) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 6;
+    const g = c.getContext('2d'), x0 = (6 - rows[0].length) >> 1;
+    rows.forEach((r, y) => [...r].forEach((ch, x) => { if (COIN_PAL[ch]) { g.fillStyle = COIN_PAL[ch]; g.fillRect(x0 + x, y, 1, 1); } }));
+    const tx = new THREE.CanvasTexture(c);
+    tx.magFilter = tx.minFilter = THREE.NearestFilter;
+    tx.generateMipmaps = false;
+    tx.colorSpace = THREE.SRGBColorSpace;
+    return tx;
+  });
+  return COIN_TEX;
+}
+const COIN_SPIN = [0, 1, 2, 1]; // frame order of one turn
+
 const WHITE = new THREE.Color(1, 1, 1);
 
 export class FX {
@@ -40,6 +65,56 @@ export class FX {
     this.shards = [];
     this.shardPool = [];
     this._v = new THREE.Vector3();
+    this.coinList = [];
+    this.coinPool = [];
+  }
+
+  /**
+   * count coins pop out of pos, bounce on the ground, then fly to target() (a function giving a world point,
+   * e.g. the hero) one after the other; onPick(i) runs as each one is picked up (the coin sound).
+   */
+  coins(pos, count, target, onPick) {
+    const tex = coinTex();
+    for (let i = 0; i < count; i++) {
+      const c = this.coinPool.pop() || new THREE.Sprite(new THREE.SpriteMaterial({ map: tex[0], transparent: true, alphaTest: 0.5, fog: true }));
+      c.position.copy(pos);
+      c.scale.setScalar(6 * ART_PX);
+      c.visible = true;
+      if (!c.parent) this.scene.add(c);
+      const a = Math.random() * Math.PI * 2, sp = 1.6 + Math.random() * 1.8;
+      c.userData = { vel: new THREE.Vector3(Math.cos(a) * sp, 5 + Math.random() * 3, Math.sin(a) * sp * 0.6), t: 0,
+        home: 0.75 + i * 0.07 + Math.random() * 0.12, spin: Math.random() * 4, target, onPick, i, from: null };
+      this.coinList.push(c);
+    }
+  }
+  _updateCoins(dt) {
+    const tex = COIN_TEX;
+    for (let i = this.coinList.length - 1; i >= 0; i--) {
+      const c = this.coinList[i], d = c.userData;
+      d.t += dt;
+      d.spin += dt * 10;
+      c.material.map = tex[COIN_SPIN[Math.floor(d.spin) % 4]];
+      if (d.t < d.home) {
+        // tossed out: gravity and a couple of bounces
+        d.vel.y -= 22 * dt;
+        c.position.addScaledVector(d.vel, dt);
+        if (c.position.y < 0.2) { c.position.y = 0.2; d.vel.y = Math.abs(d.vel.y) * 0.45; d.vel.x *= 0.6; d.vel.z *= 0.6; }
+      } else {
+        // picked up: it speeds toward the target
+        if (!d.from) { d.from = c.position.clone(); d.k = 0; }
+        d.k = Math.min(1, d.k + dt * (2.2 + d.k * 6));
+        const to = d.target();
+        c.position.lerpVectors(d.from, to, d.k * d.k);
+        c.position.y += Math.sin(d.k * Math.PI) * 0.8;
+        if (d.k >= 1) {
+          c.visible = false;
+          this.coinList.splice(i, 1);
+          this.coinPool.push(c);
+          d.onPick?.(d.i);
+          this.burst(to, new THREE.Color(1, 0.9, 0.4), 2, 2, true);
+        }
+      }
+    }
   }
 
   /** count pixel squares thrown from pos; small = 1-2 px ones instead of 2-3 px */
@@ -287,6 +362,7 @@ export class FX {
   }
 
   update(dt) {
+    if (this.coinList.length) this._updateCoins(dt);
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       const d = p.userData;

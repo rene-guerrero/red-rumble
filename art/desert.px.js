@@ -35,6 +35,7 @@ pal({
   P: "#f3d6aa", V: "#d6ae98", Y: "#f8e2b8", z: "#c89c88", // dunes band: far lit, far shade, pyramid lit, pyramid shade
   w: "#ecbd76", M: "#cc9264", C: "#cf9550", // dunes band: middle lit, middle shade, near shade
   1: "#ffe7a0", 2: "#d2fff2", // GLOW KEYS: ruin runes, oasis glints
+  l: "#d9b487", K: "#a87c58", 3: "#8a6044", // dry riverbed clay: base, crack shade, deep crack
 })
 
 const BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
@@ -729,10 +730,200 @@ sprite("dunes", { w: 128, h: 72 }, (c) => {
   for (let y = 64; y < H; y++) for (let x = 0; x < W; x++) if (c.is(x, y, "C") && (y - 63) / 9 > bay(x, y)) c.px(x, y, "a")
 })
 
+// ---------------------------------------------------------------------------------------------
+// the walking land (src/zones/desert.js): near dunes (billboards that sink into the ground sand), dune
+// ridges and the dry riverbed (decals), red-rock mesas, plaza flagstones and an obelisk for the Sphinx
+// ---------------------------------------------------------------------------------------------
+// a dune: windward face lit (left), slip face shaded (right), the crest a light line; the lowest rows are
+// the ground's own sand "a" so it sinks into the tiled ground. No ink: it is sand on sand.
+function dune(name, w, h, peak, seed) {
+  sprite(name, { w, h }, (c) => {
+    const rnd = c.rng(seed)
+    const cx = Math.round(peak * (w - 1))
+    const top = (x) => {
+      const u = x / (w - 1)
+      // a long gentle windward rise to the crest, then a short steep slip face
+      const t = u < peak ? Math.pow(u / peak, 1.35) : Math.pow(1 - (u - peak) / (1 - peak), 0.75)
+      return Math.round(h - 1 - (h - 3) * Math.sin(t * Math.PI / 2))
+    }
+    for (let x = 0; x < w; x++) {
+      const y0 = top(x)
+      c.vline(x, y0, h - y0, "a")
+      if (x > cx) {
+        // slip face: deep shade near the crest, thinning out down the slope and towards the toe
+        const k = (x - cx) / (w - 1 - cx)
+        for (let y = y0; y < h; y++) {
+          const depth = (y - y0) / Math.max(1, h - y0)
+          const v = (1 - k) * 0.9 + 0.5 - depth * 0.95
+          if (v > bay(x, y)) c.px(x, y, v > 0.8 ? "C" : "A")
+        }
+        c.px(x, y0, "C")
+      } else {
+        // windward face: lit sand that fades into the ground's sand towards the foot (ordered dither)
+        for (let y = y0; y < h; y++) {
+          const v = 1.25 - ((y - y0) / Math.max(1, h - 1 - y0)) * 0.6 - (y / h) * 0.55
+          if (v > bay(x, y)) c.px(x, y, "b")
+        }
+        if (x > cx * 0.3) c.px(x, y0 + 1, "Y")
+        c.px(x, y0, "Y")
+      }
+      if (x === cx || x === cx - 1) c.px(x, y0, "Y")
+    }
+    // wind ripples across the windward face
+    for (let r = 0; r < 3; r++) {
+      const ry = Math.round(h * (0.5 + r * 0.15)), x0 = Math.floor(rnd() * cx * 0.3) + 2, x1 = Math.min(cx - 2, x0 + Math.floor(cx * (0.4 + rnd() * 0.3)))
+      for (let x = x0; x < x1; x++) {
+        const y = ry + Math.round(Math.sin((x + r * 5) * 0.35))
+        if (c.is(x, y, "ab") && c.is(x, y - 3, "abY")) { c.px(x, y, "A"); c.px(x, y - 1, "Y") }
+      }
+    }
+  })
+}
+dune("dune_a", 112, 30, 0.66, 3)
+dune("dune_b", 72, 20, 0.6, 7)
+dune("dune_c", 160, 40, 0.7, 11)
+
+// a dune ridge seen from above: a curving crest, the shaded slip face falling away below it
+sprite("dune_ridge", { w: 96, h: 28 }, (c) => {
+  for (let x = 0; x < 96; x++) {
+    const u = x / 95, env = Math.sin(u * Math.PI)
+    const y0 = Math.round(8 + 5 * Math.sin(u * Math.PI * 1.3 + 0.4))
+    const len = Math.round(2 + 14 * env)
+    for (let j = 0; j < len; j++) {
+      const v = (1 - j / len) * (0.35 + 0.75 * env)
+      if (v > bay(x, y0 + j)) c.px(x, y0 + j, v > 0.7 ? "C" : "A")
+    }
+    if (env > 0.12) { c.px(x, y0, "b"); if (env > 0.35) c.px(x, y0 - 1, "b") }
+  }
+})
+
+// a red-rock mesa: flat cap rock, cliff faces in strata (lit left, shaded right), a talus skirt, sand at its feet
+function mesa(name, w, h, topW, seed) {
+  sprite(name, { w, h, outline: "k" }, (c) => {
+    const rnd = c.rng(seed)
+    const cx = w / 2, capY = 1, skirt = h - Math.round(h * 0.28)
+    const half = (y) => topW / 2 + (y - capY) * 0.1 + (y > skirt ? (y - skirt) * 1.25 : 0)
+    const jag = []
+    for (let y = 0; y < h; y++) jag.push(Math.round((rnd() - 0.5) * 1.6))
+    for (let y = capY; y < h; y++) {
+      const hw = Math.min(w / 2 - 1, half(y)), x0 = Math.round(cx - hw + jag[y]), x1 = Math.round(cx + hw + jag[(y + 7) % h]) - 1
+      for (let x = Math.max(0, x0); x <= Math.min(w - 1, x1); x++) {
+        const rel = (x - x0) / Math.max(1, x1 - x0)
+        let k = rel < 0.16 ? "L" : rel < 0.58 ? "I" : rel < 0.86 ? "i" : "O"
+        if (y > skirt) k = rel < 0.3 ? "I" : rel < 0.75 ? "i" : "O" // talus: rubble, mostly in shade
+        c.px(x, y, k)
+      }
+    }
+    // the cap rock: a harder, paler layer
+    for (let y = capY; y < capY + 4; y++) {
+      const hw = half(capY)
+      for (let x = Math.round(cx - hw); x < Math.round(cx + hw); x++) c.px(x, y, y === capY ? "U" : y === capY + 3 ? "t" : x < cx + hw * 0.4 ? "u" : "t")
+    }
+    // strata: bands that follow the cliff, darker on the shaded side
+    for (let y = capY + 8; y < skirt - 2; y += 5 + Math.floor(rnd() * 3)) {
+      const ph = rnd() * 6
+      for (let x = 0; x < w; x++) {
+        const yy = y + Math.round(Math.sin(x * 0.11 + ph) * 1.2)
+        if ((x * 7 + y) % 23 < 2) continue // the band breaks here and there
+        if (c.is(x, yy, "LIi")) c.px(x, yy, c.is(x, yy, "L") ? "I" : c.is(x, yy, "I") ? "i" : "O")
+      }
+    }
+    // erosion gullies down the faces
+    for (let i = 0; i < 3; i++) {
+      const gx = Math.round(cx - topW / 2 + 3 + rnd() * (topW - 6)), gy = capY + 4, gl = 3 + Math.floor(rnd() * 5)
+      for (let y = gy; y < gy + gl; y++) if (c.is(gx, y, "LIi")) c.px(gx, y, gx > cx ? "O" : "i")
+    }
+    // fallen blocks on the talus
+    for (let i = 0; i < 5; i++) {
+      const bx = Math.round(cx + (rnd() - 0.5) * (w - 16)), by = skirt + 2 + Math.floor(rnd() * Math.max(1, h - skirt - 6))
+      if (!c.is(bx, by, "*") || !c.is(bx + 2, by, "*")) continue
+      c.rect(bx, by, 3, 2, "I"); c.px(bx, by, "L"); c.hline(bx, by + 2, 3, "O")
+    }
+    mound(c, Math.round(cx - w * 0.26), h, Math.round(w * 0.2), 4); mound(c, Math.round(cx + w * 0.24), h, Math.round(w * 0.2), 3)
+  })
+}
+mesa("mesa_a", 92, 58, 54, 5)
+mesa("mesa_b", 60, 40, 30, 9)
+
+// mud cracks: nearest-two-cells net (the cracks are where two plates meet)
+function crackAt(cells, x, y, wrap = 0) {
+  let d1 = 1e9, d2 = 1e9
+  for (const [px, py] of cells) for (const ox of wrap ? [-wrap, 0, wrap] : [0]) {
+    const d = Math.hypot(x - px - ox, (y - py) * 1.3)
+    if (d < d1) { d2 = d1; d1 = d } else if (d < d2) d2 = d
+  }
+  return d2 - d1
+}
+// the dry riverbed: a strip of cracked clay that tiles left-right (like the path), sandy banks on both edges
+sprite("riverbed", { w: 64, h: 34 }, (c) => {
+  const T = Math.PI * 2 / 64
+  const tops = [], bots = []
+  for (let x = 0; x < 64; x++) {
+    const top = 4 + Math.round(1.6 * Math.sin(x * T * 2) + Math.sin(x * T * 5 + 1))
+    const bot = 29 + Math.round(1.6 * Math.sin(x * T * 3 + 2) + Math.sin(x * T * 4))
+    tops.push(top); bots.push(bot)
+    c.vline(x, top, bot - top + 1, "l")
+    c.px(x, top, "K"); c.px(x, top + 1, "K"); c.px(x, bot, "A"); c.px(x, top - 1, "A"); c.px(x, bot + 1, "b")
+  }
+  const cells = [[4, 12], [13, 9], [22, 14], [31, 10], [41, 13], [50, 9], [58, 14], [8, 22], [18, 24], [27, 21], [37, 24], [46, 21], [55, 24]]
+  for (let x = 0; x < 64; x++) for (let y = tops[x] + 2; y < bots[x]; y++) {
+    const d = crackAt(cells, x, y, 64)
+    if (d < 1.1) c.px(x, y, d < 0.5 ? "3" : "K")
+  }
+  // the plates curl up: a lit lip just under each crack
+  for (let x = 0; x < 64; x++) for (let y = tops[x] + 3; y < bots[x]; y++) if (c.is(x, y, "l") && c.is(x, y - 1, "3K")) c.px(x, y, "U")
+  for (const [x, y] of [[10, 17], [35, 7], [47, 26], [59, 18], [24, 27]]) { c.px(x, y, "L"); c.px(x + 1, y, "I"); c.px(x + 1, y + 1, "3") }
+})
+// a patch of cracked hardpan (no tiling)
+sprite("cracks", { w: 44, h: 22 }, (c) => {
+  const cells = [[6, 6], [16, 4], [27, 7], [37, 5], [10, 14], [21, 15], [32, 13], [41, 15], [15, 20], [28, 20]]
+  for (let y = 0; y < 22; y++) for (let x = 0; x < 44; x++) {
+    const e = Math.hypot((x - 21.5) / 22, (y - 10.5) / 11)
+    if (e > 1 || (e > 0.72 && (e - 0.72) * 3.6 > bay(x, y))) continue
+    c.px(x, y, crackAt(cells, x, y) < 0.6 ? "K" : "l")
+  }
+  for (let y = 1; y < 22; y++) for (let x = 0; x < 44; x++) if (c.is(x, y, "l") && c.is(x, y - 1, "K")) c.px(x, y, "U")
+})
+
+// sandstone flagstones of a buried plaza: slabs in rows with offset joints, a few cracks, sand drifting in
+sprite("flagstones", { w: 64, h: 32 }, (c) => {
+  for (const [y0, hh, off] of [[0, 10, 0], [10, 11, 7], [21, 11, 3]]) {
+    for (let x0 = -off, n = 0; x0 < 64; n++) {
+      const sw = 12 + ((n * 7 + y0) % 3) * 3
+      for (let y = y0; y < y0 + hh; y++) for (let x = Math.max(0, x0); x < Math.min(64, x0 + sw); x++) {
+        const right = x === x0 + sw - 1, bottom = y === y0 + hh - 1
+        c.px(x, y, right || bottom ? "t" : y === y0 || x === x0 ? "U" : "u")
+      }
+      x0 += sw
+    }
+  }
+  c.line(8, 2, 13, 8, "t"); c.line(40, 13, 44, 19, "t"); c.line(44, 19, 48, 20, "t"); c.line(22, 24, 26, 30, "t")
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 64; x++) {
+    const d = Math.min(Math.hypot(x - 2, y - 30) / 11, Math.hypot(x - 61, y - 1) / 10, Math.hypot(x - 33, y - 17) / 5)
+    if (d < 1 && (1 - d) * 1.4 > bay(x, y)) c.px(x, y, d < 0.5 ? "a" : "b")
+  }
+})
+
+// an obelisk with a snapped tip, gold runes down its face
+sprite("obelisk", { w: 16, h: 78, outline: "k" }, (c) => {
+  for (let y = 8; y < 70; y++) {
+    const half = 3.5 + (y - 8) / 62 * 1.5, x0 = Math.round(8 - half), x1 = Math.round(8 + half) - 1
+    for (let x = x0; x <= x1; x++) c.px(x, y, toneAt((x - x0) / Math.max(1, x1 - x0)))
+  }
+  c.poly([4, 8, 12, 8, 9, 3, 7, 3], "u"); c.poly([8, 3, 9, 3, 12, 8, 9, 8], "t"); c.hline(7, 3, 2, "Z")
+  c.px(8, 3, "_"); c.px(8, 4, "U")
+  rune(c, 6, 14, "ankh"); rune(c, 5, 22, "eye"); rune(c, 6, 28, "bird"); rune(c, 6, 35, "sun"); rune(c, 6, 41, "reed"); rune(c, 5, 47, "wave"); rune(c, 6, 52, "sq")
+  c.line(10, 56, 9, 62, "T")
+  block(c, 1, 70, 14, 4)
+  mound(c, 5, 78, 6, 4); mound(c, 12, 78, 4, 2)
+})
+glowMask("obelisk", "1", 18, 80)
+
 sheet("desert", [
   "pillar_a", "pillar_b", "pillar_c", "statue_head", "arch", "*_glow", "glow_pool_gold",
   "saguaro_*", "barrel_*", "bush_dry_*", "tumbleweed", "ribcage", "skull", "bones_s", "rock_*", "boulder",
   "pond", "palm_*", "reeds_*", "shimmer_*", "shadow", "shadow_s", "shadow_l", "footprints", "ripples_*", "path",
+  "dune_*", "mesa_*", "riverbed", "cracks", "flagstones", "obelisk",
 ], { pad: 2 })
 
 // ---------------------------------------------------------------------------------------------

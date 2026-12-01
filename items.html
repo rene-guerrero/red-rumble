@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Red Rumble – Shop catalog</title>
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/src/style.css" />
+  <style>
+    html, body { overflow: auto; touch-action: auto; height: auto; background: #2a1a16; }
+    .cat { max-width: 980px; margin: 0 auto; padding: 16px 14px 60px; color: var(--cream); text-align: left; }
+    .cat-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+    .cat h1 { font-size: var(--fs-l); color: var(--gold-l); text-shadow: var(--ol2); margin: 0; }
+    .cat .sub { font-size: var(--fs-s); color: var(--cream-d); margin-bottom: 18px; }
+    .cat a { color: var(--gold-l); }
+    .langs { display: flex; gap: 6px; }
+    .langs button { font: inherit; font-size: var(--fs-s); padding: 4px 10px 2px; background: #4a2f27; color: var(--cream); border: 2px solid var(--ink); border-radius: 4px; cursor: pointer; }
+    .langs button.on { background: var(--gold); color: var(--ink); }
+    .group { margin: 22px 0 0; }
+    .group h2 { font-size: var(--fs-m); color: var(--gold-l); text-shadow: var(--ol1); margin: 0 0 4px; }
+    .group .gnote { font-size: var(--fs-s); color: var(--cream-d); margin-bottom: 6px; }
+    /* the same tray + cards + price tags + tooltip as the game's shop */
+    .tray { --card: 96px; display: flex; flex-wrap: wrap; gap: 48px 18px; padding: 40px 20px 30px; background: #2a1a16; border-radius: 10px;
+      box-shadow: inset 0 0 0 2px #1c110e, inset 0 3px 0 #1c110e; position: relative; background-color: #241612; }
+    .tray .shop-slot { position: relative; }
+    .tray .shop-item { cursor: pointer; width: var(--card); height: var(--card); }
+    @media (min-width: 900px) { .tray { --card: 120px; } .tray .shop-item { --pi-s: 4; } }
+    .tray .tag { position: absolute; left: 50%; top: calc(100% + 4px); transform: translateX(-50%); font-size: 10px; color: var(--cream-d); white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <div class="cat">
+    <div class="cat-top">
+      <h1 id="title">Shop catalog</h1>
+      <div class="langs"><button data-l="en">EN</button><button data-l="es">ES</button></div>
+    </div>
+    <div class="sub" id="sub"></div>
+    <div id="groups"></div>
+  </div>
+  <script type="module" src="/src/items.js"></script>
+</body>
+</html>

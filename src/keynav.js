@@ -2,7 +2,7 @@
 // Enter (or Space) presses the highlighted one. Combat timing keys live in battle.js.
 
 // topmost first: the first visible layer owns the keyboard
-const LAYERS = ['#settings', '#confirm-new', '#pause', '#runinfo', '#relic', '#event', '#paths', '#pay', '#shop', '#choice', '#gameover', '#zoneclear', '#zones', '#gear', '#title', '#cmd-panel'];
+const LAYERS = ['#settings', '#confirm-new', '#pause', '#runinfo', '#relic', '#event', '#paths', '#pay', '#shop', '#choice', '#gameover', '#zoneclear', '#zones', '#collection', '#title', '#cmd-panel'];
 const DIRS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
 
 function activeLayer() {

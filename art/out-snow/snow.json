@@ -142,8 +142,8 @@
   },
   "crystal_a": {
    "frame": {
-    "x": 0,
-    "y": 100,
+    "x": 252,
+    "y": 0,
     "w": 30,
     "h": 34
    },
@@ -162,7 +162,7 @@
   },
   "crystal_b": {
    "frame": {
-    "x": 32,
+    "x": 0,
     "y": 100,
     "w": 22,
     "h": 24
@@ -182,7 +182,7 @@
   },
   "crystal_a_glow": {
    "frame": {
-    "x": 56,
+    "x": 24,
     "y": 100,
     "w": 42,
     "h": 40
@@ -202,7 +202,7 @@
   },
   "crystal_b_glow": {
    "frame": {
-    "x": 100,
+    "x": 68,
     "y": 100,
     "w": 34,
     "h": 30
@@ -222,7 +222,7 @@
   },
   "shard_a": {
    "frame": {
-    "x": 136,
+    "x": 104,
     "y": 100,
     "w": 13,
     "h": 17
@@ -242,7 +242,7 @@
   },
   "shard_b": {
    "frame": {
-    "x": 151,
+    "x": 119,
     "y": 100,
     "w": 16,
     "h": 10
@@ -262,7 +262,7 @@
   },
   "shard_a_glow": {
    "frame": {
-    "x": 169,
+    "x": 137,
     "y": 100,
     "w": 23,
     "h": 22
@@ -282,8 +282,8 @@
   },
   "icecave": {
    "frame": {
-    "x": 0,
-    "y": 142,
+    "x": 162,
+    "y": 100,
     "w": 68,
     "h": 50
    },
@@ -302,8 +302,8 @@
   },
   "waterfall": {
    "frame": {
-    "x": 70,
-    "y": 142,
+    "x": 232,
+    "y": 100,
     "w": 84,
     "h": 60
    },
@@ -322,8 +322,8 @@
   },
   "icecave_glow": {
    "frame": {
-    "x": 156,
-    "y": 142,
+    "x": 0,
+    "y": 162,
     "w": 80,
     "h": 56
    },
@@ -342,8 +342,8 @@
   },
   "shrine_glow": {
    "frame": {
-    "x": 238,
-    "y": 142,
+    "x": 82,
+    "y": 162,
     "w": 52,
     "h": 56
    },
@@ -362,8 +362,8 @@
   },
   "lantern_glow": {
    "frame": {
-    "x": 292,
-    "y": 142,
+    "x": 136,
+    "y": 162,
     "w": 32,
     "h": 39
    },
@@ -380,10 +380,70 @@
     "h": 39
    }
   },
+  "cabin_glow": {
+   "frame": {
+    "x": 170,
+    "y": 162,
+    "w": 82,
+    "h": 64
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 82,
+    "h": 64
+   },
+   "sourceSize": {
+    "w": 82,
+    "h": 64
+   }
+  },
+  "ice_spike_a_glow": {
+   "frame": {
+    "x": 254,
+    "y": 162,
+    "w": 36,
+    "h": 54
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 36,
+    "h": 54
+   },
+   "sourceSize": {
+    "w": 36,
+    "h": 54
+   }
+  },
+  "ice_spike_b_glow": {
+   "frame": {
+    "x": 292,
+    "y": 162,
+    "w": 28,
+    "h": 37
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 28,
+    "h": 37
+   },
+   "sourceSize": {
+    "w": 28,
+    "h": 37
+   }
+  },
   "glow_pool_ice": {
    "frame": {
-    "x": 326,
-    "y": 142,
+    "x": 322,
+    "y": 162,
     "w": 34,
     "h": 14
    },
@@ -402,8 +462,8 @@
   },
   "glow_pool_warm": {
    "frame": {
-    "x": 362,
-    "y": 142,
+    "x": 358,
+    "y": 162,
     "w": 40,
     "h": 16
    },
@@ -423,7 +483,7 @@
   "shrine": {
    "frame": {
     "x": 0,
-    "y": 204,
+    "y": 228,
     "w": 36,
     "h": 48
    },
@@ -443,7 +503,7 @@
   "lantern": {
    "frame": {
     "x": 38,
-    "y": 204,
+    "y": 228,
     "w": 18,
     "h": 32
    },
@@ -463,7 +523,7 @@
   "flags": {
    "frame": {
     "x": 58,
-    "y": 204,
+    "y": 228,
     "w": 132,
     "h": 36
    },
@@ -483,7 +543,7 @@
   "sled": {
    "frame": {
     "x": 192,
-    "y": 204,
+    "y": 228,
     "w": 38,
     "h": 20
    },
@@ -503,7 +563,7 @@
   "snowman": {
    "frame": {
     "x": 232,
-    "y": 204,
+    "y": 228,
     "w": 24,
     "h": 36
    },
@@ -523,7 +583,7 @@
   "drift_a": {
    "frame": {
     "x": 258,
-    "y": 204,
+    "y": 228,
     "w": 46,
     "h": 13
    },
@@ -543,7 +603,7 @@
   "drift_b": {
    "frame": {
     "x": 306,
-    "y": 204,
+    "y": 228,
     "w": 28,
     "h": 9
    },
@@ -562,8 +622,8 @@
   },
   "bank": {
    "frame": {
-    "x": 0,
-    "y": 254,
+    "x": 336,
+    "y": 228,
     "w": 54,
     "h": 24
    },
@@ -582,8 +642,8 @@
   },
   "shadow": {
    "frame": {
-    "x": 56,
-    "y": 254,
+    "x": 0,
+    "y": 278,
     "w": 32,
     "h": 14
    },
@@ -602,8 +662,8 @@
   },
   "shadow_s": {
    "frame": {
-    "x": 90,
-    "y": 254,
+    "x": 34,
+    "y": 278,
     "w": 14,
     "h": 7
    },
@@ -622,8 +682,8 @@
   },
   "shadow_l": {
    "frame": {
-    "x": 106,
-    "y": 254,
+    "x": 50,
+    "y": 278,
     "w": 52,
     "h": 18
    },
@@ -642,8 +702,8 @@
   },
   "footprints": {
    "frame": {
-    "x": 160,
-    "y": 254,
+    "x": 104,
+    "y": 278,
     "w": 46,
     "h": 18
    },
@@ -662,8 +722,8 @@
   },
   "sparkle_a": {
    "frame": {
-    "x": 208,
-    "y": 254,
+    "x": 152,
+    "y": 278,
     "w": 20,
     "h": 10
    },
@@ -682,8 +742,8 @@
   },
   "sparkle_b": {
    "frame": {
-    "x": 230,
-    "y": 254,
+    "x": 174,
+    "y": 278,
     "w": 10,
     "h": 6
    },
@@ -702,8 +762,8 @@
   },
   "sled_tracks": {
    "frame": {
-    "x": 0,
-    "y": 280,
+    "x": 186,
+    "y": 278,
     "w": 64,
     "h": 10
    },
@@ -722,8 +782,8 @@
   },
   "path": {
    "frame": {
-    "x": 66,
-    "y": 280,
+    "x": 252,
+    "y": 278,
     "w": 64,
     "h": 26
    },
@@ -742,8 +802,8 @@
   },
   "flake_s": {
    "frame": {
-    "x": 132,
-    "y": 280,
+    "x": 0,
+    "y": 306,
     "w": 2,
     "h": 2
    },
@@ -762,8 +822,8 @@
   },
   "flake_m": {
    "frame": {
-    "x": 136,
-    "y": 280,
+    "x": 4,
+    "y": 306,
     "w": 3,
     "h": 3
    },
@@ -782,8 +842,8 @@
   },
   "flake_l": {
    "frame": {
-    "x": 141,
-    "y": 280,
+    "x": 9,
+    "y": 306,
     "w": 5,
     "h": 5
    },
@@ -799,6 +859,306 @@
     "w": 5,
     "h": 5
    }
+  },
+  "lake_rim": {
+   "frame": {
+    "x": 16,
+    "y": 306,
+    "w": 68,
+    "h": 44
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 68,
+    "h": 44
+   },
+   "sourceSize": {
+    "w": 68,
+    "h": 44
+   }
+  },
+  "lake_ice": {
+   "frame": {
+    "x": 86,
+    "y": 306,
+    "w": 64,
+    "h": 40
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 64,
+    "h": 40
+   },
+   "sourceSize": {
+    "w": 64,
+    "h": 40
+   }
+  },
+  "ice_stream": {
+   "frame": {
+    "x": 152,
+    "y": 306,
+    "w": 64,
+    "h": 28
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 64,
+    "h": 28
+   },
+   "sourceSize": {
+    "w": 64,
+    "h": 28
+   }
+  },
+  "ice_pond": {
+   "frame": {
+    "x": 218,
+    "y": 306,
+    "w": 46,
+    "h": 28
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 46,
+    "h": 28
+   },
+   "sourceSize": {
+    "w": 46,
+    "h": 28
+   }
+  },
+  "plank_bridge": {
+   "frame": {
+    "x": 266,
+    "y": 306,
+    "w": 30,
+    "h": 44
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 30,
+    "h": 44
+   },
+   "sourceSize": {
+    "w": 30,
+    "h": 44
+   }
+  },
+  "ice_bridge": {
+   "frame": {
+    "x": 0,
+    "y": 352,
+    "w": 32,
+    "h": 46
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 32,
+    "h": 46
+   },
+   "sourceSize": {
+    "w": 32,
+    "h": 46
+   }
+  },
+  "ice_stones": {
+   "frame": {
+    "x": 34,
+    "y": 352,
+    "w": 22,
+    "h": 44
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 22,
+    "h": 44
+   },
+   "sourceSize": {
+    "w": 22,
+    "h": 44
+   }
+  },
+  "cabin": {
+   "frame": {
+    "x": 58,
+    "y": 352,
+    "w": 66,
+    "h": 56
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 66,
+    "h": 56
+   },
+   "sourceSize": {
+    "w": 66,
+    "h": 56
+   }
+  },
+  "cairn": {
+   "frame": {
+    "x": 126,
+    "y": 352,
+    "w": 20,
+    "h": 28
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 20,
+    "h": 28
+   },
+   "sourceSize": {
+    "w": 20,
+    "h": 28
+   }
+  },
+  "signpost": {
+   "frame": {
+    "x": 148,
+    "y": 352,
+    "w": 26,
+    "h": 34
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 26,
+    "h": 34
+   },
+   "sourceSize": {
+    "w": 26,
+    "h": 34
+   }
+  },
+  "cliff_a": {
+   "frame": {
+    "x": 176,
+    "y": 352,
+    "w": 112,
+    "h": 86
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 112,
+    "h": 86
+   },
+   "sourceSize": {
+    "w": 112,
+    "h": 86
+   }
+  },
+  "cliff_b": {
+   "frame": {
+    "x": 290,
+    "y": 352,
+    "w": 82,
+    "h": 66
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 82,
+    "h": 66
+   },
+   "sourceSize": {
+    "w": 82,
+    "h": 66
+   }
+  },
+  "ice_spike_a": {
+   "frame": {
+    "x": 374,
+    "y": 352,
+    "w": 24,
+    "h": 48
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 48
+   },
+   "sourceSize": {
+    "w": 24,
+    "h": 48
+   }
+  },
+  "ice_spike_b": {
+   "frame": {
+    "x": 0,
+    "y": 440,
+    "w": 18,
+    "h": 32
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 18,
+    "h": 32
+   },
+   "sourceSize": {
+    "w": 18,
+    "h": 32
+   }
+  },
+  "log": {
+   "frame": {
+    "x": 20,
+    "y": 440,
+    "w": 40,
+    "h": 16
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 40,
+    "h": 16
+   },
+   "sourceSize": {
+    "w": 40,
+    "h": 16
+   }
   }
  },
  "meta": {
@@ -806,8 +1166,8 @@
   "image": "snow.png",
   "format": "RGBA8888",
   "size": {
-   "w": 402,
-   "h": 306
+   "w": 398,
+   "h": 472
   },
   "scale": "1"
  }

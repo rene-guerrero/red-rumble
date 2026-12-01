@@ -1,5 +1,5 @@
 // Builds the zone "paintings" for the zone-travel transition: art/paintings.px.js ->
-//   public/ui/paintings/<zone>.png   192x96 each: plains, forest, desert, snow, volcano
+//   public/ui/paintings/<zone>.png   192x96 each: plains, forest, desert, snow, volcano, rift
 // Previews (upscaled) land in art/out-paintings/_preview/.
 // Run: node art/build-paintings.mjs   (or: npm run paintings)
 import { execFileSync } from 'node:child_process';
@@ -16,7 +16,7 @@ const pub = resolve(root, 'public/ui/paintings');
 execFileSync(process.execPath, [pxl, 'build', resolve(here, 'paintings.px.js'), '--out', out], { stdio: ['ignore', 'ignore', 'inherit'] });
 mkdirSync(pub, { recursive: true });
 
-const ZONES = ['plains', 'forest', 'desert', 'snow', 'volcano'];
+const ZONES = ['plains', 'forest', 'desert', 'snow', 'volcano', 'rift'];
 for (const z of ZONES) {
   const src = resolve(out, `scenes/${z}.png`);
   // sanity check the PNG header: the transition expects exactly 192x96

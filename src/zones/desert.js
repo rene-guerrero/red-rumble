@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { ease, lerp, squash, settle, front, chest, anim, rootTo, recoil, fire, pick, seeded } from './kit.js';
 import { PX, loadScenery, SpriteBatch, makeGround, makeSky, makeHills } from './scenery.js';
 import { loadSpriteSheet, spriteEnemy, spriteLayer, spriteProp } from './sprite-enemy.js';
-import { getDaytime } from '../daytime.js';
+import { DAY, getDaytime } from '../daytime.js';
 
 const SHEET = 'desert-enemies', BOSS = 'sphinx';
 for (const n of [SHEET, BOSS]) loadSpriteSheet(n);
@@ -607,109 +607,533 @@ const sphinx = {
 };
 
 // =================================================================================================
-// ARENA DECORATION – all pixel art (art/desert.px.js -> public/sprites/desert*.png)
+// ARENA DECORATION – all pixel art (art/desert.px.js -> public/sprites/desert*.png, npm run desert)
 // =================================================================================================
-// Nothing may stand on the fight or between it and the cameras (same rules as the forest).
-const PATH_Z = -8.6, OASIS = [-15.5, -6.5];
-function blocked(x, z, tall) {
-  if (x > -5.2 && x < 6.2 && z > -6.2 && z < 5.6) return true; // the fight
-  if (x > -3.8 && x < 2.4 && z >= 3 && z < 14) return true; // title camera -> hero
-  if (Math.abs(z - PATH_Z) < 1.0) return true; // the caravan path
-  if (Math.hypot(x - OASIS[0], z - OASIS[1]) < 3.2) return true; // the oasis
-  if (!tall) return false;
-  if (z > 5) return true;
-  if (z > -7 && Math.abs(x - 0.5) < 8.5) return true;
+// A desert you walk across, like the Plains and the Forest (src/zones/plains.js, forest.js): a row of strips
+// (CHUNK deep) along a winding caravan trail into the distance (-z), generated from a seed, a new one every
+// run. Between fights the hero walks on: every strip slides towards the camera, the ones behind are dropped
+// and fresh ones are made far ahead, in the heat haze (zone.travel, src/battle.js). Each strip picks a mood
+// (open dunes / rocky mesa / ruins / oasis), weighted by a per-run taste.
+//   - Near dunes are billboards that sink into the ground sand, dune ridges are ground decals, the far dunes
+//     band rings the horizon; red-rock mesas stand off to the sides.
+//   - A dry riverbed (wadi) follows the trail at a distance on this run's side, in long stretches that join
+//     up from strip to strip. An oasis (pond, palms, reeds) now and then beside the trail.
+//   - A warm haze: the fog colour that src/daytime.js paints is pulled towards a pale sand by day.
+//   - The Sphinx is fought on a buried plaza (flagstones, obelisks, a great arch) added to its strip.
+// Nothing may stand on the fight (hero home -0.9,3.0; enemy slots x 1..6, z -4..0; boss 0.8,-3.2), on Miro's
+// line (x = -0.9), or between the fight and the battle camera, which orbits the fight (yaw up to ~70°).
+const CHUNK = 16;            // strip depth
+const BEHIND = 2, AHEAD = 5; // strips kept behind / ahead of the fight's strip
+const WALK = 2;              // strips walked between two fights
+const TRAIL_X = 0.5;         // the trail winds around this line (the fight's middle)
+const WIDE = 66;             // strips reach this far to each side
+const H = CHUNK / 2;
+const hash = (k, salt) => seeded((land.seed ^ Math.imul(k + salt, 2654435761)) >>> 0);
+
+// the trail's x at distance u: random bends every TRAIL_STEP, some smooth, some sharp
+const TRAIL_STEP = 8;
+function trailPoint(k) {
+  const r = hash(k, 1013);
+  const swing = r() < 0.3 ? 0.4 : 1;
+  return { x: TRAIL_X + (r() - 0.5) * 6.6 * swing, sharp: r() < 0.25 };
+}
+function trailX(u) {
+  const k = Math.floor(u / TRAIL_STEP), t = u / TRAIL_STEP - k;
+  const a = trailPoint(k), b = trailPoint(k + 1);
+  const e = b.sharp ? t : (1 - Math.cos(t * Math.PI)) / 2;
+  return a.x + (b.x - a.x) * e;
+}
+// the dry riverbed: on this run's side, 12..22 units off the fight's middle, in long stretches (WADI_SEG)
+const WADI_STEP = 10, WADI_SEG = 48;
+function wadiX(u) {
+  const k = Math.floor(u / WADI_STEP), t = u / WADI_STEP - k;
+  const at = (i) => 12 + hash(i, 7331)() * 10;
+  const e = (1 - Math.cos(t * Math.PI)) / 2;
+  return TRAIL_X + land.wadi.side * (at(k) + (at(k + 1) - at(k)) * e);
+}
+const wadiOn = (u) => land.wadi.chance > 0 && hash(Math.floor(u / WADI_SEG), 4409)() < land.wadi.chance;
+
+const MOODS = {
+  //        near dunes, far dunes, ridge decals, saguaros, small cacti, rocks, boulders, mesas [min,max], ruin site, lone ruins, bushes, bones, oasis
+  dunes: { dune: 10, far: 16, ridges: 12, sag: 3, small: 6, rocks: 4, boulders: 1, mesa: [0, 2], site: 0, lone: 0.2, bush: 10, bones: 4, oasis: 0.08, cracks: 0 },
+  mesa:  { dune: 3, far: 8, ridges: 4, sag: 5, small: 10, rocks: 14, boulders: 3, mesa: [2, 5], site: 0, lone: 0.2, bush: 14, bones: 4, oasis: 0, cracks: 6 },
+  ruins: { dune: 5, far: 10, ridges: 5, sag: 3, small: 6, rocks: 6, boulders: 1, mesa: [0, 2], site: 1, lone: 1, bush: 10, bones: 3, oasis: 0.15, cracks: 1 },
+  oasis: { dune: 5, far: 10, ridges: 5, sag: 6, small: 10, rocks: 5, boulders: 1, mesa: [0, 1], site: 0.15, lone: 0.3, bush: 18, bones: 1, oasis: 1, cracks: 0 },
+};
+const MOOD_KEYS = Object.keys(MOODS);
+
+/** inside what the orbiting battle camera looks across (around the fight of this strip, or of the strip
+ *  ahead of it, where the camera stands while that one is fought), within radius r */
+function inView(x, z, r) {
+  for (const cz of [-0.8, -0.8 - CHUNK]) {
+    const dx = x - 0.1, dz = z - cz;
+    if (dz > -1.5 && dx * dx + dz * dz < r * r && Math.abs(dx) < 3 + Math.max(0, dz) * 2.75) return true;
+  }
   return false;
 }
+const onWadi = (f, x, z, pad) => f.wadi && wadiOn(f.u - z) && Math.abs(x - wadiX(f.u - z)) < 1.3 + pad;
+const onOasis = (f, x, z, pad) => f.oasis && Math.hypot((x - f.oasis.x) / 1.3, z - f.oasis.z) < f.oasis.r + pad;
+/** where nothing may stand. kind: 'tiny' (ripples, footprints), 'low' (bushes, small cacti, rocks),
+ *  'tall' (saguaros, palms, ruins), 'big' (dunes and mesas: also out of the camera's whole view) */
+function blockedIn(f, x, z, kind) {
+  if (f.plaza && kind !== 'tiny' && x > -21 && x < 23 && z > -19.5 && z < 5) return true; // the Sphinx's plaza (buildPlaza)
+  if (x > -5.6 && x < 6.6 && z > -5.8 && z < 5.6) return true;          // the fight
+  const tx = trailX(f.u - z);
+  if (Math.abs(x - tx) < (kind === 'tiny' ? 1.5 : kind === 'low' ? 1.7 : 3.2)) return true; // the trail
+  if (kind === 'tiny') return false;
+  if (x > -2.6 && x < 0.8) return true;                                  // Miro's line
+  if (x > -5 && x < 5.5 && (z > 3 || z < -5.4)) return true;           // the title camera's view of him (this strip's, the next one's)
+  if (onWadi(f, x, z, kind === 'low' ? 0.1 : 0.9)) return true;
+  if (onOasis(f, x, z, 0.4)) return true;
+  if (kind === 'low') return inView(x, z, 11); // nothing stands right in front of the orbiting camera
+  if (Math.abs(x - TRAIL_X) < 7 && z > -6.6) return true;                 // the battle view's lane
+  for (const r of f.sites) if (Math.hypot(x - r.x, z - r.z) < r.r) return true;
+  if (kind === 'big') return inView(x, z, 22) || Math.abs(x - TRAIL_X) < 10;
+  return inView(x, z, 17) || (x > -8.5 && x < 9.5 && z > -8.5 && z < 7.5); // tall: out of the orbiting camera's way
+}
 
-function buildScenery(root, s) {
-  const rnd = seeded(7731);
+/** one strip of land, centred on z = 0 of its group */
+function buildChunk(s, seed, bias, idx, plaza = false) {
+  const rnd = seeded(seed);
   const snap = (v) => Math.round(v / PX) * PX;
-  root.add(makeSky(null, { bottom: -17 }), makeHills(s.tex.dunes, { repeats: 14 }), makeGround(s.tex.ground, PX * 64 * 34));
+  const rz = () => lerp(-H, H, rnd());
+  const side = () => (rnd() < 0.5 ? -1 : 1);
+  const one = (list) => list[Math.floor(rnd() * list.length)];
+  const count = ([a, b]) => a + Math.floor(rnd() * (b - a + 1));
+  let r = rnd() * bias.reduce((a, b) => a + b, 0), mi = 0;
+  while (mi < bias.length - 1 && (r -= bias[mi]) > 0) mi++;
+  const M = MOODS[MOOD_KEYS[mi]];
+  const f = { u: idx * CHUNK, wadi: land.wadi.chance > 0, oasis: null, sites: [], plaza };
 
   const decals = new SpriteBatch(s, { depthWrite: false, renderOrder: -4 });
+  const water = new SpriteBatch(s, { depthWrite: false, renderOrder: -3 });
   const props = new SpriteBatch(s);
-  // night lights: gold runes on the ruins, glints on the oasis
   const glowGold = new SpriteBatch(s, { fog: false, depthWrite: false, renderOrder: 1, glow: { key: 0xffe7a0, color: 0xffc24a } });
   const glowWater = new SpriteBatch(s, { fog: false, depthWrite: false, renderOrder: 1, glow: { key: 0xd2fff2, color: 0x7ff0dc } });
-  // heat shimmer: drawn late, never hides what is behind it
-  const heat = new SpriteBatch(s, { depthWrite: false, renderOrder: 2 });
-  const flat = (name, x, z, o) => decals.add(name, snap(x), 0.01, snap(z), { mode: 'flat', ...o });
+  const heat = new SpriteBatch(s, { depthWrite: false, renderOrder: 2 }); // heat shimmer: drawn late, by day
+  const flat = (b, name, x, z, o = {}) => b.add(name, snap(x), o.y ?? 0.01, snap(z), { mode: 'flat', ...o });
   const taken = [];
-  const free = (x, z, r) => !taken.some((t) => Math.hypot(t[0] - x, t[1] - z) < t[2] + r);
+  const free = (x, z, rr) => !taken.some((t) => Math.hypot(t[0] - x, t[1] - z) < t[2] + rr);
+  const blocked = (x, z, kind) => blockedIn(f, x, z, kind);
+  const shadow = (x, z, w) => flat(decals, w < 0.6 ? 'shadow_s' : w > 1.4 ? 'shadow_l' : 'shadow', x + 0.15, z + 0.08, { scale: w > 1.4 ? w / 2.2 : w < 0.6 ? 1 : w });
 
-  // ---- the caravan path and its footprints ----
-  const TILE = PX * 64;
-  for (let i = -9; i <= 9; i++) flat('path', i * TILE, PATH_Z);
-  for (const x of [-11, -6.5, -2, 3.5, 8, 13]) flat('footprints', x, PATH_Z + 0.2);
-
-  // ---- the oasis: pond, palms, reeds (water glints at night) ----
-  decals.add('pond', snap(OASIS[0]), 0.012, snap(OASIS[1]), { mode: 'flat', frames: 4, fps: 3 });
-  glowWater.add('pond', snap(OASIS[0]), 0.016, snap(OASIS[1]), { mode: 'flat', frames: 4, fps: 3 });
-  glowWater.add('pond_glow', snap(OASIS[0]), 0.018, snap(OASIS[1]), { mode: 'flat' });
-  for (const [n, dx, dz] of [['palm_a', -2.4, -1.2], ['palm_b', 2.2, -1.6], ['palm_c', 0.4, -2.6], ['reeds_a', -1.6, 1.0], ['reeds_b', 1.8, 0.8]]) {
-    props.add(n, OASIS[0] + dx, 0, OASIS[1] + dz, n.startsWith('palm') ? { sway: 1 } : { sway: 0.8 });
-    if (n.startsWith('palm')) flat('shadow_l', OASIS[0] + dx + 0.3, OASIS[1] + dz + 0.1);
+  // ---- an oasis beside the trail (picked first: everything else keeps off it) ----
+  if (rnd() < M.oasis && !plaza) {
+    for (let tries = 0; tries < 12 && !f.oasis; tries++) {
+      const z = lerp(-H + 3.5, H - 3.5, rnd()), x = TRAIL_X + side() * lerp(11, 22, rnd());
+      if (Math.abs(x - trailX(f.u - z)) < 7 || onWadi(f, x, z, 4) || inView(x, z, 15)) continue;
+      f.oasis = { x, z, r: 3.1 };
+    }
+  }
+  // ---- a ruin site: a stretch of buried plaza with broken columns, an arch, a head, an obelisk ----
+  if (rnd() < M.site && !plaza) {
+    for (let tries = 0; tries < 12; tries++) {
+      const x = TRAIL_X + side() * lerp(12, 30, rnd()), z = lerp(-H + 2, H - 2, rnd());
+      if (Math.abs(x - trailX(f.u - z)) < 8 || onWadi(f, x, z, 5) || onOasis(f, x, z, 6) || inView(x, z, 14)) continue;
+      f.site = { x, z };
+      break;
+    }
   }
 
-  // ---- ruins: pillars, a statue head, an arch (runes glow gold at night) ----
-  const ruin = (name, x, z, r) => {
-    if (blocked(x, z, true) || !free(x, z, r)) return false;
+  // ---- the caravan trail (overlapping tiles follow the bends), footprints and hoof marks on it ----
+  for (let z = -H; z < H; z += PX * 64 * 0.3) {
+    const x = trailX(f.u - z), slope = trailX(f.u - z - 0.5) - trailX(f.u - z + 0.5);
+    flat(decals, 'path', x, z, { yaw: Math.PI / 2 + Math.atan2(slope, 1) });
+  }
+  for (let i = 0, n = Math.floor(rnd() * 3); i < n; i++) {
+    const z = rz(), x = trailX(f.u - z) + (rnd() - 0.5) * 1.2, slope = trailX(f.u - z - 0.5) - trailX(f.u - z + 0.5);
+    flat(decals, 'footprints', x, z, { yaw: Math.PI / 2 + Math.atan2(slope, 1) + 0.4, y: 0.012 });
+  }
+
+  // ---- the dry riverbed (tiles at fixed distances up the wadi, so they line up with the next strip's) ----
+  const STEP = PX * 64 * 0.45;
+  if (f.wadi) {
+    const u0 = Math.ceil((f.u - H) / STEP) * STEP;
+    for (let u = u0; u < f.u + H; u += STEP) {
+      if (!wadiOn(u)) continue;
+      if (plaza && f.u - u > -19.5 && f.u - u < 5 && Math.abs(wadiX(u)) < 24) continue; // the sand has buried it under the plaza
+      const z = f.u - u, x = wadiX(u), slope = wadiX(u - 0.5) - wadiX(u + 0.5);
+      flat(decals, 'riverbed', x, z, { yaw: Math.PI / 2 + Math.atan2(slope, 1), y: 0.008 });
+      // its banks: dry bushes, stones, the odd bleached bone
+      for (const sd of [-1, 1]) {
+        if (rnd() > 0.45) continue;
+        const bx = x + sd * lerp(1.6, 2.6, rnd()), bz = z + (rnd() - 0.5) * STEP;
+        if (blocked(bx, bz, 'low') || !free(bx, bz, 0.5)) continue;
+        const k = rnd();
+        props.add(k < 0.45 ? one(['bush_dry_a', 'bush_dry_b']) : k < 0.8 ? one(['rock_a', 'rock_b']) : one(['bones_s', 'skull']), bx, 0, bz, k < 0.45 ? { sway: 0.6 } : {});
+        if (k >= 0.45) shadow(bx, bz, 0.5);
+        taken.push([bx, bz, 0.5]);
+      }
+      // ...and stones on the bed itself
+      if (rnd() < 0.25) props.add('rock_b', x + (rnd() - 0.5) * 1.4, 0, z);
+    }
+  }
+
+  // ---- the oasis: pond (glints at night), palms leaning over it, reeds ----
+  if (f.oasis) {
+    const { x: ox, z: oz } = f.oasis;
+    flat(water, 'pond', ox, oz, { frames: 4, fps: 3, y: 0.012, scale: 1.3 });
+    glowWater.add('pond', snap(ox), 0.016, snap(oz), { mode: 'flat', frames: 4, fps: 3, scale: 1.3 });
+    glowWater.add('pond_glow', snap(ox), 0.018, snap(oz), { mode: 'flat', scale: 1.3 });
+    flat(decals, 'ripples_b', ox + 3.6, oz + 2.2); flat(decals, 'ripples_a', ox - 4.2, oz - 2.4);
+    const n = 3 + Math.floor(rnd() * 3);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + rnd() * 0.8, rr = lerp(3.5, 4.6, rnd());
+      const x = ox + Math.cos(a) * rr * 1.3, z = oz + Math.sin(a) * rr * 0.9;
+      if (blockedIn({ ...f, oasis: null }, x, z, 'tall')) continue;
+      const name = one(['palm_a', 'palm_b', 'palm_a', 'palm_c']);
+      props.add(name, x, 0, z, { sway: 1 });
+      shadow(x + 0.3, z, 2.2);
+      taken.push([x, z, 1]);
+    }
+    for (let i = 0; i < 10; i++) {
+      const a = rnd() * Math.PI * 2, x = ox + Math.cos(a) * 2.9 * 1.3, z = oz + Math.sin(a) * 2.0;
+      if (!blockedIn({ ...f, oasis: null }, x, z, 'low')) props.add(rnd() < 0.6 ? 'reeds_a' : 'reeds_b', x, 0, z, { sway: 0.8 });
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = rnd() * Math.PI * 2, rr = lerp(4.5, 7, rnd()), x = ox + Math.cos(a) * rr * 1.3, z = oz + Math.sin(a) * rr;
+      if (blockedIn({ ...f, oasis: null }, x, z, 'low') || !free(x, z, 0.5)) continue;
+      props.add(one(['bush_dry_a', 'barrel_a', 'barrel_b', 'saguaro_c', 'bush_dry_a']), x, 0, z);
+      taken.push([x, z, 0.5]);
+    }
+    taken.push([ox, oz, 4.2]);
+  }
+
+  // ---- ruins: gold runes glow at night, a pool of light on the sand under each ----
+  const RUIN = { pillar_a: 1, pillar_b: 1, pillar_c: 1.2, statue_head: 1.6, arch: 2, obelisk: 0.7 };
+  const ruin = (name, x, z, check = true) => {
+    const rr = RUIN[name];
+    if (check && (blocked(x, z, 'tall') || !free(x, z, rr))) return false;
     props.add(name, x, 0, z);
     glowGold.add(name + '_glow', x, 0, z + 0.03);
-    glowGold.add('glow_pool_gold', snap(x), 0.02, snap(z + 0.15), { mode: 'flat' });
-    flat('shadow', x + 0.2, z + 0.1, { scale: r });
-    taken.push([x, z, r]);
+    glowGold.add('glow_pool_gold', snap(x), 0.02, snap(z + 0.15), { mode: 'flat', scale: rr });
+    shadow(x + 0.1, z, rr * 1.3);
+    taken.push([x, z, rr]);
     return true;
   };
-  for (const [n, x, z, r] of [['pillar_a', -9.6, -10.4, 1], ['pillar_b', -7.2, -11.2, 1], ['arch', 0.6, -14.2, 1.8], ['pillar_a', 6.8, -11.4, 1],
-    ['pillar_c', 9.4, -10.2, 1], ['statue_head', 11.8, -6.4, 1.6], ['pillar_b', -12.2, -2.4, 1], ['pillar_c', 13.6, 1.4, 1]]) ruin(n, x, z, r);
-  const RUINS = [['pillar_a', 1], ['pillar_b', 1], ['pillar_c', 1], ['statue_head', 1.6]];
-  for (let n = 0, tries = 0; n < 14 && tries < 400; tries++) {
-    const [name, r] = RUINS[Math.floor(rnd() * RUINS.length)];
-    if (ruin(name, lerp(-36, 36, rnd()), lerp(-30, -12, rnd()), r)) n++;
+  if (f.site) {
+    const { x: sx, z: sz } = f.site;
+    // the plaza floor, half lost under the sand
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 1; j++) {
+      if (rnd() < 0.35 || Math.abs(i) + Math.abs(j) > 3) continue;
+      const x = sx + i * PX * 64, z = sz + j * PX * 32;
+      if (!blocked(x, z, 'low')) flat(decals, 'flagstones', x, z, { y: 0.009 });
+    }
+    const list = ['arch', 'pillar_a', 'pillar_b', 'pillar_c', 'statue_head', 'obelisk', 'pillar_a', 'pillar_c'];
+    const n = 3 + Math.floor(rnd() * 4);
+    for (let i = 0, tries = 0; i < n && tries < 30; tries++) {
+      const a = rnd() * Math.PI * 2, rr = lerp(2.5, 6.5, rnd());
+      if (ruin(i === 0 && rnd() < 0.6 ? 'arch' : one(list), sx + Math.cos(a) * rr * 1.4, sz + Math.sin(a) * rr * 0.8)) i++;
+    }
+    f.sites.push({ x: sx, z: sz, r: 7.5 }); // the rest keeps off it
+  }
+  // lone ruins sticking out of the sand anywhere
+  for (let i = 0, n = rnd() < M.lone ? 1 + Math.floor(rnd() * 3) : 0, tries = 0; i < n && tries < 40; tries++) {
+    if (ruin(one(['pillar_b', 'pillar_c', 'statue_head', 'pillar_c', 'obelisk', 'pillar_a']), TRAIL_X + side() * lerp(7, 40, rnd() ** 1.2), rz())) i++;
   }
 
-  // ---- cacti, rocks, bones, dry bushes ----
-  const big = (name, x, z, r, sway) => {
-    if (blocked(x, z, true) || !free(x, z, r)) return false;
-    props.add(name, x, 0, z, sway ? { sway } : {});
-    flat(r < 0.6 ? 'shadow_s' : 'shadow', x + 0.1, z + 0.05);
-    taken.push([x, z, r]);
+  // ---- dunes: low ones near the trail, big ones further out, a belt of them at the far sides ----
+  const dune = (name, x, z, scale, kind) => {
+    const w = props.size(name, scale)[0];
+    if (blocked(x, z, kind) || !free(x, z, w * 0.32)) return false;
+    // the far side of a dune hides what is behind it: keep the near ones low and wide
+    props.add(name, x, 0, z, { scale });
+    taken.push([x, z, w * 0.32]);
     return true;
   };
-  for (const [n, x, z] of [['saguaro_a', -8.2, -4.4], ['saguaro_b', 9.6, -4.8], ['barrel_a', 7.8, 1.4], ['boulder', -9.4, 2.6],
-    ['ribcage', 8.8, -8.0], ['saguaro_c', -6.6, -7.4], ['rock_a', 6.9, -6.6], ['skull', -7.6, 4.2]]) big(n, x, z, 0.8, 0);
-  const SMALL = [['saguaro_a', 0.8], ['saguaro_b', 0.8], ['saguaro_c', 0.7], ['barrel_a', 0.5], ['barrel_b', 0.5], ['rock_a', 0.6],
-    ['rock_b', 0.4], ['boulder', 1.0], ['ribcage', 0.8], ['skull', 0.4], ['bones_s', 0.3], ['bush_dry_a', 0.5], ['bush_dry_b', 0.5]];
-  for (let n = 0, tries = 0; n < 70 && tries < 1000; tries++) {
-    const [name, r] = SMALL[Math.floor(rnd() * SMALL.length)];
-    if (big(name, lerp(-36, 36, rnd()), lerp(-32, 4.8, rnd()), r, name.startsWith('bush') ? 0.6 : 0)) n++;
+  for (let n = 0, tries = 0; n < M.dune && tries < M.dune * 15; tries++) {
+    const x = TRAIL_X + side() * lerp(8, 34, rnd() ** 1.2), z = rz();
+    const k = rnd();
+    if (k < 0.5 ? dune('dune_b', x, z, 1, 'tall') : dune('dune_a', x, z, 1, 'big')) n++;
   }
-  // tumbleweeds rolling in place at the edges
-  for (const [x, z] of [[-11, -1], [12, -2], [-17, -12], [18, -15]]) if (!blocked(x, z, false)) props.add('tumbleweed', x, 0, z, { frames: 2, fps: 3 });
-
-  // ---- ripples, heat shimmer ----
-  for (let n = 0, tries = 0; n < 80 && tries < 800; tries++) {
-    const x = lerp(-30, 30, rnd()), z = lerp(-26, 10, rnd());
-    if (blocked(x, z, false) && rnd() < 0.7) continue;
-    flat(rnd() < 0.5 ? 'ripples_a' : 'ripples_b', x, z);
+  for (let n = 0, tries = 0; n < M.far && tries < M.far * 12; tries++) {
+    const x = TRAIL_X + side() * lerp(28, WIDE, rnd()), z = rz();
+    if (dune(rnd() < 0.55 ? 'dune_c' : 'dune_a', x, z, rnd() < 0.4 ? 2 : 1, 'big')) n++;
+  }
+  // ridge lines on the sand (decals)
+  for (let n = 0, tries = 0; n < M.ridges && tries < M.ridges * 8; tries++) {
+    const x = TRAIL_X + side() * lerp(4, 46, rnd()), z = rz();
+    if (blocked(x, z, 'low')) continue;
+    flat(decals, 'dune_ridge', x, z, { scale: rnd() < 0.5 ? 1 : 2, yaw: (rnd() - 0.5) * 0.5 });
     n++;
   }
-  for (const [x, z, k] of [[-9, -12.5, 'a'], [8.5, -13, 'b'], [-1.5, -17.5, 'a'], [14, -9, 'b'], [-15, -15, 'b'], [17, -18, 'a']]) {
-    heat.add('shimmer_' + k, x, 0, z, { frames: 4, fps: 4 });
+
+  // ---- mesas: red rock buttes standing off to the sides ----
+  for (let i = 0, n = count(M.mesa), tries = 0; i < n && tries < 40; tries++) {
+    const big = rnd() < 0.5, name = big ? 'mesa_a' : 'mesa_b', scale = rnd() < 0.35 ? 2 : 1;
+    const x = TRAIL_X + side() * lerp(14, WIDE - 4, rnd()), z = rz();
+    const w = props.size(name, scale)[0];
+    if (blocked(x, z, 'big') || inView(x, z, 18 + w) || !free(x, z, w * 0.45)) continue;
+    props.add(name, x, 0, z, { scale });
+    shadow(x + 0.4, z + 0.3, w * 0.8);
+    taken.push([x, z, w * 0.45]);
+    i++;
+  }
+  for (let n = 0, tries = 0; n < M.cracks && tries < 60; tries++) {
+    const x = TRAIL_X + side() * lerp(4, 40, rnd()), z = rz();
+    if (blocked(x, z, 'low')) continue;
+    flat(decals, 'cracks', x, z, { scale: rnd() < 0.4 ? 2 : 1, yaw: Math.floor(rnd() * 2) * Math.PI });
+    n++;
   }
 
-  root.add(decals.build(), props.build(), glowGold.build(), glowWater.build(), heat.build());
+  // ---- cacti, boulders, rocks, bones, dry bushes ----
+  const thing = (name, x, z, rr, kind, o = {}) => {
+    if (blocked(x, z, kind) || !free(x, z, rr)) return false;
+    props.add(name, x, 0, z, o);
+    if (!name.startsWith('bush') && name !== 'tumbleweed') shadow(x, z, rr < 0.55 ? 0.5 : rr * 1.1); // (a rolling tumbleweed can't keep a fixed shadow)
+    taken.push([x, z, rr]);
+    return true;
+  };
+  const scatter = (n, list, kind, near = 1.8, spread = 40) => {
+    for (let k = 0, tries = 0; k < n && tries < n * 20; tries++) {
+      const [name, rr] = one(list);
+      if (thing(name, TRAIL_X + side() * lerp(near, spread, rnd() ** 1.3), rz(), rr, kind, name.startsWith('bush') ? { sway: 0.6 } : name === 'tumbleweed' ? { frames: 2, fps: 9, drift: (rnd() < 0.7 ? 1 : -1) * lerp(1.6, 3.6, rnd()), range: 52 } : {})) k++;
+    }
+  };
+  scatter(M.sag, [['saguaro_a', 0.8], ['saguaro_b', 0.7], ['saguaro_a', 0.8]], 'tall', 7);
+  scatter(M.small, [['saguaro_c', 0.4], ['barrel_a', 0.5], ['barrel_b', 0.4], ['barrel_a', 0.5]], 'low');
+  scatter(M.boulders, [['boulder', 1.2]], 'tall', 7);
+  scatter(M.rocks, [['rock_a', 0.6], ['rock_b', 0.4], ['rock_a', 0.6]], 'low');
+  scatter(M.bones, [['ribcage', 0.8], ['skull', 0.4], ['bones_s', 0.4]], 'low');
+  scatter(M.bush, [['bush_dry_a', 0.5], ['bush_dry_b', 0.4]], 'low');
+  if (rnd() < 0.5) scatter(1 + Math.floor(rnd() * 2), [['tumbleweed', 0.6]], 'low', 4, 24);
+  // the far sides, so turning the camera never shows an empty world
+  scatter(3 + Math.floor(M.sag * 0.4), [['saguaro_a', 0.8], ['saguaro_b', 0.7], ['rock_a', 0.6], ['bush_dry_a', 0.5]], 'tall', 30, WIDE);
+
+  // ---- wind ripples on the sand (and a few in the camera's lane, so it isn't bare) ----
+  for (let n = 0, tries = 0; n < 26 && tries < 200; tries++) {
+    const x = TRAIL_X + side() * lerp(1.5, 40, rnd() ** 1.4), z = rz();
+    if (blocked(x, z, 'tiny') || onWadi(f, x, z, 0.4) || onOasis(f, x, z, 0)) continue;
+    flat(decals, rnd() < 0.5 ? 'ripples_a' : 'ripples_b', x, z, { scale: rnd() < 0.3 ? 2 : 1 });
+    n++;
+  }
+  // the trail's verges: small stones, tufts of dry bush, the odd little cactus or bone
+  for (let z = -H; z < H; z += 0.7) {
+    const tx = trailX(f.u - z);
+    for (const sd of [-1, 1]) {
+      if (rnd() > 0.32) continue;
+      const x = tx + sd * lerp(1.8, 3.4, rnd()), zz = z + (rnd() - 0.5) * 0.5;
+      if (blocked(x, zz, 'low') || !free(x, zz, 0.3)) continue;
+      const k = rnd();
+      props.add(k < 0.4 ? 'rock_b' : k < 0.75 ? 'bush_dry_b' : k < 0.9 ? 'saguaro_c' : 'bones_s', x, 0, zz, k >= 0.4 && k < 0.75 ? { sway: 0.6 } : {});
+      taken.push([x, zz, 0.3]);
+    }
+  }
+
+  // ---- heat shimmer over the far sand (by day only; never near a camera) ----
+  for (let n = 0, tries = 0; n < 2 && tries < 30; tries++) {
+    const x = TRAIL_X + (rnd() - 0.5) * 40, z = rz();
+    if (inView(x, z, 26) || blocked(x, z, 'low')) continue;
+    heat.add(rnd() < 0.5 ? 'shimmer_a' : 'shimmer_b', x, 0.2, z, { frames: 4, fps: 4 });
+    n++;
+  }
+
+  const g = new THREE.Group();
+  for (const b of [decals, water, props, glowGold, glowWater]) if (b.items.length) g.add(b.build());
+  if (heat.items.length) { g.userData.heat = heat.build(); g.add(g.userData.heat); }
+  return g;
 }
+
+// ---- the Sphinx's plaza: added to the strip the boss is fought on --------------------------------------
+// A buried temple court: flagstones under the fight, obelisks flanking the Sphinx, a great broken arch behind
+// it, rows of columns and colossal heads at the sides, their runes glowing at night.
+function buildPlaza(s) {
+  const rnd = seeded(land.seed ^ 0x5f1a2a);
+  const snap = (v) => Math.round(v / PX) * PX;
+  const decals = new SpriteBatch(s, { depthWrite: false, renderOrder: -4 });
+  const props = new SpriteBatch(s);
+  const glowGold = new SpriteBatch(s, { fog: false, depthWrite: false, renderOrder: 1, glow: { key: 0xffe7a0, color: 0xffc24a } });
+  const flat = (name, x, z, o = {}) => decals.add(name, snap(x), o.y ?? 0.011, snap(z), { mode: 'flat', ...o });
+  // the court's floor: rows of flagstones, the sand taking back its edges
+  const FW = PX * 64, FD = PX * 32;
+  for (let j = -5; j <= 2; j++) for (let i = -4; i <= 4; i++) {
+    const x = 0.8 + i * FW + (j & 1 ? FW / 2 : 0), z = -3.6 + j * FD;
+    const edge = Math.hypot((x - 0.8) / 18, (z + 4) / 9);
+    if (edge > 1 || rnd() < edge * 0.9) continue;
+    flat('flagstones', x, z);
+  }
+  const piece = (name, x, z, scale = 1, sh = 1) => {
+    props.add(name, x, 0, z, { scale });
+    glowGold.add(name + '_glow', x, 0, z + 0.03, { scale });
+    glowGold.add('glow_pool_gold', snap(x), 0.02, snap(z + 0.15), { mode: 'flat', scale: sh * scale });
+    flat(sh > 1.4 ? 'shadow_l' : 'shadow', x + 0.2, z + 0.1, { scale: scale * (sh > 1.4 ? 1 : sh) });
+  };
+  // the great arch behind the Sphinx, obelisks flanking it
+  piece('arch', 0.8, -15.5, 2, 2);
+  for (const [x, z] of [[-6.4, -9.2], [8.2, -9.4], [-11.5, -13.5], [13.2, -14]]) piece('obelisk', x, z, 1, 0.8);
+  // rows of columns down both sides (whole and broken), colossal heads half sunk in the sand
+  for (const sd of [-1, 1]) {
+    for (let i = 0; i < 4; i++) {
+      const x = 0.8 + sd * (10.5 + i * 0.4), z = -6 - i * 3.6 + (rnd() - 0.5) * 0.6;
+      piece(oneOf(rnd, ['pillar_a', 'pillar_a', 'pillar_b', 'pillar_c']), x, z);
+    }
+    piece('statue_head', 0.8 + sd * 17, -8 + rnd() * 2, 2, 1.6);
+  }
+  for (const [n, x, z] of [['pillar_c', -9, -1.5], ['pillar_c', 10.4, -0.8], ['statue_head', -14, 1.5], ['pillar_b', 15, 2]]) piece(n, x, z);
+  // drifts and wind ripples over the floor
+  for (const [n, x, z] of [['ripples_a', -4, -7], ['ripples_b', 6, -8.5], ['ripples_a', 9, -2], ['dune_ridge', -8, -6], ['dune_ridge', 11, -11]]) flat(n, x, z, { y: 0.013 });
+  const g = new THREE.Group();
+  for (const b of [decals, props, glowGold]) g.add(b.build());
+  return g;
+}
+const oneOf = (rnd, list) => list[Math.floor(rnd() * list.length)];
+function bossPlaza() {
+  if (!land.s) { land.plazaPending = true; return; } // the art is still loading: as soon as it is there
+  if (!land.root?.parent || land.chunks.length <= BEHIND) return;
+  land.plaza ||= buildPlaza(land.s);
+  plazaOn(BEHIND); // a walk moves it to the strip that comes in (travel.start)
+}
+// the Sphinx calls for its plaza when it is built (its behaviour is untouched)
+const sphinxBuild = sphinx.build;
+sphinx.build = function (e, ...rest) { try { bossPlaza(); } catch (err) { console.error(err); } return sphinxBuild.call(this, e, ...rest); };
+
+// ---- the warm haze: fog and clear colour pulled towards a pale sand by day; heat shimmer only by day ---
+const HAZE = 0xf2d29a, HAZE_K = 0.42;
+let fogSet = -1;
+const mixHex = (a, b, k) => {
+  const ch = (sh) => Math.round(((a >> sh) & 255) + (((b >> sh) & 255) - ((a >> sh) & 255)) * k);
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+};
+function heatHaze(renderer, scene) {
+  const day = DAY.night.value < 0.5;
+  const fc = scene.fog?.color;
+  if (fc && fc.getHex() !== fogSet) {
+    fogSet = mixHex(fc.getHex(), HAZE, HAZE_K * (1 - DAY.night.value)); // mixed as the eye sees it (sRGB)
+    fc.setHex(fogSet);
+    if (scene.background?.isColor) scene.background.setHex(fogSet);
+  }
+  for (const g of land.chunks) if (g.userData.heat) g.userData.heat.visible = day;
+}
+
+// ---- a few long wisps of cloud, made up on the spot ----------------------------------------------------
+function cloudAtlas(rnd) {
+  const W = 256, Hh = 64, c = document.createElement('canvas');
+  c.width = W; c.height = Hh;
+  const g = c.getContext('2d');
+  const frames = {};
+  let cx = 1, cy = 1;
+  for (let n = 0; n < 6; n++) {
+    const w = 40 + Math.floor(rnd() * 50), h = 4 + Math.floor(rnd() * 4);
+    if (cx + w + 1 > W) { cx = 1; cy += 10; }
+    // thin streaks, thicker in the middle
+    for (let y = 0; y < h; y++) {
+      const half = (w / 2) * Math.sin(((y + 0.5) / h) * Math.PI) * (0.6 + rnd() * 0.4), off = (rnd() - 0.5) * w * 0.3;
+      g.fillStyle = y === h - 1 ? '#f4e2cc' : '#fffaf0';
+      g.fillRect(cx + Math.round(w / 2 - half + off), cy + y, Math.max(2, Math.round(half * 2)), 1);
+    }
+    frames['c' + n] = [cx, cy, w + 20, h];
+    cx += w + 22;
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return { atlas: tex, frames, size: [W, Hh] };
+}
+function buildClouds(rnd) {
+  if (land.clouds) { land.root.remove(land.clouds); land.clouds.geometry.dispose(); land.clouds.material.dispose(); land.cloudAtlas?.atlas.dispose(); }
+  land.cloudAtlas = cloudAtlas(rnd);
+  const b = new SpriteBatch(land.cloudAtlas, { fog: false, tilt: 0, px: 0.3, renderOrder: -8, tint: 'cloud' });
+  for (let i = 0, n = 4 + Math.floor(rnd() * 6); i < n; i++) {
+    b.add('c' + Math.floor(rnd() * 6), lerp(-90, 90, rnd()), lerp(10, 26, rnd()), lerp(-75, -98, rnd()),
+      { drift: 0.15 + rnd() * 0.3, range: 92, scale: 0.8 + rnd() * 1.2 });
+  }
+  land.clouds = b.build();
+  land.root.add(land.clouds);
+}
+
+// sky, dunes band, ground and clouds stay; the strips come and go
+const land = { s: null, root: null, ground: null, chunks: [], seed: 1, bias: [1, 1, 1, 1], next: 0, wadi: { side: 1, chance: 0 }, plaza: null };
+function disposeGroup(g) {
+  g.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+  return null;
+}
+function disposeChunk(g) {
+  land.root.remove(g);
+  if (land.plaza && land.plaza.parent === g) { g.remove(land.plaza); land.plaza = disposeGroup(land.plaza); }
+  disposeGroup(g);
+}
+// strip i (0 = the first kept, behind the camera) sits at z = (BEHIND - i) * CHUNK: behind is +z, ahead is -z
+const placeChunks = (d = 0) => land.chunks.forEach((g, i) => { g.position.z = (BEHIND - i) * CHUNK + d; });
+const nextChunk = () => {
+  const g = buildChunk(land.s, land.seed + 7919 * land.next, land.bias, land.next);
+  g.userData.idx = land.next++;
+  land.root.add(g);
+  land.chunks.push(g);
+};
+/** the plaza goes on strip i, which is made again with its middle cleared for it */
+function plazaOn(i) {
+  const old = land.chunks[i];
+  if (!old.userData.plaza) {
+    const idx = old.userData.idx;
+    const g = buildChunk(land.s, land.seed + 7919 * idx, land.bias, idx, true);
+    g.userData.idx = idx;
+    g.userData.plaza = true;
+    g.position.copy(old.position);
+    if (land.plaza.parent === old) old.remove(land.plaza);
+    disposeChunk(old);
+    land.root.add(g);
+    land.chunks[i] = g;
+  }
+  land.chunks[i].add(land.plaza);
+}
+
+/** a fresh land for a new run */
+function resetLand(seed) {
+  if (!land.s) return;
+  for (const g of land.chunks) disposeChunk(g);
+  if (land.plaza) land.plaza = disposeGroup(land.plaza);
+  land.seed = seed >>> 0;
+  buildClouds(seeded(land.seed ^ 0x51ed27));
+  const rnd = seeded(land.seed ^ 0x9e3779b9);
+  land.bias = MOOD_KEYS.map(() => 0.3 + rnd() * 1.4); // this run's taste
+  land.wadi = { side: rnd() < 0.5 ? -1 : 1, chance: rnd() < 0.7 ? lerp(0.35, 0.8, rnd()) : 0 };
+  land.chunks = [];
+  land.next = 0;
+  for (let i = 0; i <= BEHIND + AHEAD; i++) nextChunk();
+  placeChunks();
+}
+let walkBase = 0;
+/** walking on: start (adds strips far ahead), k = 0..1 along the way, end (drops the ones behind) */
+const travel = {
+  ready: () => !!land.s,
+  distance: CHUNK * WALK,
+  start() {
+    if (!land.s) return;
+    for (let i = 0; i < WALK; i++) nextChunk();
+    placeChunks();
+    // the Sphinx's plaza (built when it was) goes with the strip it will be fought on
+    if (land.plaza) plazaOn(BEHIND + WALK);
+    walkBase = land.ground.material.map.offset.y;
+  },
+  step(k) {
+    if (!land.s) return;
+    const d = k * CHUNK * WALK;
+    placeChunks(d);
+    const tex = land.ground.material.map;
+    tex.offset.y = walkBase + d / (tex.image.width * PX);
+  },
+  end() {
+    if (!land.s) return;
+    for (let i = 0; i < WALK; i++) disposeChunk(land.chunks.shift());
+    placeChunks();
+  },
+};
 
 let scenery = null; // built once, re-attached on every setupZone
 function decorate(group) {
   if (!scenery) {
     scenery = new THREE.Group();
-    const root = scenery;
-    loadScenery('desert', ['ground', 'dunes', 'path'])
-      .then((s) => buildScenery(root, s))
+    land.root = scenery;
+    loadScenery('desert', ['ground', 'dunes']) // the sky is painted per time of day: src/daytime.js
+      .then((s) => {
+        land.s = s;
+        land.ground = makeGround(s.tex.ground, PX * 64 * 56);
+        land.ground.onBeforeRender = heatHaze;
+        scenery.add(makeSky(null, { radius: 130, bottom: -24 }), makeHills(s.tex.dunes, { radius: 96, repeats: 20 }), land.ground);
+        resetLand(Math.random() * 2 ** 32);
+        if (land.plazaPending) { land.plazaPending = false; bossPlaza(); }
+      })
       .catch((err) => console.error('desert scenery failed', err));
   }
   group.add(scenery);
@@ -718,32 +1142,36 @@ function decorate(group) {
 // =================================================================================================
 // ZONE
 // =================================================================================================
-const ENCOUNTERS = [
-  [['sandskipper', 'sandskipper'], ['cactling', 'sandskipper']],
-  [['shimmer'], ['cactling', 'sandskipper']],
-  [['dunestinger', 'sandskipper'], ['shimmer', 'cactling']],
-  [['duneworm', 'sandskipper'], ['dunestinger', 'cactling']],
-  [['duneworm', 'shimmer'], ['dunestinger', 'dunestinger', 'sandskipper']],
-  [['duneworm', 'dunestinger', 'cactling'], ['shimmer', 'duneworm', 'sandskipper']],
+// Hand-made groups (src/battle.js pickEncounter; the rules are in zones/plains.js above GROUPS).
+// night: true groups only come at night, when the scorpions hunt. Names: i18n 'grp.desert.<id>'.
+const GROUPS = [
+  { id: 'skitterRush', tier: 1, ids: ['sandskipper', 'sandskipper'] },        // quick lizards act twice: lots of defending
+  { id: 'cactusPatch', tier: 1, ids: ['cactling', 'cactling'] },              // prickly: Slash / Whirl prick back, use Lunge / Cleave
+  { id: 'heatHaze', tier: 1, ids: ['shimmer'] },                              // hit it hard before it splits into mirages
+  { id: 'pricklyWall', tier: 2, ids: ['sandskipper', 'sandskipper', 'cactling'], guard: 2 }, // the cactus shields the lizards: Lunge it (Whirl pricks!)
+  { id: 'mirageTwins', tier: 2, ids: ['shimmer', 'shimmer'] },                // which one is real? two of them split
+  { id: 'wormSign', tier: 2, ids: ['cactling', 'duneworm'] },                 // the worm dives: hit the cactus while it's under
+  { id: 'stingerNest', tier: 2, ids: ['dunestinger', 'sandskipper', 'dunestinger'], vengeful: [0, 2], night: true }, // poison pair that avenge each other
+  { id: 'sandTrap', tier: 3, ids: ['shimmer', 'sandskipper', 'duneworm'] },   // mirages, a worm under the sand, a lizard that never stops
+  { id: 'twinStingers', tier: 3, ids: ['dunestinger', 'cactling', 'dunestinger'], vengeful: [0, 2] }, // kill both stingers close together
+  { id: 'oasisAmbush', tier: 3, ids: ['duneworm', 'dunestinger', 'cactling'], guard: 2 }, // a prickly bodyguard for worm and stinger
+  { id: 'nightRaid', tier: 3, ids: ['dunestinger', 'shimmer', 'dunestinger'], night: true }, // armoured, poisonous, and a mirage between them
+  { id: 'sphinxAlone', tier: 'boss', ids: ['sphinx'] },
+  { id: 'sphinxGarden', tier: 'boss', ids: ['cactling', 'sphinx', 'cactling'] }, // two prickly gardeners: Lunge and Cleave
 ];
-const NIGHT_STINGER = 0.6; // at night: how often a Sandskipper / Cactling slot becomes a Dunestinger
 
 export default {
   id: 'desert',
   name: 'Sunscorch Desert',
   theme: { grass: 0xe2b56a, grass2: 0xd7a85c, rock: 0xb08a5a, tree: 0x7aa05a, sky: 0xf4e6c8 },
-  pixelScenery: true, // decorate() brings its own ground, sky and dunes
+  pixelScenery: true, // decorate() brings its own ground, sky and dunes band
   decorate,
-  battles: 6,
-  encounter(n) {
-    const row = ENCOUNTERS[Math.max(1, Math.min(ENCOUNTERS.length, n | 0)) - 1];
-    const ids = row[Math.floor(Math.random() * row.length)].slice();
-    if (isNight() && Math.random() < NIGHT_STINGER) {
-      const i = ids.findIndex((id) => id === 'sandskipper' || id === 'cactling');
-      if (i >= 0) ids[i] = 'dunestinger';
-    }
-    return ids;
-  },
+  fog: [30, 98], // a warm heat haze, but the trail still reads far into the distance
+  // procedural land: a new one every run, and the hero walks on between fights (src/battle.js)
+  newLand: (seed) => resetLand(seed),
+  travel,
+  battles: 4, // + the boss (battle 5)
+  groups: GROUPS,
   boss: 'sphinx',
   enemies: { sandskipper, dunestinger, cactling, shimmer, duneworm, sphinx },
 };

@@ -326,7 +326,7 @@ export function applyDaytime(scene, world, zone) {
     if (night.group.parent !== world.decor) world.decor.add(night.group);
     night.group.visible = true;
     night.moon.material.opacity = THREE.MathUtils.smoothstep(look.night, 0.3, 0.8);
-    night.flies.visible = look.night > 0.6;
+    night.flies.visible = look.night > 0.6 && !['snow', 'desert', 'rift'].includes(zone?.id); // fireflies: green places only
   } else if (night) night.group.visible = false;
 }
 

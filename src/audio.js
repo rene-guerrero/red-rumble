@@ -850,10 +850,19 @@ const SFX = {
     tone(d, t, 300, 0.11, 'sine', 0.18, { to: 640 });
     N(d, t, 0.14, 0.16, 'bandpass', 600, 2600);
   } },
-  perfect: { dur: 0.45, play(t, d) {
-    tone(d, t, hz('G6'), 0.1, 'sine', 0.2);
-    tone(d, t + 0.06, hz('C7'), 0.25, 'sine', 0.2);
-    tone(d, t + 0.12, hz('G7'), 0.3, 'sine', 0.1);
+  // o.step: semitones up (the perfect streak climbs the scale, so a long streak sounds like it's building)
+  perfect: { dur: 0.45, play(t, d, _dur, o) {
+    const k = 2 ** ((o.step || 0) / 12);
+    tone(d, t, hz('G6') * k, 0.1, 'sine', 0.2);
+    tone(d, t + 0.06, hz('C7') * k, 0.25, 'sine', 0.2);
+    tone(d, t + 0.12, hz('G7') * k, 0.3, 'sine', 0.1);
+    if ((o.step || 0) >= 8) tone(d, t + 0.18, hz('C7') * k * 2, 0.22, 'square', 0.05); // the top of the streak gets an extra sparkle note
+  } },
+  // a picked-up coin: a bright two-note blip (o.step lifts it a little per coin, so a pile rings up)
+  coin: { dur: 0.12, gap: 0.03, max: 4, play(t, d, _dur, o) {
+    const k = 2 ** ((o.step || 0) / 12);
+    tone(d, t, hz('B5') * k, 0.05, 'square', 0.07);
+    tone(d, t + 0.045, hz('E6') * k, 0.08, 'square', 0.07);
   } },
   good: { dur: 0.16, play(t, d) {
     tone(d, t, hz('A5'), 0.07, 'triangle', 0.25);
@@ -902,6 +911,17 @@ const SFX = {
   menu: { dur: 0.05, play(t, d) {
     tone(d, t, 660, 0.045, 'sine', 0.16, { to: 880 });
   } },
+  // the ground growls far away (the house on the title screen): overlapping swells of low noise, a sub
+  // tone that sags, a couple of dull knocks and a faint rattle of jars. o.gain 0..1 = how strong it is
+  rumble: { dur: 1.4, max: 1, play(t, d, _dur, o) {
+    const g = Math.max(0.05, Math.min(1, o.gain ?? 1));
+    [[0, 0.5], [0.22, 0.85], [0.5, 0.7], [0.78, 0.45], [1.0, 0.25]].forEach(([at, k]) => N(d, t + at, 0.5, 0.8 * g * k, 'lowpass', 190, 70));
+    tone(d, t, 52, 1.35, 'sine', 0.6 * g, { to: 36, glide: 1.2, attack: 0.3 });
+    tone(d, t, 79, 1.2, 'triangle', 0.16 * g, { to: 55, glide: 1.0, attack: 0.35 });
+    N(d, t + 0.18, 0.2, 0.3 * g, 'lowpass', 320, 110);
+    N(d, t + 0.52, 0.16, 0.22 * g, 'lowpass', 280, 100);
+    if (g > 0.4) [0.24, 0.33, 0.47, 0.6, 0.71].forEach((at, i) => N(d, t + at, 0.03, 0.035 * g, 'bandpass', 2600 + i * 240));
+  } },
   heal: { dur: 0.45, max: 1, play(t, d) {
     ['C5', 'E5', 'G5'].forEach((n, i) => tone(d, t + i * 0.06, hz(n), 0.3, 'sine', 0.16));
   } },
@@ -917,7 +937,7 @@ export function playSfx(name, opt) {
   while (l.length && l[0].end <= t) l.shift();
   if (l.length >= (s.max || 2)) return;
   if (l.length && t - l[l.length - 1].start < (s.gap || 0.04)) return;
-  const voices = s.play(t, sfxBus, dur);
+  const voices = s.play(t, sfxBus, dur, opt || {});
   l.push({ start: t, end: t + dur, voices: s.stoppable ? voices : null });
 }
 

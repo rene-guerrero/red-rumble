@@ -128,8 +128,6 @@
 .set-saved { font-size: var(--fs-s); line-height: 1.5; color: var(--cream-d); }
 
 
-/* Spanish for the CSS-drawn gear badges (style.css draws the English ones) */
-html:lang(es) .gear-item.soon::before { content: 'PRONTO'; }
 
 /* short landscape screens (phones turned sideways): two columns, buttons side by side, no scrolling */
 @media (min-aspect-ratio: 1/1) and (max-height: 560px) {

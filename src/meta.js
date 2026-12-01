@@ -1,14 +1,14 @@
-// Persistent meta-progression: unlocked gear, equipped loadout, cleared zones.
+// Persistent meta-progression: unlocked weapons, the weapon picked last, cleared zones, the unlock pool (src/unlocks.js).
 // `icon` is a pixel-icon name from art/ui.px.js (rendered as <i class="pi pi-NAME">).
 import { localize } from './i18n.js';
 
 const KEY = 'rr-save-v1';
 
-// Admin / test mode: open the game with ?admin to try every zone and all gear.
+// Admin / test mode: open the game with ?admin to try every zone, weapon and item.
 // Nothing is saved while it's on (the real save and saved run stay untouched).
-//   ?admin                     all zones + gear unlocked
+//   ?admin                     all zones, weapons, power-ups and relics unlocked
 //   ?admin&zone=desert         jump straight into a zone
-//   ?admin&zone=forest&battle=7  start at a given battle (7 = the boss)
+//   ?admin&zone=forest&battle=5  start at a given battle (5 = the boss)
 //   ?admin&shiny               the first normal monster of every fight is shiny (random ability)
 //   ?admin&shiny=mirror        ...with that ability (gilded, mirror, swift, lucky)
 //   ?admin&death=shatter       every monster dies that way (shatter | dissolve; normally 50/50)
@@ -22,25 +22,9 @@ export const ADMIN_DEATH = ADMIN && ['shatter', 'dissolve'].includes(PARAMS.get(
 export const WEAPONS = [
   { id: 'sword', icon: 'sword', name: 'Sword', desc: 'Balanced and quick.', ready: true },
   { id: 'axe', icon: 'axe', name: 'Axe', desc: 'Slow and heavy.', ready: true, unlock: 'Defeat the Plains boss' },
-  { id: 'bow', icon: 'bow', name: 'Bow', desc: 'Strikes from afar.', ready: false, unlock: 'Defeat the Forest boss' },
-  { id: 'katana', icon: 'katana', name: 'Katana', desc: 'Fast and precise.', ready: false, unlock: 'Defeat the Desert boss' },
-  { id: 'spear', icon: 'spear', name: 'Spear', desc: 'Long reach.', ready: false, unlock: 'Defeat the Snowpeak boss' },
-];
-
-export const ARMORS = [
-  { id: null, icon: 'tunic', name: 'Traveler Tunic', desc: 'No bonus.' },
-  { id: 'vest', icon: 'vest', name: 'Leather Vest', desc: '+4 max HP.', unlock: 'Reach battle 4 in the Plains',
-    apply: (s) => { s.maxHp += 4; } },
-  { id: 'gel', icon: 'gel', name: 'Gel Guard', desc: 'Painless blocks.', unlock: 'Defeat the Plains boss',
-    apply: (s) => { s.noChip = true; } },
-];
-
-export const CHARMS = [
-  { id: null, icon: 'nocharm', name: 'No charm', desc: 'No bonus.' },
-  { id: 'clover', icon: 'clover', name: 'Lucky Clover', desc: '+10% crits.', unlock: 'Win 5 battles in total',
-    apply: (s) => { s.crit += 0.1; } },
-  { id: 'feather', icon: 'feather', name: 'Swift Feather', desc: 'Easier dodges.', unlock: 'Defeat the Plains boss',
-    apply: (s) => { s.dodgeWin *= 1.2; } },
+  { id: 'bow', icon: 'bow', name: 'Bow', desc: 'Strikes from afar.', ready: true, unlock: 'Defeat the Forest boss' },
+  { id: 'katana', icon: 'katana', name: 'Katana', desc: 'Fast and precise.', ready: true, unlock: 'Defeat the Desert boss' },
+  { id: 'spear', icon: 'spear', name: 'Spear', desc: 'Long reach.', ready: true, unlock: 'Defeat the Snowpeak boss' },
 ];
 
 export const ZONES = [
@@ -48,37 +32,38 @@ export const ZONES = [
   { id: 'forest', name: 'Whisper Forest', icon: 'zone-forest', desc: 'Deep woods where the night bites back.', requires: 'plains' },
   { id: 'desert', name: 'Sunscorch Desert', icon: 'zone-desert', desc: 'Endless dunes, mirages and venom.', requires: 'forest' },
   { id: 'snow', name: 'Snowpeak', icon: 'zone-snow', desc: 'A frozen pass where the cold bites.', requires: 'desert' },
-  { id: 'volcano', name: 'Ember Volcano', icon: 'zone-volcano', desc: 'Coming soon.', requires: 'snow', soon: true },
+  // the last zone: the run travels on into it from Snowpeak (src/battle.js zoneCleared). TODO icon: 'zone-rift'
+  { id: 'rift', name: 'The Red Rift', icon: 'zone-volcano', desc: 'Torn red rock and glowing cracks. Something huge is waking.', requires: 'snow' },
 ];
 
 // names/descriptions follow the language setting (Spanish lives in i18n.js)
 localize(WEAPONS, 'weapon');
-localize(ARMORS, 'armor');
-localize(CHARMS, 'charm');
 localize(ZONES, 'zone');
 
 const DEFAULT = {
-  unlocked: { weapons: ['sword'], armors: [null], charms: [null] },
-  equipped: { weapon: 'sword', armor: null, charm: null },
+  unlocked: { weapons: ['sword'] },
+  equipped: { weapon: 'sword' }, // the weapon picked last: preselected on the next NEW RUN
   cleared: [],
   best: {},
   wins: 0,
-  shinies: [], // shiny monsters beaten at least once: 'zone:typeId' (a later feature may unlock cosmetics)
+  shinies: [], // shiny monsters beaten at least once: 'zone:typeId' (shown in the collection)
+  // stats / pool / seen: the unlock pool, filled in by src/unlocks.js ensureMeta()
 };
 
-const ADMIN_KEY = 'rr-admin-gear-v1';
+const ADMIN_KEY = 'rr-admin-gear-v1'; // admin's own weapon pick
 export function loadSave() {
   if (ADMIN) {
     const s = structuredClone(DEFAULT);
-    s.unlocked = { weapons: WEAPONS.map((w) => w.id), armors: ARMORS.map((a) => a.id), charms: CHARMS.map((c) => c.id) };
+    s.unlocked = { weapons: WEAPONS.map((w) => w.id) };
     s.cleared = ZONES.map((z) => z.id);
-    // admin keeps its own gear choice (never the real save)
-    try { Object.assign(s.equipped, JSON.parse(localStorage.getItem(ADMIN_KEY)) || {}); } catch {}
+    // admin keeps its own weapon choice (never the real save)
+    try { s.equipped.weapon = JSON.parse(localStorage.getItem(ADMIN_KEY))?.weapon || 'sword'; } catch {}
     return s;
   }
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.unlocked) return { ...structuredClone(DEFAULT), ...s };
+    // saves from before the collection also carry armour / charm fields: they are simply ignored
+    if (s && s.unlocked) return { ...structuredClone(DEFAULT), ...s, unlocked: { weapons: s.unlocked.weapons || ['sword'] } };
   } catch {}
   return structuredClone(DEFAULT);
 }
@@ -88,13 +73,18 @@ export function saveSave(s) {
   try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {}
 }
 
-/** returns list of newly unlocked items: [{icon, name, kind}] */
-export function unlock(save, kind, id) {
-  const list = save.unlocked[kind];
+/** unlocks a weapon; returns it when it's new */
+export function unlockWeapon(save, id) {
+  const list = save.unlocked.weapons;
   if (list.includes(id)) return null;
   list.push(id);
-  const cat = kind === 'weapons' ? WEAPONS : kind === 'armors' ? ARMORS : CHARMS;
-  return cat.find((x) => x.id === id);
+  return WEAPONS.find((x) => x.id === id);
+}
+
+/** the furthest zone a run has reached (every run starts in the Plains): { zone, cleared } or null */
+export function bestProgress(save) {
+  const z = [...ZONES].reverse().find((x) => save.cleared.includes(x.id) || save.best[x.id]);
+  return z ? { zone: z, cleared: save.cleared.includes(z.id) } : null;
 }
 
 export function zoneUnlocked(save, z) {

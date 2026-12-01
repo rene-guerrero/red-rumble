@@ -398,7 +398,7 @@ const bee = {
 // sprite frames: idle_0/1, lean, whipA_up/down, whipB_up/down, hurt · anims: idle, roll, whirl
 // =================================================================================================
 const haystack = {
-  name: 'Bale Bully', hp: 14, atk: 3, radius: 0.85, height: 2.15, boss: false,
+  name: 'Scarecrow', hp: 14, atk: 3, radius: 0.85, height: 2.15, boss: false,
   build(e) {
     const d = e.data;
     spriteEnemy(e, SHEET, 'haystack', { burst: 0xecc04a }).play('idle');
@@ -505,7 +505,7 @@ const haystack = {
       async chargeUp(ctx) {
         const e = ctx.e, d = e.data, sp = e.sprite;
         ctx.sfx('charge');
-        ctx.hint('⚠ Bale Bully is winding up!');
+        ctx.hint('⚠ Scarecrow is winding up!');
         sp.play('whirl', { restart: true, speed: 0.3 });
         await anim(ctx, 0.9, (k) => {
           squash(e, 1 - 0.12 * Math.sin(k * PI));
@@ -1012,6 +1012,16 @@ function buildChunk(s, seed, bias, idx) {
     }
     flush();
   };
+  // PARALLEL FENCES keep at least GAP apart wherever they run side by side (two fences a step apart look like a
+  // mistake). Every fence line of a field is noted in `segs` (its whole edge, gates included); the strip before
+  // this one hands over its own, moved into this strip's coordinates, so fields never crowd across the seam.
+  const GAP = 2 * FW;
+  const prev = land.carry && land.carry.idx === idx - 1 ? land.carry : null;
+  const segs = prev ? prev.segs.slice() : [];
+  const edges = (x0, x1, z0, z1) => [['x', z0, x0, x1], ['x', z1, x0, x1], ['z', x0, z0, z1], ['z', x1, z0, z1]];
+  const clash = ([along, fixed, a, b]) =>
+    segs.some((s) => s[0] === along && Math.abs(s[1] - fixed) < GAP && Math.min(b, s[3]) - Math.max(a, s[2]) > 0);
+  const note = (lines) => { for (const l of lines) segs.push(l); };
 
   // the road into the distance (tiles line up from strip to strip) and bare patches
   const PW = PX * 64;
@@ -1026,13 +1036,33 @@ function buildChunk(s, seed, bias, idx) {
   // FENCES are always whole rectangles; where two meet it's a T, never an X.
   // 1) a pasture the road runs through: one big field across the strip, with a wide gate front and back
   //    where the road (and Miro, who walks at x = -0.9) goes through, and a side gate for the monsters
-  if (rnd() < M.pasture) {
-    const x0 = ROAD_X - lerp(9, 17, rnd()), x1 = ROAD_X + lerp(9, 17, rnd());
-    const z0 = lerp(-H + 0.2, -6.4, rnd()), z1 = lerp(5.9, H - 0.2, rnd());
+  let pasture = rnd() < M.pasture;
+  let x0 = 0, x1 = 0, z0 = 0, z1 = 0, shared = false;
+  if (pasture) {
+    x0 = ROAD_X - lerp(9, 17, rnd()); x1 = ROAD_X + lerp(9, 17, rnd());
+    z0 = lerp(-H + 0.2, -6.4, rnd()); z1 = lerp(5.9, H - 0.2, rnd());
+    const pp = prev && prev.pasture;
+    if (pp) {
+      // the strip behind ends in a pasture too: this one carries on from it, through the same fence (and gate),
+      // its sides either in line with the old ones or well inside them (a T)
+      shared = true;
+      z1 = pp.z0;
+      x0 = x0 < pp.x0 + GAP ? pp.x0 : x0;
+      x1 = x1 > pp.x1 - GAP ? pp.x1 : x1;
+    } else {
+      // a fence just over the seam: pull the front fence back from it (never into the fight), or give up
+      const near = segs.filter((s) => s[0] === 'x' && s[1] - z1 < GAP && Math.min(x1, s[3]) - Math.max(x0, s[2]) > 0);
+      if (near.length) z1 = Math.min(z1, ...near.map((s) => s[1] - GAP));
+    }
+    const lines = edges(x0, x1, z0, z1).filter((l, k) => !(shared && k === 1));
+    if (z1 < 5.9 || lines.some(clash)) pasture = false;
+  }
+  if (pasture) {
     const gateAt = (z) => { const r = roadX(f.u - z); return [Math.min(r, -0.9) - 1.9, Math.max(r, -0.9) + 1.9]; };
     const [b0, b1] = gateAt(z0), [c0, c1] = gateAt(z1);
+    note(edges(x0, x1, z0, z1));
     fenceLine('x', z0, x0, x1, (x) => x < b0 || x > b1, 1);
-    fenceLine('x', z1, x0, x1, (x) => x < c0 || x > c1, 1);
+    if (!shared) fenceLine('x', z1, x0, x1, (x) => x < c0 || x > c1, 1);
     fenceLine('z', x0, z0, z1, () => true);
     fenceLine('z', x1, z0, z1, (z) => z < -4.8 || z > 1.8, 1); // the side gate where monsters come in
     // grazing hay inside, away from the road and the fight (placed before the field counts as taken)
@@ -1062,6 +1092,8 @@ function buildChunk(s, seed, bias, idx) {
     if (hit(-3.2, 1.4, -H, H)) continue; // Miro's own line
     if ([...f.pens, ...f.pastures].some((q) => hit(q.x0 - 1.5, q.x1 + 1.5, q.z0 - 1.5, q.z1 + 1.5))) continue; // fields keep apart
     if (f.mill && hit(f.mill[0] - 3.5, f.mill[0] + 3.5, f.mill[1] - 3.5, f.mill[1] + 3.5)) continue;
+    if (edges(x0, x1, z0, z1).some(clash)) continue; // side by side with another fence: try elsewhere
+    note(edges(x0, x1, z0, z1));
     f.pens.push({ x0, x1, z0, z1 });
     const gate = 1 + Math.floor(rnd() * (nz - 2)); // a panel left out of the side that faces the road
     const gx = sd > 0 ? x0 : x1;
@@ -1167,6 +1199,14 @@ function buildChunk(s, seed, bias, idx) {
     }
   }
 
+  // hand this strip's fences to the next one (built right after, CHUNK further up the road: our z is its z - CHUNK)
+  const pz = f.pastures[0];
+  land.carry = {
+    idx,
+    segs: segs.map((s) => (s[0] === 'x' ? ['x', s[1] + CHUNK, s[2], s[3]] : ['z', s[1], s[2] + CHUNK, s[3] + CHUNK]))
+      .filter((s) => (s[0] === 'x' ? s[1] : s[2]) < H + GAP),
+    pasture: pz ? { x0: pz.x0, x1: pz.x1, z0: pz.z0 + CHUNK } : null,
+  };
   const g = new THREE.Group();
   for (const b of [decals, props, lights]) if (b.items.length) g.add(b.build());
   return g;
@@ -1287,6 +1327,7 @@ function resetLand(seed) {
   const rnd = seeded(land.seed ^ 0x9e3779b9);
   land.bias = MOOD_KEYS.map(() => 0.3 + rnd() * 1.4); // this run's taste
   land.chunks = [];
+  land.carry = null;
   land.next = 0;
   for (let i = 0; i <= BEHIND + AHEAD; i++) {
     const g = buildChunk(land.s, land.seed + 7919 * land.next, land.bias, land.next++);
@@ -1340,14 +1381,27 @@ function decorate(group) {
 // =================================================================================================
 // ZONE
 // =================================================================================================
-// One new face every battle or two; 1 → 2 → 2 → 3 → 2-3 → 3 enemies.
-const ENCOUNTERS = [
-  [['slime']],
-  [['slime', 'wolf']],
-  [['bee', 'wolf'], ['bee', 'slime']],
-  [['slime', 'bee', 'slimelet'], ['bee', 'wolf', 'slimelet']],
-  [['haystack', 'wolf'], ['haystack', 'bee', 'slimelet']],
-  [['haystack', 'slime', 'bee'], ['haystack', 'wolf', 'bee']],
+// Hand-made groups (src/battle.js pickEncounter): tier 1 = battles 1-2, 2 = battle 3, 3 = battle 4,
+// 'boss' = the boss fight. A run never meets the same group twice in a zone. The order of `ids` is the
+// arena slots (3 monsters: back-left, back-middle, front-right; 2: left, front-right).
+// Hooks: guard (index: while it stands, single-target moves can't reach the others; Throw / sweeps can),
+// vengeful (indexes: when it falls, the rest go enraged), opener (indexes: winds up its charge move at once).
+// Names: i18n 'grp.plains.<id>'.
+const GROUPS = [
+  { id: 'dewdrops', tier: 1, ids: ['slimelet', 'slime'] },                    // warm-up: two easy timings
+  { id: 'loneWolf', tier: 1, ids: ['wolf'] },                                 // learn to BLOCK the claw-claw-bite
+  { id: 'slimePile', tier: 1, ids: ['slimelet', 'slime', 'slimelet'] },       // a crowd: pop the small ones first, or Whirl
+  { id: 'buzzOff', tier: 1, ids: ['bee', 'slimelet'] },                       // the bee hurts more: kill order
+  { id: 'beeEscort', tier: 2, ids: ['bee', 'bee', 'wolf'], guard: 2 },        // wolf in front shields the bees: drop him or Whirl / Throw
+  { id: 'wolfPack', tier: 2, ids: ['wolf', 'wolf'], vengeful: [0, 1] },       // the survivor enrages: hurt both, then finish fast
+  { id: 'haystackAmbush', tier: 2, ids: ['slimelet', 'haystack'], opener: [1] }, // Harvest Whirl on turn one: Cleave it or brace
+  { id: 'stingSquad', tier: 2, ids: ['bee', 'slime', 'bee'] },                // two stingers: defend well, Whirl pays
+  { id: 'farmBouncer', tier: 3, ids: ['bee', 'slime', 'haystack'], guard: 2 }, // the bale shields both: chew through 14 hp or go wide
+  { id: 'harvestCrew', tier: 3, ids: ['bee', 'wolf', 'haystack'], opener: [2] }, // the whirl comes early while the others pile on
+  { id: 'slimeStampede', tier: 3, ids: ['slime', 'slime', 'slime'] },         // three big bouncers: sweeps and streaks
+  { id: 'packLeader', tier: 3, ids: ['wolf', 'bee', 'wolf'], vengeful: [0, 2] }, // two wolves that avenge each other, a bee on top
+  { id: 'millKing', tier: 'boss', ids: ['gustmill'] },
+  { id: 'millCrew', tier: 'boss', ids: ['bee', 'gustmill', 'slimelet'] },     // the king brings two helpers (no room to summon until they fall)
 ];
 
 export default {
@@ -1361,11 +1415,8 @@ export default {
   // procedural land: a new one every run, and the hero walks on between fights (src/battle.js)
   newLand: (seed) => resetLand(seed),
   travel,
-  battles: 6,
-  encounter(n) {
-    const row = ENCOUNTERS[Math.max(1, Math.min(ENCOUNTERS.length, n | 0)) - 1];
-    return row[Math.floor(Math.random() * row.length)].slice();
-  },
+  battles: 4, // + the boss (battle 5)
+  groups: GROUPS,
   boss: 'gustmill',
   enemies: { slime, slimelet, wolf, bee, haystack, gustmill: boss },
 };

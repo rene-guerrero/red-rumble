@@ -11,6 +11,7 @@
 //   -> public/sprites/snow-enemies.png + snow-enemies.json   (runtime: src/zones/sprite-enemy.js)
 
 include("enemy-lib.px.js")
+include("wolf-body.px.js")
 const { Buf, rad } = globalThis.EL
 // sample with rounded coordinates (poses use fractional centres)
 const _get = Buf.prototype.get
@@ -25,6 +26,10 @@ pal({
   i: "#e4fbff", I: "#9ee6f4", c: "#52b6dc", C: "#2c74b0", j: "#1d3f7a",
   // stone (golem): light, base, shadow, deep
   s: "#b4b2c4", S: "#8584a0", x: "#5c5a78", X: "#3c3a54",
+  // stone: the lit top edge, the deepest crevice
+  L: "#d8d8e8", z: "#27243e",
+  // wolf: the pale-blue mantle over its back
+  m: "#93b2e4", g: "#6384c8",
   // icicle bat: light, base, shade, deep
   b: "#d4ecfc", B: "#9cc6ec", p: "#6690c8", P: "#3f5598",
   // yeti face, its shade · mittens, their shade
@@ -212,7 +217,9 @@ function batUpright(s) {
     if (side > 0) w.swap({ p: "P", B: "p", b: "B" }) // the far wing is in shadow
     return w
   }
+  // both wings sit BEHIND the torso and head (the body is stamped over their roots)
   b.over(wingB(1))
+  b.over(wingB(-1))
   // body and head
   const bd = new Buf(b.w, b.h)
   bd.ellipse(cx, cy, 4.3, 5.2, "B")
@@ -238,7 +245,6 @@ function batUpright(s) {
   b.set(hx - 2, ey + 2, "P") // nose
   if (mouth === "shut") { b.set(hx - 2, ey + 3, "W"); b.set(hx, ey + 3, "W") }
   else { const h = mouth === "screech" ? 3 : 2; b.rect(hx - 2, ey + 3, 3, h, "M"); b.set(hx - 2, ey + 3, "W"); b.set(hx, ey + 3, "W"); if (h > 2) b.set(hx - 1, ey + 5, "t") }
-  b.over(wingB(-1), "P")
   b.outline("k")
   return b
 }
@@ -318,10 +324,11 @@ function mitten(b, x, y, far) {
 }
 function yeti(s) {
   const { W, H, GY } = YETI
-  const { by = 0, armN = [[13, 24], [9, 28], [8, 31]], armF = [[27, 23], [31, 27], [31, 30]], ball = null, mouth = "shut", eyes = "open", lean = 0, flop = false, fx, smear } = s
+  const { by = 0, armN = [[13, 24], [8, 27], [6, 30]], armF = [[26, 23], [30, 27], [30, 31]], ball = null, mouth = "shut", eyes = "open", lean = 0, flop = false, fx, smear } = s
   let b = new Buf(W, H)
   if (flop) {
     // Belly Flop: flat on its belly, arms flung out, face turned to the hero
+    mitten(b, 2, GY - 2, true) // the screen-left hand: BEHIND the body
     const bd = new Buf(W, H)
     bd.ellipse(21, GY - 5, 14, 5.2, "w")
     bd.ellipse(9, GY - 7, 7, 6, "w")
@@ -335,17 +342,18 @@ function yeti(s) {
     b.over(f, "Y")
     b.rect(5, GY - 8, 2, 2, "k"); b.set(9, GY - 8, "k"); b.set(9, GY - 7, "k"); b.set(5, GY - 8, "W")
     b.rect(5, GY - 5, 3, 2, "M"); b.set(5, GY - 5, "W")
-    mitten(b, 2, GY - 2, false); mitten(b, 31, GY - 2, true)
+    mitten(b, 31, GY - 2, false) // the screen-right hand: in FRONT
     b.outline("k")
     if (fx) fx(b)
     return b
   }
   const tx = 20, ty = 26 + by, hx = 17, hy = 15 + by
-  // far arm (behind)
+  // LAYERING (fixed, every frame): armN, the arm on SCREEN-LEFT (the hero side), is drawn BEHIND the legs,
+  // torso and head; armF, the arm on SCREEN-RIGHT, is the only one drawn IN FRONT of the body.
   const af = new Buf(W, H)
-  af.path(armF.map((p) => [p[0], p[1] + by]), [3, 2.6, 2.4], "v")
+  af.path(armN.map((p) => [p[0], p[1] + by]), [3, 2.6, 2.4], "v")
   b.over(af)
-  mitten(b, armF[2][0], armF[2][1] + by, true)
+  mitten(b, armN[2][0], armN[2][1] + by, true)
   // legs
   const lg = new Buf(W, H)
   const ly = GY - 2 + Math.min(0, by) // legs leave the ground when it jumps
@@ -380,13 +388,13 @@ function yeti(s) {
   if (mouth === "shut") { b.set(fx0 - 2, ey + 4, "M"); b.set(fx0 - 1, ey + 4, "M"); b.set(fx0, ey + 4, "M") }
   if (mouth === "open") { b.rect(fx0 - 2, ey + 4, 3, 2, "M"); b.set(fx0 - 2, ey + 4, "W"); b.set(fx0, ey + 4, "W"); b.set(fx0 - 1, ey + 5, "t") }
   if (mouth === "grin") { b.rect(fx0 - 3, ey + 4, 5, 1, "M"); b.set(fx0 - 2, ey + 4, "W"); b.set(fx0, ey + 4, "W") }
-  // near arm (in front)
+  // the screen-right arm (in front of the body)
   const an = new Buf(W, H)
-  an.path(armN.map((p) => [p[0], p[1] + by]), [3.2, 2.8, 2.5], "w")
-  tone(an, "w", armN[0][0], armN[0][1] + by, 5, "W", "v", -0.6, 0.5)
+  an.path(armF.map((p) => [p[0], p[1] + by]), [3.2, 2.8, 2.5], "w")
+  tone(an, "w", armF[0][0], armF[0][1] + by, 5, "W", "v", -0.6, 0.5)
   b.over(an, "v")
+  mitten(b, armF[2][0], armF[2][1] + by, false)
   if (ball) b.over(snowball(2.6, 0), null, ball[0] - 4, ball[1] + by - 4)
-  mitten(b, armN[2][0], armN[2][1] + by, false)
   if (lean) b = b.shear(lean, GY)
   b.outline("k")
   if (smear) for (const [x, y] of smear) { b.set(x, y, "W"); b.set(x + 1, y, "i") }
@@ -395,17 +403,17 @@ function yeti(s) {
 }
 const YETI_POSES = {
   idle_0: {},
-  idle_1: { by: 1, armN: [[13, 24], [9, 28], [8, 30]], armF: [[27, 23], [31, 27], [32, 29]] },
-  // Snowball Barrage: winds up, snowball high behind its head ...
-  throw_0: { lean: -0.12, mouth: "grin", eyes: "angry", armN: [[22, 21], [28, 15], [30, 8]], ball: [31, 5], armF: [[13, 23], [8, 26], [6, 28]] },
-  // ... and hurls it (the snowball prop leaves on this frame)
-  throw_1: { lean: 0.12, mouth: "open", armN: [[14, 22], [8, 21], [3, 20]], armF: [[27, 22], [32, 25], [34, 28]],
-    smear: [[4, 12], [3, 15], [6, 10], [9, 9]] },
+  idle_1: { by: 1, armN: [[13, 24], [8, 27], [6, 29]], armF: [[26, 23], [30, 27], [31, 30]] },
+  // Snowball Barrage: winds up, snowball high behind its head in the front (screen-right) hand, the other arm aiming ...
+  throw_0: { lean: -0.12, mouth: "grin", eyes: "angry", armF: [[24, 22], [29, 15], [31, 9]], ball: [32, 5], armN: [[13, 23], [7, 24], [4, 26]] },
+  // ... and hurls it: the front arm swings across the belly (the snowball prop leaves on this frame)
+  throw_1: { lean: 0.12, mouth: "open", armF: [[23, 24], [13, 26], [5, 24]], armN: [[13, 24], [8, 28], [6, 31]],
+    smear: [[4, 14], [3, 17], [6, 12], [9, 11]] },
   // Belly Flop: leaps up, arms high ...
-  flop_0: { by: -4, mouth: "open", eyes: "angry", armN: [[13, 22], [9, 16], [8, 10]], armF: [[27, 21], [31, 15], [32, 10]] },
+  flop_0: { by: -4, mouth: "open", eyes: "angry", armN: [[12, 22], [7, 16], [6, 10]], armF: [[26, 21], [30, 15], [31, 10]] },
   // ... and lands flat (the hit)
   flop_1: { flop: true, fx: (b) => { kick(b, 4, 30, 6, 3); kick(b, 34, 30, 6, 7) } },
-  hurt: { lean: -0.16, eyes: "shut", mouth: "open", armN: [[14, 23], [9, 19], [7, 15]], armF: [[27, 22], [32, 19], [34, 16]],
+  hurt: { lean: -0.16, eyes: "shut", mouth: "open", armN: [[13, 23], [7, 20], [4, 16]], armF: [[26, 22], [31, 19], [33, 16]],
     fx: (b) => ouch(b, [[3, 6], [6, 3], [1, 10]]) },
 }
 for (const [n, s] of Object.entries(YETI_POSES)) emit(`yeticub_${n}`, yeti(s))
@@ -427,7 +435,7 @@ strip("se_yeticub", Object.keys(YETI_POSES).map((n) => `yeticub_${n}`), YETI.W, 
 // =============================================================================================
 const GOL = { W: 64, H: 58, GY: 55 }
 // an ice plate: a polygon cut into gem facets around its centre (lit top-left, dark underneath)
-function plate(b, pts, dx = 0, dy = 0, grow = 0) {
+function plate(b, pts, dx = 0, dy = 0, grow = 0, far = false) {
   const p = new Buf(b.w, b.h), P = pts.map(([x, y]) => [x + dx, y + dy])
   p.poly(P, "I")
   const cx = P.reduce((a, q) => a + q[0], 0) / P.length, cy = P.reduce((a, q) => a + q[1], 0) / P.length
@@ -438,91 +446,183 @@ function plate(b, pts, dx = 0, dy = 0, grow = 0) {
     const a = (Math.atan2(y - cy, x - cx) * 180) / Math.PI
     return a < -75 && a > -170 ? "i" : a > 40 && a < 150 ? "c" : null
   })
-  p.outline("C")
+  // a facet ridge from the centre, a glint on the lit facet
+  if (!grow) { p.line(cx, cy, ...P[0], "i"); if (p.is(cx - 2, cy - 2, "i")) { p.set(cx - 2, cy - 2, "W"); p.set(cx - 1, cy - 3, "W") } }
+  if (far) p.swap({ W: "I", i: "I", I: "c", c: "C" })
+  p.outline(far ? "j" : "C")
   b.over(p)
+}
+// an ice crystal: a pointed prism growing from (mx, my) along `ang`, lit on the facet that looks up-left
+function crystal(b, mx, my, w, len, ang, far = false) {
+  const p = new Buf(b.w, b.h), [ux, uy] = dir(ang), nx = -uy, ny = ux, s = len * 0.62
+  p.poly([[mx - nx * w, my - ny * w], [mx - nx * w + ux * s, my - ny * w + uy * s], [mx + ux * len, my + uy * len], [mx + nx * w + ux * s, my + ny * w + uy * s], [mx + nx * w, my + ny * w]], "I")
+  const lit = nx * 0.6 + ny * 0.8 < 0 ? 1 : -1
+  fill(p, (x, y) => {
+    if (p.get(x, y) !== "I") return null
+    const d = ((x - mx) * nx + (y - my) * ny) * lit, t = ((x - mx) * ux + (y - my) * uy) / len
+    if (t < 0.2) return d > 0 ? null : "c" // the root sits in shadow
+    return d > 0.6 ? "i" : d < -0.6 ? "c" : null
+  })
+  const o = lit * (w - 0.6)
+  p.line(mx + nx * o + ux * len * 0.25, my + ny * o + uy * len * 0.25, mx + nx * o + ux * s, my + ny * o + uy * s, "W")
+  if (far) p.swap({ W: "I", i: "I", I: "c", c: "C" })
+  p.outline(far ? "j" : "C")
+  b.over(p)
+}
+// an oriented block from a to b (half-widths wa, wb), stretched by ext at both ends
+const quad = (a, b, wa, wb, ext = 0) => {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, nx = -uy, ny = ux
+  const A = [a[0] - ux * ext, a[1] - uy * ext], B = [b[0] + ux * ext, b[1] + uy * ext]
+  return [[A[0] + nx * wa, A[1] + ny * wa], [B[0] + nx * wb, B[1] + ny * wb], [B[0] - nx * wb, B[1] - ny * wb], [A[0] - nx * wa, A[1] - ny * wa]]
+}
+// a chiselled boulder: an irregular 8-gon (the same shape every frame for one seed)
+const boulder = (cx, cy, rx, ry, seed) => Array.from({ length: 8 }, (_, i) => { const [dx, dy] = dir(i * 45 + 22 + (hash(i, seed) - 0.5) * 16), r = 0.92 + hash(seed, i) * 0.14; return [cx + dx * rx * r, cy + dy * ry * r] })
+// one stone block: a top plane catching the light (L edge, s below), the base tone, a dark underside and right side
+function rock(W, H, pts, o = {}) {
+  const t = new Buf(W, H)
+  t.poly(pts, "S")
+  const free = (x, y) => t.get(x, y) === ".", put = []
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (t.d[y][x] !== "S") continue
+    if (free(x + 1, y) || free(x, y + 1) || free(x + 2, y) || free(x, y + 2)) put.push([x, y, "x"])
+    else if (free(x, y - 1)) put.push([x, y, "L"])
+    else if (free(x, y - 2) || free(x - 1, y) || free(x, y - 3)) put.push([x, y, "s"])
+  }
+  for (const [x, y, k] of put) t.d[y][x] = k
+  // a snow cap lying on the top plane, dripping a little
+  if (o.snow) {
+    const top = []
+    for (let x = 0; x < W; x++) { top[x] = -1; for (let y = 0; y < H; y++) if (t.d[y][x] !== ".") { top[x] = y; break } }
+    const y0 = Math.min(...top.filter((v) => v >= 0))
+    for (let x = 0; x < W; x++) {
+      if (top[x] < 0 || top[x] > y0 + o.snow) continue
+      t.d[top[x]][x] = "W"
+      if (hash(x, 7) < 0.75 && t.get(x, top[x] + 1) !== ".") t.d[top[x] + 1][x] = "w"
+      if (hash(x, 3) < 0.3 && t.get(x, top[x] + 2) !== ".") t.d[top[x] + 2][x] = "v"
+    }
+  }
+  if (o.far) t.swap({ L: "S", s: "S", S: "x", x: "X", W: "v", w: "v", v: "V" })
+  return t
+}
+// a crack: a dark polyline cut into the stone (deeper where the stone is already in shadow)
+const crack = (b, pts) => {
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const t = new Buf(b.w, b.h)
+    t.line(...pts[i], ...pts[i + 1], "x")
+    fill(b, (x, y) => (t.d[y][x] === "x" ? (b.is(x, y, "Ls") ? "x" : b.is(x, y, "Sx") ? "X" : null) : null))
+  }
 }
 function golem(s) {
   const { W, H, GY } = GOL
   const { by = 0, jx = 0, lean = 0, eyes = "glow", shell = "on", iceFist = false, fx, smear } = s
-  const armN = s.armN || { sh: [18, 27], el: [13, 36], fi: [12, 46] }
-  const armF = s.armF || { sh: [46, 24], el: [51, 34], fi: [52, 44] }
-  const legN = s.legN || { hip: [28, 42], kn: [27, 47], ft: [26, GY - 3] }
-  const legF = s.legF || { hip: [40, 42], kn: [41, 47], ft: [42, GY - 3] }
+  const armN = s.armN || { sh: [16, 28], el: [12, 37], fi: [11, 47] }
+  const armF = s.armF || { sh: [47, 24], el: [52, 34], fi: [53, 44] }
+  const legN = s.legN || { hip: [27, 43], kn: [26, 47], ft: [25, GY - 3] }
+  const legF = s.legF || { hip: [41, 43], kn: [42, 47], ft: [43, GY - 3] }
   const Y = (p) => [p[0] + jx, p[1] + by]
   const LY = (p) => [p[0] + jx, p[1] + (p[1] > GY - 6 ? 0 : by)] // feet stay on the ground
   let b = new Buf(W, H)
-  // stone parts: base S, lit top-left s, shaded bottom-right x (far parts one step darker)
-  const stone = (fn, far) => { const t = new Buf(W, H); fn(t); t.rim("S", far ? "S" : "s", "x", 2); if (far) t.swap({ S: "x", s: "S", x: "X" }); return t }
-  const legB = (L, far) => stone((t) => { const f2 = LY(L.ft); t.path([LY(L.hip), LY(L.kn), [f2[0], f2[1] - 2]], [5.2, 4.6, 4.2], "S"); t.rect(f2[0] - 6, f2[1] - 1, 11, 4, "S"); for (let y = f2[1] + 3; y < t.h; y++) for (let x = 0; x < t.w; x++) t.d[y][x] = "." }, far)
-  const armB = (A, far) => stone((t) => {
-    t.disc(...Y(A.sh), far ? 6 : 6.6, "S"); t.limb(...Y(A.sh), ...Y(A.el), 4.6, 4, "S"); t.limb(...Y(A.el), ...Y(A.fi), 4, 5, "S")
-    const [fx2, fy] = Y(A.fi); t.rect(fx2 - 5, fy - 4, 10, 9, "S"); t.set(fx2 - 5, fy - 4, "."); t.set(fx2 + 4, fy - 4, "."); t.set(fx2 - 5, fy + 4, "."); t.set(fx2 + 4, fy + 4, ".")
-  }, far)
-  // far leg and far arm
-  b.over(legB(legF, true))
-  b.over(armB(armF, true))
-  // torso: broad shoulders, a hunched hump, narrow hips
-  const bd = stone((t) => {
-    t.poly([Y([19, 22]), Y([28, 13]), Y([42, 11]), Y([50, 18]), Y([50, 30]), Y([45, 42]), Y([26, 44]), Y([20, 35])], "S")
-    t.ellipse(...Y([35, 30]), 13, 12, "S")
-  })
-  // stone courses: seams across the body (offset joints), a crack from the shoulder
-  for (const [a, c] of [[[22, 27], [48, 25]], [[23, 36], [47, 35]], [[33, 13], [32, 27]], [[41, 25], [40, 35]], [[29, 35], [30, 43]]]) bd.line(...Y(a), ...Y(c), "x")
-  for (const [a, c] of [[[23, 28], [47, 26]], [[24, 37], [46, 36]]]) bd.line(...Y(a), ...Y(c), "s")
-  b.over(bd, "X")
-  // the head: a heavy block set low and forward between the shoulders, a dark face with glowing eyes
-  const hd = stone((t) => { t.rect(...Y([17, 8]), 13, 12, "S"); t.set(...Y([17, 8]), "."); t.set(...Y([29, 8]), ".") })
-  const [hx, hy] = Y([17, 8])
-  hd.rect(hx + 1, hy + 4, 8, 6, "x")     // the face, in the shadow of the brow
-  hd.line(hx, hy + 3, hx + 10, hy + 3, "X") // brow ridge
-  hd.rect(hx + 2, hy + 8, 6, 1, "X")     // jaw line
-  b.over(hd, "X")
-  if (eyes === "glow") { b.rect(hx + 2, hy + 5, 2, 2, "E"); b.set(hx + 2, hy + 5, "e"); b.rect(hx + 6, hy + 5, 2, 2, "E"); b.set(hx + 6, hy + 5, "e") }
-  else if (eyes === "dim") { b.rect(hx + 2, hy + 6, 2, 1, "C"); b.rect(hx + 6, hy + 6, 2, 1, "C") }
-  // near leg and near arm
-  b.over(legB(legN, false), "X")
-  const an = armB(armN, false)
-  { const [fx2, fy] = Y(armN.fi); an.line(fx2 - 4, fy - 1, fx2 + 3, fy - 1, "x"); an.set(fx2 - 2, fy - 3, "x"); an.set(fx2 + 1, fy - 3, "x") } // knuckles
-  b.over(an, "X")
-  // the ice shell: faceted plates (helmet, pauldrons, back, chest, bracer) and crystal spikes
-  const plates = () => {
-    const sN = Y(armN.sh), sF = Y(armF.sh), e = Y(armN.el), f = Y(armN.fi)
-    const mx = e[0] * 0.45 + f[0] * 0.55, my = e[1] * 0.45 + f[1] * 0.55
-    const L = Math.hypot(mx - e[0], my - e[1]) || 1, nx = -(my - e[1]) / L, ny = (mx - e[0]) / L
-    return [
-      [Y([16, 9]), Y([19, 4]), Y([27, 3]), Y([31, 7]), Y([30, 10]), Y([16, 10])],                                         // helmet
-      [Y([30, 13]), Y([37, 8]), Y([46, 9]), Y([52, 16]), Y([49, 23]), Y([36, 21])],                                          // back
-      [Y([25, 30]), Y([32, 27]), Y([40, 29]), Y([40, 37]), Y([33, 41]), Y([26, 38])],                                         // chest
-      [[sN[0] - 7, sN[1] - 1], [sN[0] - 4, sN[1] - 6], [sN[0] + 3, sN[1] - 6], [sN[0] + 6, sN[1] - 1], [sN[0] + 3, sN[1] + 4], [sN[0] - 5, sN[1] + 3]], // near pauldron
-      [[e[0] + nx * 5, e[1] + ny * 5], [mx + nx * 5.5, my + ny * 5.5], [mx - nx * 5.5, my - ny * 5.5], [e[0] - nx * 5, e[1] - ny * 5]], // bracer
-    ]
+  const R = (pts, o) => rock(W, H, pts, o)
+  const iced = shell === "on" || shell === "crack" || shell === "grow"
+  // ice pieces fly 2 px outwards when the shell cracks, and are only half grown when it reforms
+  const cen = Y([33, 26])
+  const push = (x, y) => { if (shell !== "crack") return [0, 0]; const L = Math.hypot(x - cen[0], y - cen[1]) || 1; return [Math.round(((x - cen[0]) / L) * 2), Math.round(((y - cen[1]) / L) * 2)] }
+  const icePlate = (t, pts, far) => { const [dx, dy] = push(pts.reduce((a, q) => a + q[0], 0) / pts.length, pts.reduce((a, q) => a + q[1], 0) / pts.length); plate(t, pts, dx, dy, shell === "grow" ? 0.5 : 0, far) }
+  const iceCry = (t, x, y, w, len, ang, far) => { const [dx, dy] = push(x, y); crystal(t, x + dx, y + dy, shell === "grow" ? w * 0.7 : w, shell === "grow" ? len * 0.35 : len, ang, far) }
+  // a leg: thigh block, shin block, a big flat foot
+  const leg = (L, far) => {
+    const hip = LY(L.hip), kn = LY(L.kn), f = LY(L.ft), t = new Buf(W, H)
+    t.over(R(quad(hip, kn, 5.6, 5, 2), { far }))
+    t.over(R(quad(kn, [f[0], f[1] - 2], 4.6, 4.8, 1), { far }), "z")
+    t.over(R([[f[0] - 7, f[1] + 2], [f[0] - 7, f[1] - 1], [f[0] - 5, f[1] - 3], [f[0] + 4, f[1] - 3], [f[0] + 5, f[1] - 1], [f[0] + 5, f[1] + 2]], { far }), "z")
+    for (const x of [f[0] - 4, f[0] - 1]) { t.set(x, f[1] + 1, far ? "z" : "X"); t.set(x, f[1] + 2, far ? "z" : "X") } // toes
+    return t
   }
-  const spikes = () => [[Y([35, 11]), Y([36, 3]), Y([39, 9])], [Y([41, 10]), Y([45, 3]), Y([46, 11])], [Y([22, 4]), Y([24, 0]), Y([26, 4])]]
-  const crackLines = [[[37, 10], [39, 14], [37, 17], [40, 20]], [[30, 29], [33, 33], [31, 37]], [[21, 4], [23, 7], [22, 10]], [[46, 12], [48, 17]]]
-  if (shell === "on" || shell === "crack" || shell === "grow") {
-    const ps = plates(), cen = Y([33, 26])
-    ps.forEach((pts, i) => {
-      let dx = 0, dy = 0
-      if (shell === "crack") { const px = pts.reduce((a, q) => a + q[0], 0) / pts.length - cen[0], py = pts.reduce((a, q) => a + q[1], 0) / pts.length - cen[1], L = Math.hypot(px, py) || 1; dx = Math.round((px / L) * 2); dy = Math.round((py / L) * 2) }
-      plate(b, pts, dx, dy, shell === "grow" ? 0.5 : 0)
-    })
-    if (shell !== "grow") for (const sp of spikes()) { const t = new Buf(W, H); t.poly(sp, "I"); t.line(...sp[0], ...sp[1], "i"); t.outline("C"); b.over(t) }
-    else for (const sp of spikes()) { const [x, y] = sp[0]; b.set(x + 1, y - 1, "I"); b.set(x + 1, y - 2, "i") }
-    if (shell !== "grow") for (const cr of crackLines) for (let i = 0; i + 1 < cr.length; i++) {
-      const [ax, ay] = Y(cr[i]), [cx2, cy2] = Y(cr[i + 1])
-      b.line(ax, ay, cx2, cy2, shell === "crack" ? "W" : "C"); if (shell !== "crack") b.line(ax + 1, ay, cx2 + 1, cy2, "i")
-    }
-    if (shell === "crack") for (const cr of [[[25, 32], [28, 35], [27, 39]], [[42, 14], [44, 18]], [[16, 22], [19, 25]], [[26, 4], [28, 8]]]) for (let i = 0; i + 1 < cr.length; i++) b.line(...Y(cr[i]), ...Y(cr[i + 1]), "W")
-  } else {
-    // shell gone: a few ice remnants stuck in the stone seams
-    for (const p of [[40, 12], [15, 23], [48, 19], [30, 28]]) { const [x, y] = Y(p); b.set(x, y, "I"); b.set(x + 1, y, "c"); b.set(x, y - 1, "i") }
+  // an arm: upper arm, a boulder shoulder, a heavy forearm, a block fist
+  const arm = (A, far) => {
+    const sh = Y(A.sh), el = Y(A.el), fi = Y(A.fi), t = new Buf(W, H), [fx2, fy] = fi
+    t.over(R(quad(sh, el, 4.4, 4.2, 1), { far }))
+    t.over(R(boulder(sh[0], sh[1], far ? 6.4 : 7.6, far ? 6 : 7, far ? 5 : 2), { far, snow: 3 }), "z")
+    t.over(R(quad(el, fi, 4.6, 5.6, 1.5), { far }), "z")
+    t.over(R([[fx2 - 6, fy - 3], [fx2 - 4, fy - 5], [fx2 + 4, fy - 5], [fx2 + 6, fy - 3], [fx2 + 6, fy + 3], [fx2 + 4, fy + 5], [fx2 - 5, fy + 5], [fx2 - 6, fy + 3]], { far }), "z")
+    // knuckles: finger seams on the fist, a crack in the shoulder
+    const dk = far ? "z" : "X"
+    for (const x of [fx2 - 3, fx2, fx2 + 3]) { t.set(x, fy + 2, dk); t.set(x, fy + 3, dk); t.set(x, fy + 4, dk) }
+    t.line(fx2 - 4, fy, fx2 + 4, fy, far ? "X" : "x")
+    if (!far) crack(t, [[sh[0] - 3, sh[1] - 1], [sh[0], sh[1] + 2], [sh[0] - 1, sh[1] + 5]])
+    return t
   }
+  // LAYERING (fixed, every frame): armN, the arm on SCREEN-LEFT (the hero side), is drawn BEHIND the torso and
+  // head; armF, the arm on SCREEN-RIGHT, is the only one drawn IN FRONT of the body.
+  // ---- behind the body: the far leg, the screen-left arm, dim crystals on its shoulder, the Glacier Fist ice
+  b.over(leg(legF, true))
+  b.over(arm(armN, true))
+  if (iced) { const sB = Y(armN.sh); iceCry(b, sB[0] - 5, sB[1] - 3, 2.2, 6, 205, true); iceCry(b, sB[0] - 2, sB[1] - 6, 2, 5, 245, true) }
   if (iceFist) {
     const [fx2, fy] = Y(armN.fi), t = new Buf(W, H)
     plate(t, [[fx2 - 8, fy - 2], [fx2 - 5, fy - 8], [fx2 + 2, fy - 8], [fx2 + 7, fy - 4], [fx2 + 6, fy + 5], [fx2 - 1, fy + 8], [fx2 - 7, fy + 5]])
-    for (const sp of [[[fx2 - 7, fy - 4], [fx2 - 12, fy - 6], [fx2 - 8, fy]], [[fx2 - 6, fy + 3], [fx2 - 11, fy + 6], [fx2 - 4, fy + 6]], [[fx2 - 2, fy - 7], [fx2 - 1, fy - 12], [fx2 + 2, fy - 7]]]) { const q = new Buf(W, H); q.poly(sp, "I"); q.line(...sp[0], ...sp[1], "i"); q.outline("C"); t.over(q) }
+    crystal(t, fx2 - 6, fy - 3, 2.2, 6, 200); crystal(t, fx2 - 5, fy + 4, 2.2, 6, 150); crystal(t, fx2, fy - 6, 2, 5, 265)
     t.line(fx2 - 3, fy - 5, fx2 + 1, fy - 1, "C"); t.line(fx2 - 2, fy - 5, fx2 + 2, fy - 1, "W")
     b.over(t)
+  }
+  // ---- torso: four stacked blocks (pelvis, belly, the back hump, the chest), dark seams between them
+  const body = new Buf(W, H)
+  body.over(R([[24, 38], [45, 37], [47, 44], [41, 47], [29, 47], [23, 44]].map(Y)))
+  body.over(R([[22, 30], [47, 29], [49, 37], [45, 41], [25, 41], [21, 37]].map(Y)), "z")
+  body.over(R([[31, 12], [43, 9], [50, 14], [52, 26], [48, 31], [34, 31]].map(Y), { snow: 4 }), "z")
+  body.over(R([[19, 19], [24, 14], [33, 12], [36, 17], [36, 30], [22, 32], [18, 27]].map(Y)), "z")
+  // cracks from the corners, a few chips
+  for (const cr of [[[23, 17], [26, 21], [25, 25]], [[45, 13], [46, 18], [49, 21]], [[39, 21], [42, 25]], [[41, 31], [43, 35], [42, 39]], [[33, 40], [34, 45]], [[27, 33], [29, 37]]]) crack(body, cr.map(Y))
+  for (const p of [[29, 16], [44, 27], [38, 39]]) { const [x, y] = Y(p); if (body.is(x, y, "sS")) { body.set(x, y, "x"); if (body.is(x, y + 1, "sS")) body.set(x, y + 1, "L") } }
+  // the core: the seams where the blocks meet glow from inside
+  const [cx0, cy0] = Y([35, 30]), coreR = eyes === "dim" ? 4.5 : 7.5
+  fill(body, (x, y) => { if (body.d[y][x] !== "z") return null; const d = Math.hypot(x - cx0, y - cy0); return d < coreR * 0.5 ? "E" : d < coreR ? "c" : d < coreR + 3 ? "C" : null })
+  body.rect(cx0 - 1, cy0 - 1, 3, 3, "E"); body.set(cx0, cy0, "e"); body.set(cx0 - 1, cy0 - 1, "e")
+  if (eyes !== "dim") for (const [dx, dy] of [[-2, -2], [2, 1], [-1, 2], [0, -3]]) if (body.is(cx0 + dx, cy0 + dy, "sSxLX")) body.set(cx0 + dx, cy0 + dy, "c")
+  b.over(body, "z")
+  if (iced) {
+    icePlate(b, [[33, 13], [40, 9], [48, 11], [52, 17], [50, 21], [38, 18]].map(Y))                // back plate
+    for (const [x, y, w, len, a] of [[37, 13, 2.4, 8, 262], [43, 12, 3.2, 10, 283], [48, 15, 2.8, 10, 305], [51, 21, 2.2, 7, 332]]) iceCry(b, ...Y([x, y]), w, len, a)
+    icePlate(b, [[26, 24], [31, 21], [37, 24], [37, 31], [32, 35], [27, 32]].map(Y))                // chest plate over the core
+    if (shell !== "grow") { const [x, y] = push(...Y([32, 28])); b.set(cx0 - 3 + x, cy0 - 2 + y, "W"); b.set(cx0 - 2 + x, cy0 - 1 + y, "e") } // the core shining through
+  }
+  // ---- near leg
+  b.over(leg(legN, false), "z")
+  // ---- the head: a heavy block set low and forward, a deep-set face with glowing eyes, an underbite jaw
+  const h0 = Y([15, 7]), HP = (x, y) => [h0[0] + x, h0[1] + y]
+  b.over(R([HP(0, 3), HP(3, 0), HP(12, 0), HP(15, 3), HP(15, 12), HP(1, 12)], { snow: 2 }), "z")
+  b.rect(...HP(2, 5), 9, 5, "X"); b.rect(...HP(2, 5), 9, 1, "z")      // the face, in the shadow of the brow
+  b.line(...HP(1, 4), ...HP(11, 4), "s"); b.set(...HP(1, 4), "L"); b.set(...HP(2, 4), "L") // brow ridge
+  b.over(R([HP(-1, 10), HP(11, 10), HP(12, 15), HP(1, 16), HP(-1, 14)]), "z")                     // jaw
+  b.set(...HP(3, 9), "L"); b.set(...HP(7, 9), "L"); b.set(...HP(3, 12), "x"); b.set(...HP(8, 13), "x") // teeth, chips
+  if (eyes === "glow") {
+    for (const ex of [3, 8]) { b.rect(...HP(ex, 6), 2, 2, "E"); b.set(...HP(ex, 6), "e"); b.set(...HP(ex, 8), "C"); b.set(...HP(ex + 1, 8), "C") }
+    b.set(...HP(5, 7), "C"); b.set(...HP(10, 7), "C")
+  } else if (eyes === "dim") { b.rect(...HP(3, 7), 2, 1, "C"); b.rect(...HP(8, 7), 2, 1, "C") }
+  if (iced) {
+    icePlate(b, [HP(0, 2), HP(3, -2), HP(12, -2), HP(15, 2), HP(14, 3), HP(1, 3)])           // helmet
+    iceCry(b, ...HP(4, 0), 1.6, 4, 245); iceCry(b, ...HP(11, 0), 2, 5, 290)
+  }
+  // ---- the screen-right arm: ALWAYS in front of the torso and head
+  b.over(arm(armF, false), "z")
+  if (iced) {
+    const sN = Y(armF.sh), e = Y(armF.el), f = Y(armF.fi)
+    icePlate(b, [[sN[0] - 7, sN[1] - 2], [sN[0] - 5, sN[1] - 7], [sN[0] + 3, sN[1] - 8], [sN[0] + 7, sN[1] - 4], [sN[0] + 4, sN[1] - 1], [sN[0] - 5, sN[1]]]) // pauldron
+    iceCry(b, sN[0] + 5, sN[1] - 4, 2, 6, 335); iceCry(b, sN[0] + 1, sN[1] - 7, 2.2, 5, 290)
+    const mx = e[0] * 0.45 + f[0] * 0.55, my = e[1] * 0.45 + f[1] * 0.55
+    const L = Math.hypot(mx - e[0], my - e[1]) || 1, nx = -(my - e[1]) / L, ny = (mx - e[0]) / L
+    icePlate(b, [[e[0] + nx * 6, e[1] + ny * 6], [mx + nx * 6.5, my + ny * 6.5], [mx - nx * 6.5, my - ny * 6.5], [e[0] - nx * 6, e[1] - ny * 6]]) // bracer
+    // hairline cracks in the ice (white and wide open when it is breaking)
+    const lines = [[[38, 13], [40, 16], [38, 19], [41, 22]], [[29, 24], [32, 28], [30, 33]], [[20, 6], [22, 9]], [[47, 14], [49, 19]]]
+    if (shell === "crack") lines.push([[34, 22], [36, 27], [34, 31]], [[43, 12], [45, 17]], [[14, 24], [17, 27]], [[26, 5], [28, 9]])
+    if (shell !== "grow") for (const cr of lines) {
+      const t = new Buf(W, H)
+      for (let i = 0; i + 1 < cr.length; i++) t.line(...Y(cr[i]), ...Y(cr[i + 1]), shell === "crack" ? "W" : "C")
+      fill(b, (x, y) => (t.d[y][x] !== "." && b.is(x, y, "iIcW") ? t.d[y][x] : null))
+    }
+  } else {
+    // shell gone: a few ice remnants stuck in the stone seams
+    for (const p of [[41, 13], [14, 24], [49, 20], [29, 22]]) { const [x, y] = Y(p); b.set(x, y, "I"); b.set(x + 1, y, "c"); b.set(x, y - 1, "i") }
   }
   if (lean) b = b.shear(lean, GY)
   b.outline("k")
@@ -530,23 +630,23 @@ function golem(s) {
   if (fx) fx(b)
   return b
 }
-const rumble = (seed) => (b) => { for (let i = 0; i < 8; i++) { const x = 6 + Math.round(hash(i, seed) * 52), y = GOL.GY - 1 - Math.round(hash(seed, i) * 4); if (b.get(x, y) === ".") b.set(x, y, i % 3 ? "S" : "w") } spark(b, 10 + seed, 8, "i", true); spark(b, 54 - seed, 12, "W", false) }
+const rumble = (seed) => (b) => { for (let i = 0; i < 8; i++) { const x = 6 + Math.round(hash(i, seed) * 52), y = GOL.GY - 1 - Math.round(hash(seed, i) * 4); if (b.get(x, y) === ".") b.set(x, y, i % 3 ? "S" : "w") } spark(b, 22 + seed, 3, "i", true); spark(b, 60 - seed, 32, "W", false) }
 const shards = (b, seed, n, r0, r1) => { for (let i = 0; i < n; i++) { const [dx, dy] = dir(i * (360 / n) + hash(i, seed) * 20), r = r0 + hash(seed, i) * (r1 - r0), x = 32 + dx * r, y = 28 + dy * r * 0.85; b.line(x, y, x + dx * 2, y + dy * 2, "I"); b.set(x + dx * 2, y + dy * 2, "i"); if (i % 2) b.set(x - dx, y - dy, "c") } }
 const GG = GOL.GY
 const G_POSES = {
   idle_0: {},
-  idle_1: { by: 1, armN: { sh: [18, 27], el: [13, 36], fi: [12, 47] }, armF: { sh: [46, 24], el: [51, 34], fi: [53, 45] } },
-  // Glacier Fist: rears the near fist up behind its head, ice growing round it ...
-  fist_0: { lean: -0.1, armN: { sh: [19, 25], el: [29, 17], fi: [37, 10] }, iceFist: true },
+  idle_1: { by: 1, armN: { sh: [16, 28], el: [12, 37], fi: [11, 46] }, armF: { sh: [47, 24], el: [52, 34], fi: [54, 44] } },
+  // Glacier Fist: rears the screen-left fist up beside its head, ice growing round it ...
+  fist_0: { lean: 0.06, armN: { sh: [16, 27], el: [9, 21], fi: [9, 11] }, iceFist: true },
   // ... and smashes it forward (the hit)
-  fist_1: { lean: 0.12, by: 1, armN: { sh: [18, 27], el: [12, 31], fi: [9, 34] }, iceFist: true, smear: [[1, 21], [0, 25], [3, 18], [6, 16]] },
+  fist_1: { lean: 0.12, by: 1, armN: { sh: [16, 28], el: [11, 31], fi: [10, 35] }, iceFist: true, smear: [[1, 21], [0, 25], [3, 18], [6, 16]] },
   // Permafrost Stomp: the charge (rumble): knee up, fists raised, the ground shaking
-  stomp_0: { by: -1, legN: { hip: [28, 41], kn: [21, 40], ft: [22, GG - 10] }, armN: { sh: [18, 26], el: [9, 25], fi: [9, 15] }, armF: { sh: [46, 23], el: [55, 23], fi: [55, 12] }, fx: rumble(1) },
-  stomp_1: { by: -1, jx: 1, legN: { hip: [28, 41], kn: [21, 40], ft: [22, GG - 10] }, armN: { sh: [18, 26], el: [9, 25], fi: [9, 15] }, armF: { sh: [46, 23], el: [55, 23], fi: [55, 12] }, fx: rumble(4) },
+  stomp_0: { by: -1, legN: { hip: [27, 42], kn: [21, 42], ft: [21, GG - 10] }, armN: { sh: [16, 27], el: [8, 25], fi: [8, 15] }, armF: { sh: [47, 23], el: [55, 23], fi: [55, 13] }, fx: rumble(1) },
+  stomp_1: { by: -1, jx: 1, legN: { hip: [27, 42], kn: [21, 42], ft: [21, GG - 10] }, armN: { sh: [16, 27], el: [8, 25], fi: [8, 15] }, armF: { sh: [47, 23], el: [55, 23], fi: [55, 13] }, fx: rumble(4) },
   // ... and the slam: foot and fists down, snow bursting up (the hit)
-  stomp_2: { by: 4, legN: { hip: [27, 44], kn: [23, 48], ft: [22, GG - 3] }, armN: { sh: [18, 29], el: [12, 39], fi: [9, 48] }, armF: { sh: [46, 28], el: [52, 38], fi: [54, 48] },
+  stomp_2: { by: 4, legN: { hip: [27, 43], kn: [23, 45], ft: [22, GG - 3] }, legF: { hip: [41, 43], kn: [43, 45], ft: [44, GG - 3] }, armN: { sh: [16, 29], el: [11, 38], fi: [9, 45] }, armF: { sh: [47, 26], el: [53, 37], fi: [55, 45] },
     fx: (b) => { kick(b, 5, GG - 2, 7, 2); kick(b, 59, GG - 2, 7, 5); kick(b, 32, GG - 1, 5, 9) } },
-  hurt: { lean: -0.14, eyes: "dim", armN: { sh: [18, 26], el: [14, 33], fi: [16, 41] }, armF: { sh: [46, 23], el: [52, 31], fi: [56, 37] },
+  hurt: { lean: -0.14, eyes: "dim", armN: { sh: [16, 27], el: [12, 34], fi: [15, 42] }, armF: { sh: [47, 23], el: [53, 31], fi: [57, 37] },
     fx: (b) => ouch(b, [[4, 8], [7, 4], [2, 13]]) },
 }
 for (const [n, s] of Object.entries(G_POSES)) {
@@ -595,12 +695,20 @@ for (const f of [0, 1]) emit(`iceburst_${f}`, iceburst(f))
 register("iceburst", [40, 34], [20, 17], [20, 17], { burst: A(["0", "1"], [110, 200], { impact: [0] }) })
 
 // =============================================================================================
-// WHITEOUT WOLF – a white-grey wolf, a grey saddle along the back tipped with frost, glowing
-// ice-blue eyes. It can sink into a snow mound until only its eyes show.
-//   by: body height · body / chest / head: centres · snout: tip · legs: 4 paws [front near, front far,
-//   rear near, rear far] · tail: path · mouth: open jaw · eyes: glow | shut · sink: rows hidden
+// WHITEOUT WOLF – the Plains wolf in its winter coat: the SAME body, skeleton, heads and poses
+// (wolf-body.px.js), white fur, a blue-grey mantle from the nape to the croup and down the tail, frost
+// on the spine, icicle tips under the chest, ice claws, a glowing ice-blue eye.
+// It can sink into a snow mound until only its eyes show.
 // =============================================================================================
-const WOLF = { W: 56, H: 40, GY: 37 }
+const WB = globalThis.WOLFBODY
+const WOLF = { W: WB.W, H: WB.H, GY: WB.OY + WB.GY + 1 } // GY: the row under the soles (where the outline runs)
+// Plains wolf keys -> this palette (see wolf-body.px.js)
+const WOLF_MAP = {
+  any: { K: "V", l: "W", f: "w", F: "v", D: "V", c: "W", C: "v", w: "W", R: "M", r: "t",
+    "@eye": "e", "@pupil": "E", "@nose": "k", "@gap": "v", "@ear": { l: "W", f: "m", F: "g" } },
+  tail: { l: "W", f: "m", F: "g" },
+  nearFront: { w: "I" }, farFront: { w: "I" }, // ice claws
+}
 function mound(b, cx, gy, rx, ry) {
   const m = new Buf(b.w, b.h)
   m.ellipse(cx, gy, rx, ry, "w")
@@ -611,80 +719,43 @@ function mound(b, cx, gy, rx, ry) {
   b.over(m)
   return m
 }
+//   pose: a wolf-body pose · breath · sink: rows hidden in the snow · mnd: mound size · fx(b, geom)
 function wolf(s) {
   const { W, H, GY } = WOLF
-  const { by = 0, body = [32, 22], chest = [20, 21], head = [12, 14], snout = null, legs = null, tail = [[43, 20], [49, 17], [53, 11]], mouth = false, eyes = "glow", ears = "up", sink = 0, mnd = 0, lean = 0, fx, smear } = s
-  const [bx, by0] = body, byy = by0 + by, [cx, cy0] = chest, cyy = cy0 + by, [hx, hy0] = head, hy = hy0 + by
-  const sn = snout || [hx - 8, hy + 2]
-  const ft = legs || [[14, GY - 1], [19, GY - 1], [38, GY - 1], [43, GY - 1]]
-  let b = new Buf(W, H)
-  const leg = (sx, sy, [px, py], far, rear) => {
-    const l = new Buf(W, H), kx = rear ? (sx + px) / 2 + 2 : (sx + px) / 2 - 0.5, ky = (sy + py) / 2 + (rear ? -1 : 0)
-    l.path([[sx, sy], [kx, ky], [px, py - 1]], [rear ? 3 : 2.4, 1.6, 1.3], far ? "v" : "w")
-    l.ellipse(px - 1, py - 0.5, 2, 1, far ? "v" : "w")
-    if (!far) l.rim("w", "W", "v")
-    else l.rim("v", null, "V")
-    return l
+  const res = WB.build(s.pose), g = res.geom, T = res.layers.torso, own = res.own
+  const b = WB.paint(res, WOLF_MAP)
+  // the mantle: a blue-grey saddle over the back, its lower edge cut into fur clumps, darker over the croup;
+  // the spine stays frosted white
+  const [cx, cy] = g.ch, [qx] = g.hp, nx = g.neck[0]
+  const top = []
+  for (let x = 0; x < W; x++) {
+    top[x] = -1; let bot = -1
+    for (let y = 0; y < H; y++) if (T.d[y][x] !== ".") { if (top[x] < 0) top[x] = y; bot = y }
+    if (top[x] < 0 || x <= nx) continue
+    const h = bot - top[x] + 1, d = Math.min(Math.round(h * 0.5) + [0, 1, 0, -1][x & 3], (x - nx) * 2, (qx + 6 - x) * 2)
+    for (let y = top[x] + 1; y <= top[x] + d; y++) if (own[y][x] === "torso" && "wWv".includes(b.d[y][x])) b.d[y][x] = x > qx + 1 ? "g" : "m"
   }
-  // tail and far legs
-  const tl = new Buf(W, H)
-  tl.path(tail.map(([x, y]) => [x, y + by]), [3, 3.2, 2], "w")
-  tone(tl, "w", tail[1][0], tail[1][1] + by, 4, "W", "v", -0.4, 0.4)
-  for (const [x, y] of tail.slice(1)) { tl.set(x, y + by - 1, "s"); tl.set(x + 1, y + by - 2, "s") }
-  const [ex2, ey2] = tail[tail.length - 1]; tl.set(ex2, ey2 + by, "i"); tl.set(ex2 - 1, ey2 + by - 1, "W")
-  b.over(tl)
-  b.over(leg(cx + 1, cyy + 3, ft[1], true, false)); b.over(leg(bx + 8, byy + 2, ft[3], true, true))
-  // torso
-  const bd = new Buf(W, H)
-  bd.ellipse(bx, byy, 12, 5.8, "w")
-  bd.ellipse(cx, cyy, 7, 6.8, "w")
-  bd.limb(cx - 2, cyy - 2, hx + 2, hy + 1, 4.6, 3.6, "w") // neck
-  // a fluffy ruff on the chest
-  for (const [dx, dy] of [[-6, 2], [-5, 5], [-3, 7]]) bd.disc(cx + dx, cyy + dy, 1.4, "w")
-  snowTone(bd, cx, cyy - 2, 10)
-  // the grey saddle along the back, frost on its ridge
-  fill(bd, (x, y) => (bd.is(x, y, "wWv") && y < byy - 2 + (x - bx) * 0.05 && x > cx - 2 ? (y < byy - 4.5 ? "S" : "s") : null))
-  for (let x = cx; x < bx + 11; x += 3) { let top = -1; for (let y = 0; y < H; y++) if (bd.get(x, y) !== ".") { top = y; break } if (top >= 0) { bd.set(x, top, "i"); if (x % 2) bd.set(x + 1, top, "W") } }
-  b.over(bd, "v")
-  // head: skull, snout, ears
-  const hd = new Buf(W, H)
-  if (ears !== "back") { hd.poly([[hx + 1, hy - 3], [hx + 3, hy - 9], [hx + 5, hy - 2]], "s"); hd.poly([[hx - 3, hy - 2], [hx - 2, hy - 8], [hx + 1, hy - 3]], "w") }
-  else { hd.poly([[hx + 1, hy - 2], [hx + 8, hy - 6], [hx + 5, hy]], "s"); hd.poly([[hx - 2, hy - 3], [hx + 4, hy - 7], [hx + 2, hy - 1]], "w") }
-  hd.ellipse(hx, hy, 5.5, 4.5, "w")
-  hd.limb(hx - 2, hy + 1, sn[0] + 1, sn[1] - (mouth ? 1 : 0), 3.2, 2, "w") // upper snout
-  if (mouth) hd.limb(hx - 2, hy + 3, sn[0] + 2, sn[1] + 3, 2, 1.3, "v") // lower jaw, dropped
-  tone(hd, "w", hx - 1, hy - 1, 6, "W", "v", -0.55, 0.45)
-  if (ears !== "back") { hd.set(hx - 2, hy - 6, "q"); hd.set(hx + 3, hy - 6, "Q") } // inner ears
-  b.over(hd, "v")
-  if (mouth) {
-    // the open mouth between the jaws, fangs
-    b.line(sn[0] + 2, sn[1] + 1, hx - 2, hy + 2, "M"); b.line(sn[0] + 3, sn[1] + 2, hx - 3, hy + 3, "M")
-    b.set(sn[0] + 2, sn[1] + 2, "W"); b.set(sn[0] + 5, sn[1] + 1, "W"); b.set(sn[0] + 3, sn[1] + 2, "t")
-  } else b.line(sn[0] + 1, sn[1] + 1, hx - 3, hy + 2, "v")
-  b.set(sn[0] - 1, sn[1] - 1, "k"); b.set(sn[0], sn[1] - 1, "k"); b.set(sn[0] - 1, sn[1], "K") // nose
-  // eyes
-  const exn = hx - 2, eyy = hy - 1
-  if (eyes === "shut") { b.line(exn - 3, eyy, exn - 2, eyy, "k"); b.line(exn, eyy, exn + 2, eyy - 1, "k") }
-  else {
-    b.set(exn - 3, eyy, "E"); b.rect(exn, eyy, 2, 1, "E"); b.set(exn, eyy, "e"); b.set(exn, eyy - 1, "K"); b.set(exn + 1, eyy - 1, "K"); b.set(exn - 3, eyy - 1, "K")
-  }
-  // near legs
-  b.over(leg(cx - 2, cyy + 3, ft[0], false, false), "v"); b.over(leg(bx + 5, byy + 2, ft[2], false, true), "v")
-  if (lean) b = b.shear(lean, GY)
-  if (sink) for (let y = GY - sink; y < H; y++) for (let x = 0; x < W; x++) b.set(x, y, "_")
-  b.outline("k")
-  if (mnd) mound(b, 28, GY, 18 * mnd, 4.5 * mnd + 1)
-  if (smear) for (const [x, y] of smear) { b.set(x, y, "W"); b.set(x + 1, y, "i") }
-  if (fx) fx(b)
+  // frost glittering along the spine, icicle tips hanging under the chest
+  for (const x of [cx + 6, qx - 3]) if (top[x] > 1 && own[top[x] + 1][x] === "torso") { b.d[top[x] + 1][x] = "i"; if (own[top[x] + 1][x + 1] === "torso") b.d[top[x] + 1][x + 1] = "W" }
+  for (const [dx, dy] of [[-4, 4], [-2, 5], [1, 5]]) if (own[cy + dy]?.[cx + dx] === "torso") b.d[cy + dy][cx + dx] = "I"
+  // a frosted tail tip
+  { const [ex, ey] = g.tail[2]; fill(b, (x, y) => (own[y][x] === "tail" && Math.hypot(x - ex, y - ey) < 2.6 ? (Math.hypot(x - ex, y - ey) < 1.5 ? "W" : "i") : null)) }
+  // the eye's glow on the cheek
+  for (let y = 0; y < H - 1; y++) for (let x = 0; x < W; x++) if (res.tag[y][x] === "eye" && own[y + 1][x] === "head") b.d[y + 1][x] = "I"
+  if (s.sink) for (let y = GY - s.sink; y < H; y++) for (let x = 0; x < W; x++) b.d[y][x] = "."
+  // cold breath curling up from the nostrils
+  if (s.breath) { const [hx, hy] = g.head; for (const [x, y, k] of [[-1, 2, "W"], [0, 1, "w"], [1, 1, "W"], [-1, -1, "W"], [0, -1, "w"], [1, -3, "W"]]) if (b.get(hx + x, hy + y) === ".") b.set(hx + x, hy + y, k) }
+  if (s.mnd) mound(b, WB.ANCHOR[0] - 2, GY, s.mrx || 19 * s.mnd, 4.5 * s.mnd + 1)
+  if (s.fx) s.fx(b, g)
   return b
 }
 // lurking: just a snow mound, two eyes glinting in the gap under the drift
 function lurk(flash) {
   const { W, H, GY } = WOLF
-  const b = new Buf(W, H)
-  mound(b, 27, GY, 17, 6)
+  const b = new Buf(W, H), mx = WB.ANCHOR[0]
+  mound(b, mx - 1, GY, 17, 6)
   // the gap: a dark slit near the top of the mound, eyes in it
-  const ex = 20, ey = GY - 5
+  const ex = mx - 8, ey = GY - 5
   b.rect(ex - 2, ey, 9, 2, "n"); b.set(ex - 3, ey + 1, "n"); b.set(ex + 7, ey + 1, "n")
   for (let x = ex - 2; x < ex + 7; x++) b.set(x, ey - 1, "V")
   if (flash) {
@@ -693,35 +764,32 @@ function lurk(flash) {
     b.set(ex - 4, ey - 4, "e"); b.set(ex + 8, ey - 4, "e")
   } else { b.set(ex - 1, ey + 1, "E"); b.set(ex, ey + 1, "E"); b.set(ex + 4, ey + 1, "E"); b.set(ex + 5, ey + 1, "E") }
   // snow blowing off the top
-  b.set(36, GY - 9, "W"); b.set(40, GY - 10, "w"); b.set(43, GY - 8, "W")
+  b.set(mx + 8, GY - 9, "W"); b.set(mx + 12, GY - 10, "w"); b.set(mx + 15, GY - 8, "W")
   return b
 }
+// every frame is a Plains-wolf pose (same name unless noted)
+const WP = WB.POSES
 const W_POSES = {
-  idle_0: {},
-  idle_1: { by: 1, head: [12, 15], tail: [[43, 20], [49, 18], [54, 13]] },
-  // Blizzard Pounce: crouch low ...
-  crouch: { by: 4, head: [11, 21], chest: [20, 23], ears: "back", tail: [[43, 21], [49, 22], [54, 20]],
-    legs: [[13, 36], [18, 36], [36, 36], [41, 36]] },
+  idle_0: { pose: WP.idle_0 },
+  idle_1: { pose: WP.idle_1, breath: true },
+  // Blizzard Pounce: crouch low, haunches bunched ...
+  crouch: { pose: WP.crouch },
   // ... leap (stretched out, off the ground) ...
-  leap: { by: -7, body: [33, 22], chest: [21, 21], head: [10, 15], mouth: true, ears: "back", tail: [[44, 20], [50, 18], [55, 17]],
-    legs: [[7, 24], [11, 26], [48, 26], [52, 24]], fx: (b) => kick(b, 44, 35, 6, 4) },
-  // ... and land, claws first, snow spraying (the hit)
-  land: { by: 2, head: [9, 19], snout: [1, 22], chest: [18, 22], mouth: true, tail: [[43, 19], [48, 14], [50, 8]],
-    legs: [[8, 36], [13, 36], [38, 36], [44, 36]], fx: (b) => { kick(b, 6, 35, 7, 2); kick(b, 20, 35, 5, 6) } },
-  // Frost Fang: pulls back, jaws wide ...
-  bite_0: { by: 0, head: [16, 12], chest: [22, 21], body: [34, 22], mouth: true, tail: [[45, 20], [50, 16], [54, 10]] },
-  // ... and snaps forward, a cold puff off the fangs (the hit)
-  bite_1: { by: 1, head: [8, 16], snout: [0, 19], chest: [17, 21], body: [30, 22], mouth: true, legs: [[10, 36], [15, 36], [36, 36], [41, 36]],
-    tail: [[41, 20], [47, 16], [51, 10]], smear: [[1, 12], [3, 10], [0, 26], [3, 28]] },
-  hurt: { lean: -0.1, head: [14, 13], eyes: "shut", ears: "back", mouth: true, tail: [[43, 20], [49, 22], [53, 26]],
-    fx: (b) => ouch(b, [[3, 6], [6, 3], [1, 10]]) },
-  // sinking into the drift
-  sink: { by: 3, head: [12, 19], chest: [20, 23], ears: "back", sink: 5, mnd: 1.15, tail: [[43, 22], [49, 24], [53, 24]] },
+  leap: { pose: WP.leap, fx: (b, g) => kick(b, g.paws.hn[0] - 6, WOLF.GY - 2, 6, 4) },
+  // ... and land, front first, snow spraying (the hit)
+  land: { pose: WP.land, fx: (b, g) => { kick(b, g.paws.fn[0] - 6, WOLF.GY - 2, 7, 2); kick(b, g.paws.hn[0] + 7, WOLF.GY - 2, 5, 6) } },
+  // Frost Fang: rocks back, head high, jaws wide ...
+  bite_0: { pose: WP.bite_0 },
+  // ... and snaps shut at the end of a long low lunge, a cold glint off the fangs (the hit)
+  bite_1: { pose: WP.bite_1, fx: (b, g) => { const [x, y] = [g.head[0] + 1, g.head[1] + 8]; for (const [dx, dy] of [[0, -5], [2, -7], [-1, 5], [2, 7]]) { b.set(x + dx, y + dy, "W"); b.set(x + dx + 1, y + dy, "i") } } },
+  hurt: { pose: WP.hurt, fx: (b, g) => ouch(b, [[g.head[0] - 4, g.head[1] + 2], [g.head[0] - 1, g.head[1] - 2], [g.head[0] - 6, g.head[1] + 6]]) },
+  // sinking into the drift: the crouch, the legs already under the snow
+  sink: { pose: WP.crouch, sink: 6, mnd: 1.15, mrx: 30 },
 }
 for (const [n, s] of Object.entries(W_POSES)) emit(`wolf_${n}`, wolf(s))
 emit("wolf_hidden_0", lurk(false))
 emit("wolf_hidden_1", lurk(true))
-register("wolf", [WOLF.W, WOLF.H], [28, foot("wolf_idle_0")], [28, WOLF.GY - 14], {
+register("wolf", [WOLF.W, WOLF.H], [...WB.ANCHOR], [WB.ANCHOR[0], WOLF.GY - 17], {
   idle: A(["idle_0", "idle_1"], 420, { loop: true }),
   hide: A(["idle_0", "sink", "hidden_0"], [160, 220, 200], { events: { 2: "hidden" } }),   // health bar hides from 'hidden'
   lurk: A(["hidden_0"], [400], { loop: true }),                                             // whiteout: only the mound and dim eyes
@@ -732,7 +800,7 @@ register("wolf", [WOLF.W, WOLF.H], [28, foot("wolf_idle_0")], [28, WOLF.GY - 14]
   bite: A(["bite_0", "bite_1", "idle_0"], [360, 180, 200], { impact: [1] }),                 // Frost Fang (frostpuff on the impact)
   hurt: A(["hurt"], [320]),
 })
-strip("se_wolf", [...Object.keys(W_POSES), "hidden_0", "hidden_1"].map((n) => `wolf_${n}`), WOLF.W, WOLF.H, 5)
+strip("se_wolf", [...Object.keys(W_POSES), "hidden_0", "hidden_1"].map((n) => `wolf_${n}`), WOLF.W, WOLF.H, 4)
 
 // the frost puff (prop): a little cloud of cold breath, 2 frames, anchor = centre
 function frostpuff(f) {
@@ -755,14 +823,14 @@ sprite("se_props", { w: 170, h: 40 }, rect(0, 0, 170, 40, BG),
 
 // a line-up on the snow, next to a hero-sized bar (32 px)
 const LY0 = 70
-scene("se_lineup", { w: 400, h: 80, bg: BG },
-  rect(0, LY0, 400, 10, "#c8d6ea"),
+scene("se_lineup", { w: 440, h: 80, bg: BG },
+  rect(0, LY0, 440, 10, "#c8d6ea"),
   rect(4, LY0 - 32, 3, 32, "k"),
   stamp("snowpuff_idle_0", 10, LY0 - PUFF.GY), stamp("snowpuff_roll_0", 38, LY0 - PUFF.GY),
   stamp("icebat_hang_0", 68, 2), stamp("icebat_fly_0", 100, 12), stamp("icicle", 90, 46),
   stamp("yeticub_idle_0", 134, LY0 - YETI.GY), stamp("snowball", 152, 30),
   stamp("golem_idle_0", 170, LY0 - GOL.GY), stamp("golem_bare_idle_0", 226, LY0 - GOL.GY),
-  stamp("wolf_idle_0", 286, LY0 - WOLF.GY), stamp("wolf_hidden_1", 340, LY0 - WOLF.GY))
+  stamp("wolf_idle_0", 276, LY0 - WOLF.GY), stamp("wolf_hidden_1", 350, LY0 - WOLF.GY))
 
 sheet("snow-enemies", ["snowpuff_*", "snowball", "snowball_big", "icebat_*", "icicle", "yeticub_*", "golem_*", "iceburst_*", "wolf_*", "frostpuff_*"], { pad: 2 })
 console.log("@@ENEMYMETA" + JSON.stringify(META))

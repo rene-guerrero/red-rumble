@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { ease, lerp, squash, settle, front, chest, anim, rootTo, recoil, fire, pick, seeded } from './kit.js';
 import { PX, loadScenery, SpriteBatch, makeGround, makeSky, makeHills } from './scenery.js';
 import { loadSpriteSheet, spriteEnemy, spriteLayer, spriteProp } from './sprite-enemy.js';
-import { getDaytime } from '../daytime.js';
+import { getDaytime, DAY } from '../daytime.js';
 
 const SHEET = 'snow-enemies', BOSS = 'wyrm';
 for (const n of [SHEET, BOSS]) loadSpriteSheet(n);
@@ -297,6 +297,7 @@ const golemStomp = {
 };
 const golem = {
   name: 'Frost Golem', hp: 20, atk: 4, radius: 0.95, height: 2.6, boss: false,
+  opener: golemStomp, // a group's opener starts with this (src/battle.js pickAttack)
   build(e) {
     spriteEnemy(e, SHEET, 'golem', { burst: 0xbfe8ff }).play('idle');
     e.iced = true;
@@ -610,38 +611,429 @@ const wyrm = {
 };
 
 // =================================================================================================
-// ARENA DECORATION – all pixel art (art/snow.px.js -> public/sprites/snow*.png)
+// ARENA DECORATION – all pixel art (art/snow.px.js -> public/sprites/snow*.png, npm run snow)
 // =================================================================================================
-const PATH_Z = -8.4;
-function blocked(x, z, tall) {
-  if (x > -5.2 && x < 6.2 && z > -6.2 && z < 5.6) return true; // the fight
-  if (x > -3.8 && x < 2.4 && z >= 3 && z < 14) return true; // title camera -> hero
-  if (Math.abs(z - PATH_Z) < 1.0) return true; // the path
-  if (!tall) return false;
-  if (z > 5) return true;
-  if (z > -7 && Math.abs(x - 0.5) < 8.5) return true;
+// A mountain trail you walk up, like the Plains and the Forest (src/zones/plains.js, forest.js): a row of strips
+// (CHUNK deep) along a winding, footprint-packed snow trail into the distance (-z), generated from a seed, a new
+// one every run. Between fights the hero walks on: every strip slides towards the camera, the ones behind are
+// dropped and fresh ones are made far ahead, in the cold haze (zone.travel, src/battle.js). Each strip picks a
+// mood (pine forest / open tundra / frozen lake / crystal field), weighted by a per-run taste.
+//   - Snow-laden pines thick on both sides, rock walls (cliffs) closing the far sides, the peaks ring beyond.
+//   - Water is frozen: lakes beside the trail (a union of ice blobs, see art "lake_rim" / "lake_ice"), and an icy
+//     stream across a strip behind the fight, with an ice bridge or planks where the trail crosses and
+//     snow-capped stepping stones on Miro's line (x = -0.9).
+//   - The aurora (night) and the snowfall stay with the camera; the fog is pulled towards a cold blue.
+// Nothing may stand on the fight (hero home -0.9,3.0; enemy slots x 1..6, z -4..0; boss 0.8,-3.2), on Miro's
+// line, or between the fight and the battle camera, which orbits the fight (yaw up to ~70°, up to ~16 units
+// away at the normal zoom, ~23 zoomed out).
+const CHUNK = 16;            // strip depth
+const BEHIND = 2, AHEAD = 5; // strips kept behind / ahead of the fight's strip
+const WALK = 2;              // strips walked between two fights
+const TRAIL_X = 0.5;         // the trail winds around this line (the fight's middle)
+const WIDE = 60;             // strips reach this far to each side (the cliffs stand at the edge)
+const H = CHUNK / 2;
+const TAU = PI * 2;
+const hash = (k, salt) => seeded((land.seed ^ Math.imul(k + salt, 2654435761)) >>> 0);
+
+// the trail's x at distance u: random bends every TRAIL_STEP, some smooth, some sharp switchbacks
+const TRAIL_STEP = 7;
+function trailPoint(k) {
+  const r = hash(k, 1013);
+  const swing = r() < 0.25 ? 0.4 : 1;
+  return { x: TRAIL_X + (r() - 0.5) * 6.6 * swing, sharp: r() < 0.3 };
+}
+function trailX(u) {
+  const k = Math.floor(u / TRAIL_STEP), t = u / TRAIL_STEP - k;
+  const a = trailPoint(k), b = trailPoint(k + 1);
+  const e = b.sharp ? t : (1 - Math.cos(t * Math.PI)) / 2;
+  return a.x + (b.x - a.x) * e;
+}
+
+const MOODS = {
+  pines:   { pines: 78, dead: 3, rocks: 6, drifts: 12, crystals: 3, spikes: 0, lake: 0.12, stream: 0.35, cabin: 0.22, logs: 5 },
+  tundra:  { pines: 24, dead: 7, rocks: 16, drifts: 26, crystals: 4, spikes: 2, lake: 0.3, stream: 0.3, cabin: 0.1, logs: 2 },
+  lake:    { pines: 40, dead: 4, rocks: 7, drifts: 12, crystals: 5, spikes: 2, lake: 1, stream: 0.2, cabin: 0.15, logs: 2 },
+  crystal: { pines: 30, dead: 4, rocks: 9, drifts: 12, crystals: 26, spikes: 10, lake: 0.25, stream: 0.25, cabin: 0.03, logs: 1 },
+};
+const MOOD_KEYS = Object.keys(MOODS);
+
+/** inside what the orbiting battle camera looks across (around the fight of this strip, or of the strip
+ *  ahead of it, which is where the camera stands while that one is fought), within radius r */
+function inView(x, z, r) {
+  for (const cz of [-0.8, -0.8 - CHUNK]) {
+    const dx = x - 0.1, dz = z - cz;
+    if (dz > -1.5 && dx * dx + dz * dz < r * r && Math.abs(dx) < 3 + Math.max(0, dz) * 2.75) return true;
+  }
+  return false;
+}
+/** on the arc the orbiting battle camera travels (around this strip's fight or the one ahead): rocks and drifts
+ *  there would sit right in front of the lens */
+function nearLens(x, z) {
+  for (const cz of [-0.8, -0.8 - CHUNK]) {
+    const dx = x - 0.1, dz = z - cz, d = Math.hypot(dx, dz);
+    // (around the fight ahead also the ground right under the lens, which is just behind this strip's front)
+    if (dz > 0 && dz / d > 0.25 && ((d > 11 && d < 20.5) || (cz < -CHUNK / 2 && d < 11.5))) return true;
+  }
+  return false;
+}
+/** the across-stream's z at x (null where it isn't); it only meanders away from the fight */
+function streamZ(f, x) {
+  const st = f.stream;
+  if (!st || x < st.xa || x > st.xb) return null;
+  const k = THREE.MathUtils.smoothstep(Math.abs(x - TRAIL_X), 9, 17);
+  return st.zc + st.amp * k * (0.5 + 0.5 * Math.sin(x * st.fq + st.ph));
+}
+// a lake blob's half size (the ice ellipse of "lake_ice", 30 x 18 px)
+const BLOB_X = 30 * PX, BLOB_Z = 18 * PX;
+function onWater(f, x, z, pad) {
+  const sz = streamZ(f, x);
+  if (sz !== null && Math.abs(z - sz) < 1.0 + pad) return true;
+  for (const lake of f.lakes) for (const b of lake) if (((x - b.x) / (BLOB_X + pad)) ** 2 + ((z - b.z) / (BLOB_Z + pad)) ** 2 < 1) return true;
+  return false;
+}
+/** where nothing may stand. kind: 'flat' (decals), 'tiny' (small drifts, pebbles), 'low' (drifts, shards),
+ *  'mid' (rocks, small crystals, logs), 'big' (see below), 'tall' (trees, spikes, the cabin) */
+function blockedIn(f, x, z, kind) {
+  // 'big' (crystal clusters, boulders, markers): like 'mid', but they keep a ring around the fight clear, where
+  // the orbiting camera passes close by
+  if (kind === 'big') { if (Math.hypot(x - 0.5, (z + 1) * 1.15) < 10) return true; kind = 'mid'; }
+  if (x > -5.6 && x < 6.6 && z > -5.9 && z < 5.6) return true;          // the fight
+  if (kind !== 'flat' && x > -3.0 && x < 1.3) return true;               // Miro's line (and the intro camera's)
+  const tx = trailX(f.u - z);
+  if (Math.abs(x - tx) < (kind === 'tall' ? 3.0 : 1.5)) return true;      // the trail
+  if (onWater(f, x, z, kind === 'tall' ? 1.0 : kind === 'mid' ? 0.4 : kind === 'flat' ? 0 : 0.1)) return true;
+  if (kind !== 'flat' && f.cabin && Math.abs(x - f.cabin[0]) < 3.4 && Math.abs(z - f.cabin[1]) < 2.4) return true;
+  // the low camera's lane: right in front of the battle camera only tiny things, so a low look never stares
+  // into a drift or a rock
+  if (kind !== 'tiny' && kind !== 'flat' && x > -5.2 && x < 7.6) return true;
+  if (kind !== 'flat' && (nearLens(x, z) || (x > -11 && x < 12 && z > 2.5))) return true; // and the apron in front of the fight
+  if (kind === 'tall') return inView(x, z, 17) || (x > -8 && x < 9 && z > -8.5 && z < 7.5);
   return false;
 }
 
-/** aurora ribbons: a second, higher band that only shows at night */
+/** a frozen lake on side `sd`: overlapping blobs, a random walk from a start that is free */
+function makeLake(f, rnd, sd, big) {
+  const st = f.stream;
+  const ok = (x, z) => !(x > -5.6 - BLOB_X - 0.3 && x < 6.6 + BLOB_X + 0.3 && z > -5.9 - BLOB_Z - 0.3 && z < 5.6 + BLOB_Z + 0.3) // the fight
+    && !(x > -3.0 - BLOB_X && x < 1.3 + BLOB_X)                                                     // Miro's line
+    && Math.abs(x - trailX(f.u - z)) > BLOB_X + 2.0                                                 // the trail
+    && Math.abs(z) < H - 1.1                                                                        // its own strip
+    && !(st && Math.abs(z - st.zc) < BLOB_Z + 1.4 + st.amp)                                         // the stream
+    && !f.lakes.some((l) => l.some((b) => Math.abs(b.x - x) < BLOB_X * 3 && Math.abs(b.z - z) < BLOB_Z * 3));
+  let cx = 0, cz = 0, found = false;
+  for (let t = 0; t < 14 && !found; t++) {
+    cx = TRAIL_X + sd * lerp(big ? 9.5 : 12, big ? 24 : 34, rnd()); cz = lerp(-H + 2, H - 2, rnd());
+    found = ok(cx, cz);
+  }
+  if (!found) return;
+  const blobs = [{ x: cx, z: cz }];
+  const n = big ? 7 + Math.floor(rnd() * 9) : 2 + Math.floor(rnd() * 4);
+  for (let t = 0; t < n * 8 && blobs.length < n; t++) {
+    const b = blobs[Math.floor(rnd() * blobs.length)];
+    const x = b.x + (rnd() - 0.5) * BLOB_X * 2.6, z = b.z + (rnd() - 0.5) * BLOB_Z * 2.6;
+    if (!ok(x, z) || blobs.some((o) => Math.hypot((o.x - x) / BLOB_X, (o.z - z) / BLOB_Z) < 0.75)) continue;
+    blobs.push({ x, z });
+  }
+  f.lakes.push(blobs);
+}
+
+/** one strip of land, centred on z = 0 of its group */
+function buildChunk(s, seed, bias, idx) {
+  const rnd = seeded(seed);
+  const snap = (v) => Math.round(v / PX) * PX;
+  const rz = () => lerp(-H, H, rnd());
+  const side = () => (rnd() < 0.5 ? -1 : 1);
+  const one = (list) => list[Math.floor(rnd() * list.length)];
+  let r = rnd() * bias.reduce((a, b) => a + b, 0), mi = 0;
+  while (mi < bias.length - 1 && (r -= bias[mi]) > 0) mi++;
+  const M = MOODS[MOOD_KEYS[mi]];
+  const f = { u: idx * CHUNK, stream: null, lakes: [], cabin: null };
+  if (rnd() < M.stream) f.stream = { zc: -7.0, amp: lerp(1.5, 5, rnd()), fq: lerp(0.12, 0.26, rnd()), ph: rnd() * TAU, xa: -lerp(16, 46, rnd()), xb: lerp(16, 46, rnd()) };
+  if (rnd() < M.lake) {
+    const sd = side();
+    makeLake(f, rnd, sd, M === MOODS.lake);
+    if (M === MOODS.lake && rnd() < 0.55) makeLake(f, rnd, -sd, rnd() < 0.5);
+  }
+  if (rnd() < 0.18) makeLake(f, rnd, side(), false); // a small pond somewhere
+
+  const decals = new SpriteBatch(s, { depthWrite: false, renderOrder: -4 });
+  const rims = new SpriteBatch(s, { depthWrite: false, renderOrder: -3.6 });
+  const ice = new SpriteBatch(s, { depthWrite: false, renderOrder: -3.4 });
+  const onIce = new SpriteBatch(s, { depthWrite: false, renderOrder: -3.2 }); // crossings, sparkles on the ice
+  const props = new SpriteBatch(s);
+  const glowIce = new SpriteBatch(s, { fog: false, depthWrite: false, renderOrder: 1, glow: { key: 0xc8fbff, color: 0x6fe8ff } });
+  const glowWarm = new SpriteBatch(s, { fog: false, depthWrite: false, renderOrder: 1, glow: { key: 0xffe0a8, color: 0xffa040 } });
+  const flat = (b, name, x, z, o = {}) => b.add(name, snap(x), o.y ?? 0.01, snap(z), { mode: 'flat', ...o });
+  const taken = [];
+  const free = (x, z, rr) => !taken.some((t) => Math.hypot(t[0] - x, t[1] - z) < t[2] + rr);
+  const blocked = (x, z, kind) => blockedIn(f, x, z, kind);
+
+  // ---- the trail (overlapping tiles follow the bends), prints and sled tracks on it ----
+  for (let z = -H; z < H; z += PX * 64 * 0.3) {
+    const x = trailX(f.u - z), slope = trailX(f.u - z - 0.5) - trailX(f.u - z + 0.5);
+    flat(decals, 'path', x, z, { yaw: Math.PI / 2 + Math.atan2(slope, 1) });
+  }
+  for (let i = 0, n = 1 + Math.floor(rnd() * 3); i < n; i++) {
+    const z = rz(), x = trailX(f.u - z), slope = trailX(f.u - z - 0.5) - trailX(f.u - z + 0.5);
+    if (f.stream && Math.abs(z - f.stream.zc) < 2) continue;
+    flat(decals, rnd() < 0.6 ? 'footprints' : 'sled_tracks', x + (rnd() - 0.5) * 0.6, z, { yaw: Math.PI / 2 + Math.atan2(slope, 1), y: 0.011 });
+  }
+
+  // ---- frozen lakes: all the rims first, the ice over them (one batch each), sparkles and a shore ----
+  for (const lake of f.lakes) {
+    for (const b of lake) { flat(rims, 'lake_rim', b.x, b.z + PX); flat(ice, 'lake_ice', b.x, b.z, { y: 0.012 }); flat(glowIce, 'lake_ice', b.x, b.z, { y: 0.013 }); } // glints at night
+    for (const b of lake) if (rnd() < 0.5) flat(onIce, rnd() < 0.5 ? 'sparkle_a' : 'sparkle_b', b.x + (rnd() - 0.5) * 2, b.z + (rnd() - 0.5) * 1.2, { y: 0.014 });
+    // the shore: drifts, rocks, the odd ice spike or reedy dead pine just off the ice
+    for (let t = 0; t < lake.length * 3; t++) {
+      const b = one(lake), a = rnd() * TAU, k = lerp(1.15, 1.6, rnd());
+      const x = b.x + Math.cos(a) * BLOB_X * k, z = b.z + Math.sin(a) * BLOB_Z * k;
+      if (onWater(f, x, z, 0.25)) continue;
+      const q = rnd();
+      if (q < 0.35) big('drift_a', x, z, 1.2, null, 'low');
+      else if (q < 0.6) big(one(['rock_a', 'rock_b']), x, z, 0.6, 'shadow_s', 'mid');
+      else if (q < 0.72) spike('ice_spike_b', x, z);
+      else if (q < 0.85) big('pine_c', x, z, 0.9, 'shadow', 'tall', { sway: 0.5 });
+      else big('drift_b', x, z, 0.7, null, 'tiny');
+    }
+  }
+
+  // ---- the icy stream across, behind the fight, with its crossings ----
+  const st = f.stream;
+  if (st) {
+    const STEP = PX * 48;
+    for (let x = st.xa; x <= st.xb; x += STEP) {
+      const z = streamZ(f, x), z2 = streamZ(f, Math.min(st.xb, x + 0.5)) ?? z, z1 = streamZ(f, Math.max(st.xa, x - 0.5)) ?? z;
+      flat(ice, 'ice_stream', x, z, { yaw: Math.atan2(-(z2 - z1), 1), y: 0.012 });
+      flat(glowIce, 'ice_stream', x, z, { yaw: Math.atan2(-(z2 - z1), 1), y: 0.013 });
+    }
+    for (const x of [st.xa, st.xb]) { const z = streamZ(f, x); flat(rims, 'ice_pond', x, z, { y: 0.013 }); flat(ice, 'ice_pond', x, z, { y: 0.0135 }); }
+    // the trail goes over on an ice bridge or planks, Miro's line on snow-capped stepping stones
+    const tx = trailX(f.u - st.zc);
+    flat(onIce, rnd() < 0.5 ? 'ice_bridge' : 'plank_bridge', tx, st.zc, { y: 0.016 });
+    if (Math.abs(tx + 0.9) > 1.3) flat(onIce, 'ice_stones', -0.9, st.zc, { y: 0.016 });
+    // the banks: drifts and rocks, where nothing else stands
+    for (let x = st.xa; x <= st.xb; x += lerp(1.6, 3, rnd())) {
+      const z = streamZ(f, x) + side() * lerp(1.3, 1.9, rnd());
+      if (rnd() < 0.5) big(rnd() < 0.6 ? 'drift_b' : 'rock_b', x, z, 0.6, null, 'tiny');
+      else if (rnd() < 0.4) big(rnd() < 0.5 ? 'drift_a' : 'rock_a', x, z, 0.9, rnd() < 0.5 ? null : 'shadow_s', 'mid');
+    }
+  }
+
+  // ---- placing things: kind decides where it may stand; returns false when it can't ----
+  function big(name, x, z, rr, sh, kind, o = {}) {
+    if (blocked(x, z, kind) || !free(x, z, rr)) return false;
+    props.add(name, x, 0, z, o);
+    if (sh) flat(decals, sh, x + 0.12, z + 0.06, { scale: o.shScale || 1 });
+    taken.push([x, z, rr]);
+    return true;
+  }
+  function crystal(name, x, z, kind = 'mid') {
+    if (!big(name, x, z, 0.5, null, kind)) return false;
+    glowIce.add(s.frames[name + '_glow'] ? name + '_glow' : name, x, 0, z + 0.03); // (shard_b has no halo mask: just its glints)
+    if (name.startsWith('crystal')) glowIce.add('glow_pool_ice', snap(x), 0.02, snap(z + 0.1), { mode: 'flat' });
+    return true;
+  }
+  function spike(name, x, z) {
+    const tall = name === 'ice_spike_a';
+    if (!big(name, x, z, tall ? 0.8 : 0.5, 'shadow_s', tall ? 'tall' : 'mid')) return false;
+    glowIce.add(name + '_glow', x, 0, z + 0.03);
+    if (tall) glowIce.add('glow_pool_ice', snap(x), 0.02, snap(z + 0.12), { mode: 'flat' });
+    return true;
+  }
+
+  // ---- a cabin off the trail (warm window at night), now and then ----
+  if (rnd() < M.cabin) {
+    for (let t = 0; t < 12; t++) {
+      const x = TRAIL_X + side() * lerp(11, 22, rnd()), z = lerp(-H + 3, H - 3, rnd());
+      if (blocked(x, z, 'tall') || onWater(f, x, z, 3)) continue;
+      props.add('cabin', x, 0, z);
+      flat(decals, 'shadow_l', x + 0.2, z + 0.1, { scale: 1.5 });
+      glowWarm.add('cabin_glow', x, 0, z + 0.03);
+      glowWarm.add('glow_pool_warm', snap(x - 0.6), 0.02, snap(z + 0.5), { mode: 'flat' });
+      taken.push([x, z, 2.8]);
+      f.cabin = [x, z];
+      // a lantern by the door, a sled, prints to the trail
+      const ld = x + 1.9, lz = z + 1.4;
+      if (!blocked(ld, lz, 'mid')) { props.add('lantern', ld, 0, lz); glowWarm.add('lantern_glow', ld, 0, lz + 0.03); glowWarm.add('glow_pool_warm', snap(ld), 0.02, snap(lz + 0.15), { mode: 'flat' }); }
+      if (rnd() < 0.5 && !blocked(x - 2.6, z + 1.2, 'mid')) props.add('sled', x - 2.6, 0, z + 1.2);
+      flat(decals, 'footprints', (x + trailX(f.u - z)) / 2, z + 1.6, { yaw: 0.1 });
+      break;
+    }
+  }
+
+  // ---- pines: in stands, thick along the sides, thinning into the haze; dead trees between ----
+  const PINES = [['pine_a', 1.4, 1.2], ['pine_b', 1.15, 1.0], ['pine_c', 0.85, 0.8]];
+  const pine = (x, z, k) => {
+    const [name, rr, sh] = PINES[k ?? (rnd() < 0.45 ? 0 : rnd() < 0.6 ? 1 : 2)];
+    return big(name, x, z, rr, 'shadow', 'tall', { sway: 0.5, shScale: sh });
+  };
+  const stands = [];
+  for (let i = 0, n = 3 + Math.floor(rnd() * 3); i < n; i++) stands.push([TRAIL_X + side() * lerp(10, 44, rnd()), rz(), lerp(3, 7, rnd())]);
+  for (let n = 0, tries = 0; n < M.pines && tries < M.pines * 8; tries++) {
+    let x, z;
+    if (rnd() < 0.55) { const [sx, sz, sr] = one(stands); const a = rnd() * TAU, d = Math.sqrt(rnd()) * sr; x = sx + Math.cos(a) * d; z = sz + Math.sin(a) * d * 0.8; }
+    else { x = TRAIL_X + side() * lerp(8.5, 50, rnd() ** 1.25); z = rz(); }
+    if (pine(x, z)) n++;
+  }
+  // ...a belt behind the fight's sides, where the camera never looks through, and a far belt before the cliffs
+  for (let n = 0, tries = 0; n < 6 && tries < 60; tries++) if (pine(side() * lerp(8.5, 16, rnd()), lerp(-3, -0.9, rnd()))) n++;
+  for (let n = 0, tries = 0; n < 16 && tries < 120; tries++) if (pine(TRAIL_X + side() * lerp(38, 50, rnd()), rz(), rnd() < 0.6 ? 0 : 1)) n++;
+  for (let n = 0, tries = 0; n < M.dead && tries < 60; tries++) if (big('dead_tree', TRAIL_X + side() * lerp(8, 36, rnd()), rz(), 0.8, 'shadow', 'tall', { sway: 0.3 })) n++;
+
+  // ---- the far sides: rock walls with pines at their feet; a frozen waterfall or an ice cave in one ----
+  for (const sd of [-1, 1]) {
+    for (let z = -H + rnd() * 2; z < H + 2; z += lerp(4.5, 7, rnd())) {
+      const x = TRAIL_X + sd * lerp(52, 59, rnd()), sc = lerp(1.7, 2.4, rnd());
+      props.add(rnd() < 0.55 ? 'cliff_a' : 'cliff_b', x, 0, z, { scale: sc });
+      flat(decals, 'shadow_l', x + 0.3, z + 0.4, { scale: sc * 1.4 });
+    }
+    if (rnd() < 0.16) {
+      const x = TRAIL_X + sd * lerp(47, 50, rnd()), z = rz();
+      if (rnd() < 0.5) { props.add('waterfall', x, 0, z, { frames: 2, fps: 2, scale: 1.4 }); glowIce.add('waterfall', x, 0, z + 0.04, { frames: 2, fps: 2, scale: 1.4 }); }
+      else { props.add('icecave', x, 0, z, { scale: 1.4 }); glowIce.add('icecave_glow', x, 0, z + 0.04, { scale: 1.4 }); }
+    }
+  }
+
+  // ---- crystals and ice spikes (glow at night), rocks, boulders, logs, drifts ----
+  const spread = (lo, hi, p = 1.3) => TRAIL_X + side() * lerp(lo, hi, rnd() ** p);
+  for (let n = 0, tries = 0; n < M.crystals && tries < M.crystals * 12; tries++) {
+    const x = spread(6, 34), z = rz(), q = rnd();
+    if (q < 0.3 ? crystal('crystal_a', x, z, 'big') : q < 0.6 ? crystal('crystal_b', x, z) : q < 0.85 ? crystal('shard_a', x, z, 'low') : crystal('shard_b', x, z, 'tiny')) n++;
+  }
+  for (let n = 0, tries = 0; n < M.spikes && tries < M.spikes * 12; tries++) if (spike(rnd() < 0.5 ? 'ice_spike_a' : 'ice_spike_b', spread(8, 34), rz())) n++;
+  const ROCKS = [['rock_a', 0.6, 'shadow_s'], ['rock_b', 0.4, null], ['boulder', 1.1, 'shadow', 'big'], ['rock_a', 0.6, 'shadow_s']];
+  for (let n = 0, tries = 0; n < M.rocks && tries < M.rocks * 12; tries++) {
+    const [name, rr, sh, kind] = one(ROCKS);
+    if (big(name, spread(5, 44), rz(), rr, sh, kind || 'mid')) n++;
+  }
+  for (let n = 0, tries = 0; n < M.logs && tries < M.logs * 12; tries++) if (big('log', spread(7, 36), rz(), 1.2, 'shadow', 'mid')) n++;
+  for (let n = 0, tries = 0; n < M.drifts && tries < M.drifts * 10; tries++) {
+    const q = rnd();
+    if (big(q < 0.5 ? 'drift_a' : q < 0.75 ? 'bank' : 'drift_b', spread(5, 46), rz(), q < 0.75 ? 1.4 : 0.7, null, 'low')) n++;
+  }
+
+  // ---- by the trail: a cairn or a signpost, now and then flags, a snowman, a little shrine ----
+  if (rnd() < 0.45) {
+    for (let t = 0; t < 16; t++) {
+      const z = rz(), sd = side(), x = trailX(f.u - z) + sd * lerp(2.2, 4.5, rnd());
+      if (big(rnd() < 0.55 ? 'cairn' : 'signpost', x, z, 0.6, 'shadow_s', 'big')) break;
+    }
+  }
+  if (rnd() < 0.12) for (let t = 0; t < 10; t++) if (big('flags', spread(9, 22), rz(), 2.4, null, 'tall', { frames: 2, fps: 3 })) break;
+  if (rnd() < 0.06) for (let t = 0; t < 10; t++) if (big('snowman', spread(8, 20), rz(), 0.6, 'shadow_s', 'mid')) break;
+  if (rnd() < 0.06) {
+    for (let t = 0; t < 10; t++) {
+      const x = spread(11, 24), z = rz();
+      if (!big('shrine', x, z, 1.6, 'shadow', 'tall')) continue;
+      glowWarm.add('shrine_glow', x, 0, z + 0.03); glowWarm.add('glow_pool_warm', snap(x), 0.02, snap(z + 0.2), { mode: 'flat' });
+      break;
+    }
+  }
+
+  // ---- tiny things everywhere (the only ones allowed in the camera's lane), and along the trail ----
+  for (let n = 0, tries = 0; n < 22 && tries < 200; tries++) {
+    const x = lerp(-5.2, 7.6, rnd()), z = rz(), q = rnd();
+    if (blocked(x, z, 'tiny')) continue;
+    if (q < 0.4) props.add('drift_b', x, 0, z); else if (q < 0.6) props.add('rock_b', x, 0, z); else if (q < 0.75) props.add('shard_b', x, 0, z);
+    else flat(decals, rnd() < 0.5 ? 'sparkle_a' : 'sparkle_b', x, z);
+    n++;
+  }
+  for (let n = 0, tries = 0; n < 40 && tries < 200; tries++) {
+    const x = spread(1.5, 44, 1.5), z = rz();
+    if (blocked(x, z, 'flat')) continue;
+    flat(decals, rnd() < 0.5 ? 'sparkle_a' : 'sparkle_b', x, z);
+    n++;
+  }
+  for (let z = -H; z < H; z += 0.7) {
+    const tx = trailX(f.u - z);
+    for (const sd of [-1, 1]) {
+      if (rnd() > 0.45) continue;
+      const x = tx + sd * lerp(1.6, 2.8, rnd()), zz = z + (rnd() - 0.5) * 0.4;
+      if (blocked(x, zz, 'tiny')) continue;
+      const q = rnd();
+      if (q < 0.5) props.add('drift_b', x, 0, zz);
+      else if (q < 0.7) props.add('rock_b', x, 0, zz);
+      else if (q < 0.8) props.add('shard_b', x, 0, zz);
+      else if (!blocked(x + sd * 1.2, zz, 'tall') && free(x + sd * 1.2, zz, 0.8)) pine(x + sd * 1.2, zz, 2);
+    }
+  }
+
+  const g = new THREE.Group();
+  for (const b of [decals, rims, ice, onIce, props, glowIce, glowWarm]) if (b.items.length) g.add(b.build());
+  return g;
+}
+
+// ---- the Frost Wyrm's lair: added to the strip it is fought on ------------------------------------------
+// A frozen lake under the wyrm (Miro stands on its snowy shore), an arc of tall ice spikes and crystals behind,
+// rock walls and a frozen waterfall closing the back.
+function buildLair(s) {
+  const rnd = seeded(land.seed ^ 0x3a7e1a);
+  const snap = (v) => Math.round(v / PX) * PX;
+  const rims = new SpriteBatch(s, { depthWrite: false, renderOrder: -2.8 }); // over whatever water the strip has
+  const ice = new SpriteBatch(s, { depthWrite: false, renderOrder: -2.7 });
+  const onIce = new SpriteBatch(s, { depthWrite: false, renderOrder: -2.6 });
+  const decals = new SpriteBatch(s, { depthWrite: false, renderOrder: -4 });
+  const props = new SpriteBatch(s);
+  const glowIce = new SpriteBatch(s, { fog: false, depthWrite: false, renderOrder: 1, glow: { key: 0xc8fbff, color: 0x6fe8ff } });
+  const flat = (b, name, x, z, o = {}) => b.add(name, snap(x), o.y ?? 0.02, snap(z), { mode: 'flat', ...o });
+  // the lake: a rough ellipse of blobs from just behind the front monsters to well behind the wyrm
+  const blobs = [];
+  for (let gx = -5; gx <= 7; gx += 2.6) for (let gz = -9.5; gz <= -1.5; gz += 1.7) {
+    const u = (gx - 0.8) / 7.2, v = (gz + 5.4) / 4.6;
+    if (u * u + v * v > 1) continue;
+    blobs.push([gx + (rnd() - 0.5) * 0.8, gz + (rnd() - 0.5) * 0.5]);
+  }
+  for (const [x, z] of blobs) flat(rims, 'lake_rim', x, z + PX);
+  for (const [x, z] of blobs) { flat(ice, 'lake_ice', x, z, { y: 0.022 }); flat(glowIce, 'lake_ice', x, z, { y: 0.023 }); }
+  for (let i = 0; i < 6; i++) flat(onIce, rnd() < 0.5 ? 'sparkle_a' : 'sparkle_b', lerp(-4, 6, rnd()), lerp(-8.5, -2.5, rnd()), { y: 0.024 });
+  // tall ice spikes in an arc behind the wyrm, crystals in front of them
+  const put = (name, x, z, sh = 'shadow_s', o = {}) => { props.add(name, x, 0, z, o); if (sh) flat(decals, sh, x + 0.12, z + 0.06, { y: 0.015 }); };
+  for (let i = 0; i < 15; i++) {
+    const a = PI * (1.06 + (0.88 * i) / 14), rr = 10.5 + rnd() * 2.5;
+    const x = 0.8 + Math.cos(a) * rr * 1.3, z = -3.2 + Math.sin(a) * rr * 0.95;
+    const name = i % 3 === 1 ? 'ice_spike_b' : 'ice_spike_a';
+    put(name, x, z);
+    glowIce.add(name + '_glow', x, 0, z + 0.03);
+    if (i % 2 === 0) { const cx = x * 0.82 + 0.15, cz = z * 0.8 - 0.6; put('crystal_a', cx, cz, null); glowIce.add('crystal_a_glow', cx, 0, cz + 0.03); glowIce.add('glow_pool_ice', snap(cx), 0.02, snap(cz + 0.1), { mode: 'flat' }); }
+  }
+  // the back wall: cliffs, a frozen waterfall in the middle, an ice cave to one side
+  for (const [n, x, z, sc] of [['cliff_a', -14, -21, 2.4], ['cliff_b', -5, -23, 2.6], ['cliff_a', 7, -23.5, 2.5], ['cliff_b', 16, -21, 2.3], ['cliff_a', 24, -17, 2.2], ['cliff_b', -23, -17, 2.2]]) put(n, x, z, 'shadow_l', { scale: sc });
+  put('waterfall', 1.4, -19.5, null, { frames: 2, fps: 2, scale: 1.6 }); glowIce.add('waterfall', 1.4, 0, -19.46, { frames: 2, fps: 2, scale: 1.6 });
+  put('icecave', -10.5, -18, null, { scale: 1.3 }); glowIce.add('icecave_glow', -10.5, 0, -17.96, { scale: 1.3 });
+  for (const [n, x, z] of [['boulder', -7.4, -10.2], ['rock_a', 9.6, -9.4], ['drift_a', -7.8, -6.4], ['drift_a', 9.4, -6.8], ['bank', 12.4, -11.6], ['bank', -11.6, -12.4]]) put(n, x, z, n === 'boulder' ? 'shadow' : null);
+  const g = new THREE.Group();
+  for (const b of [decals, rims, ice, onIce, props, glowIce]) g.add(b.build());
+  return g;
+}
+function bossLair() {
+  if (!land.s) { land.lairPending = true; return; } // the art is still loading: as soon as it is there
+  if (!land.root?.parent || land.chunks.length <= BEHIND) return;
+  land.lair ||= buildLair(land.s);
+  land.chunks[BEHIND].add(land.lair); // a walk moves it to the strip that comes in (travel.start)
+}
+// the wyrm calls for its lair when it is built (its behaviour is untouched)
+const wyrmBuild = wyrm.build;
+wyrm.build = function (e, ...rest) { try { bossLair(); } catch (err) { console.error(err); } return wyrmBuild.call(this, e, ...rest); };
+
+/** aurora ribbons: a second band just behind the peaks ring, as big in the view as it was in the old fixed arena
+ *  (radius 46, 7 repeats), that only shows at night */
 function makeAurora(tex) {
-  const m = makeHills(tex, { radius: 46, repeats: 7 });
-  m.position.y += 7.5;
+  const m = makeHills(tex, { radius: 104, repeats: 7 });
+  m.position.y -= 1;
   m.material.color = new THREE.Color(1, 1, 1);
   m.onBeforeRender = () => { m.visible = isNight(); };
-  m.userData.tick = true;
   return m;
 }
 
-/** light snowfall: a few hundred flakes drifting down on a loop (cheap: one Points cloud) */
-function makeSnowfall(s) {
-  const N = 260;
+/** light snowfall: a few hundred flakes drifting down on a loop around the fight (cheap: one Points cloud) */
+function makeSnowfall() {
+  const N = 340;
   const pos = new Float32Array(N * 3);
   const rnd = seeded(91);
   for (let i = 0; i < N; i++) {
-    pos[i * 3] = lerp(-22, 22, rnd());
+    pos[i * 3] = lerp(-26, 26, rnd());
     pos[i * 3 + 1] = lerp(0, 12, rnd());
-    pos[i * 3 + 2] = lerp(-20, 12, rnd());
+    pos[i * 3 + 2] = lerp(-26, 14, rnd());
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -662,93 +1054,97 @@ function makeSnowfall(s) {
   return pts;
 }
 
-function buildScenery(root, s) {
-  const rnd = seeded(5527);
-  const snap = (v) => Math.round(v / PX) * PX;
-  root.add(makeSky(null, { bottom: -17 }), makeHills(s.tex.peaks, { repeats: 12 }), makeGround(s.tex.ground, PX * 64 * 34));
-  if (s.tex.aurora) root.add(makeAurora(s.tex.aurora));
-  root.add(makeSnowfall(s));
-
-  const decals = new SpriteBatch(s, { depthWrite: false, renderOrder: -4 });
-  const props = new SpriteBatch(s);
-  const glowIce = new SpriteBatch(s, { fog: false, depthWrite: false, renderOrder: 1, glow: { key: 0xc8fbff, color: 0x6fe8ff } });
-  const glowWarm = new SpriteBatch(s, { fog: false, depthWrite: false, renderOrder: 1, glow: { key: 0xffe0a8, color: 0xffa040 } });
-  const flat = (name, x, z, o) => decals.add(name, snap(x), 0.01, snap(z), { mode: 'flat', ...o });
-  const taken = [];
-  const free = (x, z, r) => !taken.some((t) => Math.hypot(t[0] - x, t[1] - z) < t[2] + r);
-
-  // ---- the path with sled tracks ----
-  const TILE = PX * 64;
-  for (let i = -9; i <= 9; i++) flat('path', i * TILE, PATH_Z);
-  for (const x of [-10, -3, 5, 12]) flat('sled_tracks', x, PATH_Z + 0.3);
-
-  // ---- landmarks: shrine with lanterns, ice cave, frozen waterfall, prayer flags ----
-  const big = (name, x, z, r, o = {}) => {
-    if (blocked(x, z, true) || !free(x, z, r)) return false;
-    props.add(name, x, 0, z, o);
-    flat(r > 1.2 ? 'shadow_l' : r < 0.6 ? 'shadow_s' : 'shadow', x + 0.15, z + 0.08);
-    taken.push([x, z, r]);
-    return true;
-  };
-  if (big('shrine', 9.6, -10.6, 1.4)) { glowWarm.add('shrine_glow', 9.6, 0, -10.57); glowWarm.add('glow_pool_warm', snap(9.6), 0.02, snap(-10.4), { mode: 'flat' }); }
-  for (const [x, z] of [[7.4, -9.6], [12, -9.4]]) if (big('lantern', x, z, 0.5)) { glowWarm.add('lantern_glow', x, 0, z + 0.03); glowWarm.add('glow_pool_warm', snap(x), 0.02, snap(z + 0.15), { mode: 'flat' }); }
-  if (big('icecave', -10.8, -12.6, 2)) glowIce.add('icecave_glow', -10.8, 0, -12.57);
-  if (big('waterfall', -3.6, -16.2, 1.6, { frames: 2, fps: 2 })) glowIce.add('waterfall', -3.6, 0, -16.17, { frames: 2, fps: 2 });
-  big('flags', 2.4, -13.6, 1.2, { frames: 2, fps: 3 });
-  big('snowman', -8.6, 3.4, 0.6);
-  big('sled', 8.4, 2.8, 0.7);
-
-  // ---- ice crystals (glow cyan at night) ----
-  const crystal = (name, x, z) => {
-    if (blocked(x, z, false) || !free(x, z, 0.4)) return;
-    props.add(name, x, 0, z);
-    glowIce.add(name + '_glow', x, 0, z + 0.03);
-    if (name.startsWith('crystal')) glowIce.add('glow_pool_ice', snap(x), 0.02, snap(z + 0.1), { mode: 'flat' });
-    taken.push([x, z, 0.4]);
-  };
-  for (const [n, x, z] of [['crystal_a', -6.6, -3.2], ['crystal_b', 7.2, -4.2], ['shard_a', -6.8, 1.8], ['crystal_a', 6.9, 0.8]]) crystal(n, x, z);
-  for (let n = 0, tries = 0; n < 22 && tries < 500; tries++) {
-    const a = rnd() * PI * 2, r = 7 + 24 * rnd() ** 1.3;
-    crystal(['crystal_a', 'crystal_b', 'shard_a', 'shard_b'][Math.floor(rnd() * 4)], Math.cos(a) * r * 1.2, Math.sin(a) * r - 5);
-  }
-
-  // ---- pines, dead trees, rocks, drifts ----
-  const TREES = [['pine_a', 1.6], ['pine_b', 1.3], ['pine_c', 1.0], ['dead_tree', 1.0]];
-  const tree = (x, z, kind) => {
-    const [name, r] = TREES[kind ?? Math.floor(rnd() * TREES.length)];
-    return big(name, x, z, r * 0.8, { sway: 0.5 });
-  };
-  for (const [x, z, k] of [[-10.4, -9.8, 0], [12.6, -6.4, 1], [-13.2, -4.2, 0], [14, 1.6, 2], [-14.6, 1.8, 1], [-6, -15, 0], [7, -15.4, 3]]) tree(x, z, k);
-  for (let n = 0, tries = 0; n < 60 && tries < 900; tries++) if (tree(lerp(-42, 42, rnd()), lerp(-36, -12, rnd()))) n++;
-  for (let n = 0, tries = 0; n < 24 && tries < 600; tries++) {
-    const side = rnd() < 0.5 ? -1 : 1;
-    if (tree(side * lerp(10.5, 38, rnd()), lerp(-10, 4.5, rnd()))) n++;
-  }
-  const SMALL = [['rock_a', 0.6], ['rock_b', 0.4], ['boulder', 1.0], ['drift_a', 0.8], ['drift_b', 0.8], ['bank', 1.1]];
-  for (let n = 0, tries = 0; n < 60 && tries < 900; tries++) {
-    const [name, r] = SMALL[Math.floor(rnd() * SMALL.length)];
-    if (big(name, lerp(-34, 34, rnd()), lerp(-30, 4.8, rnd()), r)) n++;
-  }
-
-  // ---- sparkles and footprints in the snow ----
-  for (let n = 0, tries = 0; n < 90 && tries < 900; tries++) {
-    const x = lerp(-30, 30, rnd()), z = lerp(-26, 10, rnd());
-    if (blocked(x, z, false) && rnd() < 0.6) continue;
-    flat(rnd() < 0.5 ? 'sparkle_a' : 'sparkle_b', x, z);
-    n++;
-  }
-  for (const [x, z] of [[-7.5, -1], [8, -2.5], [-6.5, 4.6]]) flat('footprints', x, z);
-
-  root.add(decals.build(), props.build(), glowIce.build(), glowWarm.build());
+// ---- a cold blue haze: the fog (whatever src/daytime.js painted) pulled towards an icy blue ----------
+const HAZE = 0xc4d8f2, HAZE_K = 0.32;
+let fogSet = -1;
+const mixHex = (a, b, k) => {
+  const ch = (sh) => Math.round(((a >> sh) & 255) + (((b >> sh) & 255) - ((a >> sh) & 255)) * k);
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+};
+function coldHaze(renderer, scene) {
+  const fc = scene.fog?.color;
+  if (!fc || fc.getHex() === fogSet) return;
+  const k = HAZE_K * (1 - DAY.night.value * 0.75); // at night only a hint: the dark stays dark
+  fogSet = mixHex(fc.getHex(), HAZE, k);
+  fc.setHex(fogSet);
+  if (scene.background?.isColor) scene.background.setHex(fogSet);
 }
+
+// sky, peaks, aurora, snowfall and the ground stay; the strips come and go
+const land = { s: null, root: null, ground: null, chunks: [], seed: 1, bias: [1, 1, 1, 1], next: 0, lair: null };
+function disposeGroup(g) {
+  g.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+  return null;
+}
+function disposeChunk(g) {
+  land.root.remove(g);
+  if (land.lair && land.lair.parent === g) { g.remove(land.lair); land.lair = disposeGroup(land.lair); }
+  disposeGroup(g);
+}
+// strip i (0 = the first kept, behind the camera) sits at z = (BEHIND - i) * CHUNK: behind is +z, ahead is -z
+const placeChunks = (d = 0) => land.chunks.forEach((g, i) => { g.position.z = (BEHIND - i) * CHUNK + d; });
+const nextChunk = () => {
+  const g = buildChunk(land.s, land.seed + 7919 * land.next, land.bias, land.next++);
+  land.root.add(g);
+  land.chunks.push(g);
+};
+
+/** a fresh land for a new run */
+function resetLand(seed) {
+  if (!land.s) return;
+  for (const g of land.chunks) disposeChunk(g);
+  if (land.lair) { land.lair.parent?.remove(land.lair); land.lair = disposeGroup(land.lair); }
+  land.seed = seed >>> 0;
+  const rnd = seeded(land.seed ^ 0x9e3779b9);
+  land.bias = MOOD_KEYS.map(() => 0.3 + rnd() * 1.4); // this run's taste
+  land.chunks = [];
+  land.next = 0;
+  for (let i = 0; i <= BEHIND + AHEAD; i++) nextChunk();
+  placeChunks();
+}
+let walkBase = 0;
+/** walking on: start (adds strips far ahead), k = 0..1 along the way, end (drops the ones behind) */
+const travel = {
+  ready: () => !!land.s,
+  distance: CHUNK * WALK,
+  start() {
+    if (!land.s) return;
+    for (let i = 0; i < WALK; i++) nextChunk();
+    placeChunks();
+    // the wyrm's lair (built when it was) goes with the strip it will be fought on
+    if (land.lair) land.chunks[BEHIND + WALK].add(land.lair);
+    walkBase = land.ground.material.map.offset.y;
+  },
+  step(k) {
+    if (!land.s) return;
+    const d = k * CHUNK * WALK;
+    placeChunks(d);
+    const tex = land.ground.material.map;
+    tex.offset.y = walkBase + d / (tex.image.width * PX);
+  },
+  end() {
+    if (!land.s) return;
+    for (let i = 0; i < WALK; i++) disposeChunk(land.chunks.shift());
+    placeChunks();
+  },
+};
 
 let scenery = null; // built once, re-attached on every setupZone
 function decorate(group) {
   if (!scenery) {
     scenery = new THREE.Group();
-    const root = scenery;
-    loadScenery('snow', ['ground', 'peaks', 'path', 'aurora'])
-      .then((s) => buildScenery(root, s))
+    land.root = scenery;
+    loadScenery('snow', ['ground', 'peaks', 'aurora'])
+      .then((s) => {
+        land.s = s;
+        land.ground = makeGround(s.tex.ground, PX * 64 * 56);
+        land.ground.onBeforeRender = coldHaze;
+        scenery.add(makeSky(null, { radius: 130, bottom: -24 }), makeHills(s.tex.peaks, { radius: 100, repeats: 25 }), land.ground);
+        if (s.tex.aurora) scenery.add(makeAurora(s.tex.aurora));
+        scenery.add(makeSnowfall());
+        resetLand(Math.random() * 2 ** 32);
+        if (land.lairPending) { land.lairPending = false; bossLair(); }
+      })
       .catch((err) => console.error('snow scenery failed', err));
   }
   group.add(scenery);
@@ -757,32 +1153,36 @@ function decorate(group) {
 // =================================================================================================
 // ZONE
 // =================================================================================================
-const ENCOUNTERS = [
-  [['snowpuff', 'snowpuff'], ['snowpuff', 'icebat']],
-  [['yeticub'], ['icebat', 'icebat']],
-  [['golem'], ['yeticub', 'snowpuff']],
-  [['wolf', 'icebat'], ['golem', 'snowpuff']],
-  [['wolf', 'yeticub'], ['golem', 'icebat', 'snowpuff']],
-  [['golem', 'wolf', 'icebat'], ['yeticub', 'yeticub', 'wolf']],
+// Hand-made groups (src/battle.js pickEncounter; the rules are in zones/plains.js above GROUPS).
+// night: true groups only come under the aurora, when the wolves hunt. Names: i18n 'grp.snow.<id>'.
+const GROUPS = [
+  { id: 'snowballFight', tier: 1, ids: ['snowpuff', 'snowpuff'] },            // warm-up
+  { id: 'batRoost', tier: 1, ids: ['icebat', 'icebat'] },                     // high up: Slash can't reach, Lunge / Throw / Whirl can
+  { id: 'cubPlay', tier: 1, ids: ['snowpuff', 'yeticub'] },                   // a barrage to read
+  { id: 'golemWakes', tier: 2, ids: ['golem'], opener: [0] },                 // iced and stomping at once: Cleave staggers and shatters
+  { id: 'yetiTwins', tier: 2, ids: ['yeticub', 'yeticub'], vengeful: [0, 1] }, // the twin left behind goes wild
+  { id: 'puffPatrol', tier: 2, ids: ['snowpuff', 'icebat', 'snowpuff'] },     // a crowd with one up high
+  { id: 'whiteout', tier: 2, ids: ['icebat', 'wolf'], night: true },          // no health bar to read: watch the eyes
+  { id: 'frozenFortress', tier: 3, ids: ['icebat', 'snowpuff', 'golem'], guard: 2 }, // the golem shields them: shatter it, or Throw / Whirl past
+  { id: 'avalancheCrew', tier: 3, ids: ['yeticub', 'wolf', 'golem'], opener: [2] }, // the stomp comes early while the others hit
+  { id: 'batCloud', tier: 3, ids: ['icebat', 'yeticub', 'icebat'] },          // two bats out of reach: Throw / Whirl, or brace a lot
+  { id: 'whiteoutPack', tier: 3, ids: ['wolf', 'icebat', 'wolf'], vengeful: [0, 2], night: true }, // hidden wolves that avenge each other
+  { id: 'wyrmAlone', tier: 'boss', ids: ['wyrm'] },
+  { id: 'wyrmRoost', tier: 'boss', ids: ['icebat', 'wyrm', 'icebat'] },       // two bats circle the wyrm
 ];
 
 export default {
   id: 'snow',
   name: 'Snowpeak',
   theme: { grass: 0xdfe9f6, grass2: 0xd2deee, rock: 0x7a8494, tree: 0x2f5a4a, sky: 0xe4f0fb },
-  pixelScenery: true, // decorate() brings its own ground, sky, peaks and aurora
+  pixelScenery: true, // decorate() brings its own ground, sky, peaks, aurora and the walking land
   decorate,
-  battles: 6,
-  encounter(n) {
-    const row = ENCOUNTERS[Math.max(1, Math.min(ENCOUNTERS.length, n | 0)) - 1];
-    const ids = row[Math.floor(Math.random() * row.length)].slice();
-    // under the aurora the wolves hunt: a Snowpuff slot may become a Whiteout Wolf
-    if (isNight() && n >= 2 && Math.random() < 0.5) {
-      const i = ids.findIndex((id) => id === 'snowpuff');
-      if (i >= 0) ids[i] = 'wolf';
-    }
-    return ids;
-  },
+  fog: [28, 100], // a cold blue haze; the trail still reads far into the distance
+  // procedural land: a new one every run, and the hero walks on between fights (src/battle.js)
+  newLand: (seed) => resetLand(seed),
+  travel,
+  battles: 4, // + the boss (battle 5)
+  groups: GROUPS,
   boss: 'wyrm',
   enemies: { snowpuff, icebat, yeticub, golem, wolf, wyrm },
 };

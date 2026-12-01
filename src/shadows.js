@@ -19,7 +19,7 @@ export const SHADOW = {
 };
 
 // a dark tone that belongs to each zone's ground
-const ZONE_TONE = { plains: 0x15283a, forest: 0x0e1c26, desert: 0x4a2216, snow: 0x2a2e7a, volcano: 0x240e14 };
+const ZONE_TONE = { plains: 0x15283a, forest: 0x0e1c26, desert: 0x4a2216, snow: 0x2a2e7a, rift: 0x240e14 };
 
 /** time of day -> shadow direction, length, strength; zone -> colour */
 export function updateShadowLook(hour, zoneId, night = 0) {

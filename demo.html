@@ -4,6 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Red Rumble – Hero Sprite Viewer</title>
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="stylesheet" href="/src/style.css" />
   <style>
     /* demo only: pixel UI, rounded squares with chunky borders and a hard bevel */
@@ -17,9 +21,10 @@
       box-shadow: 0 3px 0 #2b1a16; font-family: inherit;
     }
     #demo-ui button:active, #view-panel button:active { transform: translateY(2px); box-shadow: 0 1px 0 #2b1a16; }
-    #demo-ui #actions button { background: #e9b949; }
+    #demo-ui #actions button, #demo-ui #two button { background: #e9b949; }
     #demo-ui #dirs button, #demo-ui #weapons button { background: #c7d8e8; }
-    #demo-ui button.on, #demo-ui #actions button.on, #demo-ui #dirs button.on, #demo-ui #weapons button.on, #view-panel button.on { background: #a03c2e; color: #f7ecd6; }
+    #demo-ui #gear button { background: #d9c7a0; }
+    #demo-ui button.on, #demo-ui #actions button.on, #demo-ui #dirs button.on, #demo-ui #weapons button.on, #demo-ui #gear button.on, #view-panel button.on { background: #a03c2e; color: #f7ecd6; }
     #demo-readout {
       position: absolute; top: 48px; left: 0; right: 0; text-align: center; pointer-events: none;
       font-weight: 700; font-size: 12px; color: #2b1a16;
@@ -86,8 +91,12 @@
       <div class="row" id="dirs"></div>
       <h4>Weapon</h4>
       <div class="row" id="weapons"></div>
+      <h4>Gear</h4>
+      <div class="row" id="gear"></div>
       <h4>Animations</h4>
       <div class="row" id="actions"></div>
+      <h4>Spear / bow moves</h4>
+      <div class="row" id="two"></div>
       <div id="demo-keys">
         Keys: <b>Q</b> slash · <b>W</b> thrust · <b>E</b> overhead · <b>R</b> spin · <b>G</b> guard · <b>F</b> parry ·
         <b>A</b>/<b>D</b> dodge · <b>H</b> hurt · <b>C</b> celebrate · <b>K</b> K.O. · <b>X</b> reset · <b>M</b> walk/run · <b>T</b> turn · <b>1–7</b> expressions<br />

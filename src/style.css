@@ -69,7 +69,7 @@ a { color: inherit; }
 
 /* ---------- 9-slice pixel frames ----------
    --frame picks the skin, --fz the integer scale (2 = 2px outline, 3 = 3px outline). */
-.cmd-panel, .cmd, .card, .big-btn, .mid-btn, .act, .mute-btn, .pstats, .gear-item, .zone, .reward, .path, .choice, .relic-card,
+.cmd-panel, .cmd, .card, .big-btn, .mid-btn, .act, .mute-btn, .pstats, .zone, .reward, .path, .choice, .relic-card,
 .shop-panel, .shop-item, .shop-btn, .shop-tip, .shop-buy, .shop-sellbar, .pay-box,
 .loadout span, .hint, .dash-btn, #demo-ui button, .demo-title a, #tune-toggle {
   --frame: url(/ui/frame-paper.png); --fz: 2;
@@ -82,7 +82,7 @@ a { color: inherit; }
 }
 /* every pressable thing sinks by a couple of pixels */
 .big-btn:active, .mid-btn:active, .cmd:active, .card:active, .mute-btn:active, .zone:active,
-.gear-item:not([disabled]):active, #demo-ui button:active, .dash-btn:active, #tune-toggle:active {
+#demo-ui button:active, .dash-btn:active, #tune-toggle:active {
   transform: translateY(3px); filter: brightness(0.92);
 }
 
@@ -243,6 +243,7 @@ a { color: inherit; }
 /* rarity tab hanging off the top-left edge */
 .card .rar { position: absolute; top: -14px; left: 10px; font-size: var(--fs-s); line-height: 1; color: var(--white);
   padding: 4px 6px 3px; text-transform: uppercase; box-shadow: 0 0 0 2px var(--ink), 0 4px 0 var(--ink); }
+.card.uncommon .rar { background: var(--green-d); }
 .card.rare .rar { background: var(--blue-d); }
 .card.epic .rar { background: var(--purple-d); }
 /* level-up chip on the top-right corner: current → next */
@@ -280,19 +281,7 @@ a { color: inherit; }
 .pstats .gold { display: inline-flex; align-items: center; gap: 4px; color: var(--gold-l); text-shadow: var(--ol1);
   font-size: var(--fs-m); line-height: 1; --pi-s: 1; padding-top: 2px; }
 
-.ehp-item { position: absolute; transform: translate(-50%, -100%); width: 96px; text-align: center; font-size: var(--fs-s); line-height: 1.25; color: var(--white); text-shadow: var(--ol1); --pi-s: 1; }
-.ehp-item .nm { white-space: nowrap; }
-.ehp-item .b { height: 8px; width: 64px; margin: 3px auto 0; background: var(--ink2); border: 2px solid var(--ink); box-sizing: content-box; overflow: hidden; }
-.ehp-item .b div { height: 100%; background: var(--green); box-shadow: inset 0 2px 0 var(--green-l), inset 0 -2px 0 var(--green-d); transition: width 0.2s steps(4); }
-.ehp-item.target { animation: bob 0.6s steps(2) infinite alternate; }
-.ehp-item.target::after {
-  content: ''; display: block; width: 32px; height: 32px; margin: 0 auto;
-  background: url(/ui/icons.png) no-repeat; background-size: 256px auto; background-position: calc(var(--x) * -32px) calc(var(--y) * -32px); /* pi-down, see ui-icons.css */
-  image-rendering: pixelated;
-}
-@keyframes bob { to { transform: translate(-50%, calc(-100% - 6px)); } }
-.ehp-item .pi { vertical-align: -3px; }
-.ehp-item .warn { animation: blink 0.4s steps(1) infinite; }
+/* enemy name + HP bar: drawn in the 3D scene by src/enemy-hud.js */
 @keyframes blink { 50% { opacity: 0.25; } }
 
 .hint {
@@ -378,7 +367,7 @@ a { color: inherit; }
   font-size: var(--fs-m); line-height: 1; color: var(--white); text-shadow: var(--ol2); white-space: nowrap; --pi-s: 1;
 }
 
-/* ---------- menus: gear + zones ---------- */
+/* ---------- menus: new run (weapon + zone), collection ---------- */
 .loadout { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 .loadout span {
   --frame: url(/ui/frame-dark.png); --pi-s: 1;
@@ -391,27 +380,36 @@ a { color: inherit; }
 }
 .menu-overlay .sub { margin-top: -10px; font-size: var(--fs-s); max-width: 250px; }
 .dmg .pi { --pi-s: 1; vertical-align: -2px; margin-right: 2px; }
-.gear-sections { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 380px; }
-.gear-sec h3 { text-align: left; font-size: var(--fs-m); line-height: 1; color: var(--tan); text-transform: uppercase; margin-bottom: 8px; text-shadow: var(--ol2); }
-.gear-row { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 132px; gap: 8px 6px; }
-.gear-item {
-  --frame: url(/ui/frame-paper.png);
-  padding: 6px 4px 2px; text-align: center; position: relative; min-width: 0; height: 132px; /* every card the same size */
-  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px;
-}
-.gear-item .gi { height: 32px; }
-.gear-item .gn { font-size: var(--fs-m); line-height: 1.125; color: var(--ink); overflow-wrap: anywhere; }
-.gear-item .gd { font-size: var(--fs-s); line-height: 1.25; color: var(--wood); margin-top: 2px; --pi-s: 1; flex-shrink: 0; }
-.gear-item .gd .pi { --pi-s: 1; display: block; margin: 0 auto 2px; }
-.gear-item.equipped { --frame: url(/ui/frame-gold.png); }
-.gear-item.equipped .gd { color: var(--wood-d); }
-.gear-item.locked { --frame: url(/ui/frame-gray.png); cursor: default; }
-.gear-item.locked .gn, .gear-item.locked .gd { color: var(--ink2); }
-.gear-item.locked .gi { filter: grayscale(1) brightness(0.7); }
-.gear-item.soon::before {
-  content: 'SOON'; position: absolute; top: -12px; right: -2px;
-  background: var(--purple-d); color: var(--white); font-size: var(--fs-s); line-height: 1; padding: 3px 4px 2px;
-}
+/* NEW RUN: the weapon row above the zones */
+.run-sec { width: 100%; max-width: 360px; }
+.run-best { font-size: var(--fs-m); line-height: 1; color: var(--tan); text-transform: uppercase; text-shadow: var(--ol2); }
+.run-best:empty { display: none; }
+.run-sec h3, .col-count { text-align: left; font-size: var(--fs-m); line-height: 1; color: var(--tan); text-transform: uppercase; margin-bottom: 8px; text-shadow: var(--ol2); }
+.run-weapons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.run-wpn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px 6px; min-width: 0; --pi-s: 3;
+  border: 2px solid var(--ink); border-radius: 5px; background: url(/ui/paper.png) 0 0 / 96px 96px, #f4e3c1; image-rendering: pixelated; box-shadow: inset 0 0 0 2px #fff4dc; }
+.run-wpn .wn { font-size: var(--fs-m); line-height: 1.1; color: var(--ink); }
+.run-wpn .wd { font-size: var(--fs-s); line-height: 1.2; color: var(--wood); }
+.run-wpn.on { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--gold-l), 0 0 0 6px var(--ink); background-color: #fbeed2; }
+.run-wpn:active { transform: translateY(3px); filter: brightness(0.92); }
+/* collection: tabs, a grid of flat tiles, and the shop tooltip's box under it */
+.col-tabs { display: flex; gap: 6px; width: 100%; max-width: 360px; }
+.col-tab { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 2px 3px; --pi-s: 2;
+  font-size: var(--fs-s); line-height: 1.1; color: var(--ink); border: 2px solid var(--ink); border-radius: 5px; background: #c9b08a; }
+.col-tab.on { background: #fbeed2; box-shadow: inset 0 0 0 2px #fff4dc; }
+.col-tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.col-count { width: 100%; max-width: 360px; margin: 4px 0 -4px; font-size: var(--fs-s); }
+.col-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; width: 100%; max-width: 360px; }
+.col-item { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; --pi-s: 2; padding: 0;
+  border: 2px solid var(--ink); border-radius: 5px; background: url(/ui/paper.png) 0 0 / 64px 64px, #f4e3c1; image-rendering: pixelated; }
+.col-item.open .pi { opacity: 0.4; filter: grayscale(0.6); } /* unlocked, not met in a run yet */
+.col-item.locked { background: #5a4038; }
+.col-item.locked .pi { filter: brightness(0); opacity: 0.55; } /* a dark silhouette */
+.col-item.sel { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--gold-l), 0 0 0 6px var(--ink); }
+.col-tip.shop-tip { position: static; width: 100%; max-width: 360px; min-height: 64px; pointer-events: auto; }
+.col-tip .nm { white-space: normal; }
+.col-tip .ds .pi { --pi-s: 1; vertical-align: -3px; }
+.col-tip .col-new { color: var(--wood); }
 .zone-list { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 360px; }
 .zone {
   --frame: url(/ui/frame-paper.png); --fz: 3; --pi-s: 3;
@@ -475,7 +473,6 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
 .cold { position: absolute; left: 12px; top: calc(158px + env(safe-area-inset-top)); z-index: 2; display: none; align-items: center; gap: 4px;
   pointer-events: none; color: #bfe8ff; font-size: var(--fs-l); text-shadow: var(--ol2); --pi-s: 2; }
 .cold.show { display: flex; }
-.ehp-item.whiteout .b { visibility: hidden; }
 .weather.blizzard { display: block; z-index: 0;
   background:
     repeating-linear-gradient(170deg, rgba(255, 255, 255, 0.5) 0 2px, transparent 2px 19px),
@@ -485,9 +482,8 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
   animation: blizzard 0.45s steps(5) infinite; }
 @keyframes blizzard { from { background-position: 0 0, 0 0, 0 0; } to { background-position: -40px 190px, -60px 260px, 0 0; } }
 
-.ehp-item.elite .nm { color: var(--red-l); }
-/* shiny monsters: gold star + gold name (HUD, target list, close-up) */
-.ehp-item.shiny .nm, .shiny-nm, .runinfo-box .ename.shiny { color: var(--gold-l); }
+/* shiny monsters: gold star + gold name (target list, close-up; the in-scene HUD draws its own) */
+.shiny-nm, .runinfo-box .ename.shiny { color: var(--gold-l); }
 .dmg.shiny { color: var(--gold-l); font-size: var(--fs-m); text-shadow: var(--ol2); }
 .over-ups { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 10px; margin-top: 14px; --pi-s: 2; }
 
@@ -571,6 +567,12 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
 .relics:empty { display: none; }
 .relic-chip { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; padding: 0;
   background: var(--ink2); box-shadow: 0 0 0 2px var(--ink); pointer-events: auto; touch-action: manipulation; }
+/* active potions under the HP / EP bars: a small bottle with the battles left */
+.potions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: 18px; --pi-s: 1; }
+.potions:empty { display: none; }
+.potion-chip { position: relative; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; padding: 0;
+  background: var(--ink2); box-shadow: 0 0 0 2px var(--ink); pointer-events: auto; touch-action: manipulation; }
+.potion-chip b { position: absolute; right: -5px; bottom: -6px; font-size: var(--fs-s); line-height: 1; color: var(--white); text-shadow: var(--ol1); }
 .toast small { display: block; font-size: var(--fs-m); color: var(--cream); margin-top: 6px; text-shadow: var(--ol2); }
 
 /* ---------- path choice ---------- */
@@ -608,10 +610,18 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
 .choice:active { transform: translateY(3px); filter: brightness(0.92); }
 
 /* ---------- relic reward ---------- */
-.relic-card { --frame: url(/ui/frame-epic.png); --fz: 3; width: 100%; max-width: 340px; display: flex; flex-direction: column; align-items: center;
-  gap: 8px; padding: 14px 12px; color: var(--ink); --pi-s: 4; }
-.relic-card .nm { font-size: var(--fs-l); }
-.relic-card .ds { font-size: var(--fs-m); color: var(--wood); line-height: 1.3; text-align: center; }
+/* pick 1 of 3 (after elite fights and bosses): one card per row, icon on the left */
+.relic-list { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 360px; }
+.relic-card { --frame: url(/ui/frame-epic.png); --fz: 3; width: 100%; display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px 6px; color: var(--ink); text-align: left; animation: cardIn 0.4s steps(4) backwards; }
+.relic-card:nth-child(2) { animation-delay: 80ms; } .relic-card:nth-child(3) { animation-delay: 160ms; }
+.relic-card .big { --pi-s: 3; flex: none; }
+.relic-card .txt { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.relic-card .nm { font-size: var(--fs-m); }
+.relic-card .chips { line-height: 1; }
+.relic-card .chips .rar-chip:first-child { margin-left: 0; }
+.relic-card .ds { font-size: var(--fs-s); color: var(--wood); line-height: 1.3; }
+.relic-card:active { transform: translateY(3px); filter: brightness(0.92); }
 
 /* ---------- shop (after fights 2, 4, 6): "Yours" on top, the stall below (mockups/shop.html) ---------- */
 #shop { justify-content: flex-end; padding: 12px 16px calc(20px + env(safe-area-inset-bottom)); background: linear-gradient(to bottom, transparent 0 25%, rgba(43, 29, 26, 0.45) 25% 35%, rgba(43, 29, 26, 0.72) 35% 100%); }
@@ -662,7 +672,16 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
 .shop-tip .nm { font-size: var(--fs-s); color: var(--ink); margin-bottom: 4px; line-height: 1.2; white-space: nowrap; } /* always one line */
 .shop-tip .ds { color: var(--ink2); margin-top: 4px; }
 .rar-chip { display: inline-block; font-size: var(--fs-s); color: #fff; padding: 2px 5px 1px; line-height: 1; text-shadow: 0 1px 0 rgba(0,0,0,0.35); }
-.rar-chip.common { background: #8a7a66; } .rar-chip.rare { background: #2f78c8; } .rar-chip.epic { background: #8f45c9; } .rar-chip.legendary { background: #d9822b; }
+.rar-chip.common { background: #8a7a66; } .rar-chip.uncommon { background: #3e8a3a; } .rar-chip.rare { background: #2f78c8; } .rar-chip.epic { background: #8f45c9; } .rar-chip.legendary { background: #d9822b; }
+/* relics last the whole run: a second chip beside the rarity */
+.rar-chip.relic { background: var(--ink); color: var(--gold-l); margin-left: 2px; }
+/* the premium card (Desert on): a costly epic item, its price tag in gold */
+.rar-chip.premium { background: #d9822b; margin-left: 2px; }
+.shop-slot.premium .price { background: var(--gold-l); }
+/* relic build tags: relics that share a colour work together */
+.rar-chip.tag { margin-left: 2px; }
+.tag-perfect { background: #c99a1c; } .tag-parry { background: #3f7fbf; } .tag-fire { background: #d8562a; } .tag-blood { background: #a8243c; }
+.tag-gold { background: #a87a10; } .tag-ep { background: #2f9a8a; } .tag-crit { background: #7a4ab0; }
 .rar.common { color: var(--cream-d); } .rar.rare { color: #7cc8ff; } .rar.epic { color: #d9a2ff; } .rar.legendary { color: #ffb347; }
 /* the BUY tab hangs from the lifted card like a folder tab */
 .shop-buy { position: absolute; left: 50%; top: calc(100% - 10px); transform: translateX(-50%); z-index: 6; padding: 3px 14px 2px;
@@ -713,7 +732,6 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
   /* power-up picks side by side */
   .cards { flex-direction: row; max-width: 880px; align-items: stretch; }
   .card { flex: 1 1 0; flex-direction: column; justify-content: flex-start; text-align: center; padding: 18px 10px 8px; height: 196px; }
-  .gear-sections { max-width: 560px; }
   .pstats { max-width: 380px; }
   .title-overlay {
     background: linear-gradient(to right, transparent 0 46%, rgba(43, 29, 26, 0.2) 46% 52%, rgba(43, 29, 26, 0.4) 52% 58%, rgba(43, 29, 26, 0.6) 58% 100%);
@@ -774,7 +792,8 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
 
 /* ---- shop: flat cards and tooltips (no raised "button" look); bigger cards on a PC ---- */
 .shop-item, .shop-tip { border-image: none; border: 2px solid var(--ink); background: #f4e3c1; }
-.shop-item { box-shadow: inset 0 0 0 2px #fff4dc; }
+/* card-stock grain: a 32x32 seamless tile at the icons' pixel scale */
+.shop-item { background: url(/ui/paper.png) 0 0 / calc(32px * var(--pi-s)) calc(32px * var(--pi-s)), #f4e3c1; image-rendering: pixelated; box-shadow: inset 0 0 0 2px #fff4dc; }
 .shop-item .price { bottom: calc(100% + 2px); } /* sits on the card's (now 2px) top edge */
 .shop-slot.chesttile .shop-item { background: #7a4a32; box-shadow: inset 0 0 0 2px #a8673f; } /* a wooden tile while it's still a chest */
 .shop-tip { background: #fbeed2; padding: 6px 9px 5px; }
@@ -801,4 +820,324 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
   55% { opacity: 1; transform: translateY(4px) rotateY(0deg) scale(1.05); }
   78% { transform: translateY(-3px) scale(0.98); }
   100% { opacity: 1; transform: none; }
+}
+
+/* ---- shop layout: 3 cards on top; below, 2 weapon-upgrade coupons and the chest ---- */
+.shop-items { --card: 84px; }
+.shop-item { width: var(--card); height: var(--card); }
+@media (max-aspect-ratio: 1/1) { .shop-items { --card: 96px; } }
+@media (min-aspect-ratio: 1/1) and (max-height: 560px) { .shop-items { --card: 76px; } }
+@media (hover: hover) and (pointer: fine) and (min-width: 900px) and (min-height: 600px) { .shop-items { --card: 120px; } }
+.shop-slot.chest { grid-column: 3; grid-row: auto; margin-top: 0; }
+.shop-slot.ticket { grid-column: auto; justify-self: center; }
+.shop-coupons { grid-column: 1; display: flex; gap: 6px; justify-content: flex-start; } /* both coupons together, under the first card */
+/* a coupon: as tall as a card, half as wide, no text, its bottom edge torn like a train ticket.
+   ::before = the dark outline (gold when picked / focused), ::after = the paper with a dashed tear line; both share the torn edge */
+.shop-slot.ticket .shop-item { width: calc((var(--card) - 6px) / 2); height: var(--card); border: 0; background: none; box-shadow: none; filter: none;
+  --pi-s: 2; isolation: isolate; outline: none; }
+.shop-slot.ticket .shop-item::before, .shop-slot.ticket .shop-item::after { content: ''; position: absolute; pointer-events: none;
+  -webkit-mask: linear-gradient(#000 0 0) top / 100% calc(100% - 4px) no-repeat, radial-gradient(circle at 50% 0, #000 3.4px, transparent 3.6px) left var(--mx, 0px) bottom / 8px 4px repeat-x;
+          mask: linear-gradient(#000 0 0) top / 100% calc(100% - 4px) no-repeat, radial-gradient(circle at 50% 0, #000 3.4px, transparent 3.6px) left var(--mx, 0px) bottom / 8px 4px repeat-x; }
+.shop-slot.ticket .shop-item::before { inset: -2px; --mx: 2px; z-index: -2; background: var(--ink); border-radius: 6px 6px 0 0; }
+.shop-slot.ticket .shop-item::after { inset: 0; z-index: -1; border-radius: 4px 4px 0 0;
+  background: repeating-linear-gradient(to right, #b9996a 0 4px, transparent 4px 8px) left 3px bottom 16px / calc(100% - 6px) 2px no-repeat,
+    url(/ui/paper.png) 0 0 / calc(32px * var(--pi-s)) calc(32px * var(--pi-s)), #f4e3c1; }
+/* picked or reached with the keyboard: the gold ring follows the ticket's own shape */
+.shop-slot.ticket.sel .shop-item::before, .shop-slot.ticket .shop-item:focus-visible::before { inset: -4px; --mx: 4px; background: var(--gold-l); border-radius: 8px 8px 0 0; }
+.shop-slot.ticket .shop-item > .pi { position: relative; }
+.shop-slot.ticket.sel .shop-item { transform: translateY(-10px); }
+/* a move scroll: the move's icon drawn small in the middle of the scroll */
+.shop-item .mbadge { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -54%); --pi-s: 1; }
+@media (max-aspect-ratio: 1/1) { .shop-item .mbadge { --pi-s: 1; } }
+@media (hover: hover) and (pointer: fine) and (min-width: 900px) and (min-height: 600px) { .shop-item .mbadge { --pi-s: 2; } }
+.shop-slot.ticket .shop-item .mbadge { display: none; }
+/* a new-move coupon: the scroll with the move drawn small on it, under the weapon */
+.shop-slot.ticket .shop-item .tk-scroll { position: relative; display: inline-block; line-height: 0; }
+.shop-slot.ticket .shop-item .tk-scroll .mbadge { display: block; --pi-s: 1; }
+
+/* ---- shop particles: a few pixel specks per card, fitted to the goods (markup: shopFx() in src/shop-catalog.js) ----
+   --u = one icon pixel on that card; a speck sits on the icon's pixel grid at (--x, --y) from the card's centre and
+   moves in whole --u steps (step-end keyframes). --d staggers the cards, --pd / --t the specks of one card. */
+.shop-slot { --u: 3px; }
+.shop-slot.ticket { --u: 2px; }
+@media (hover: hover) and (pointer: fine) and (min-width: 900px) and (min-height: 600px) { .shop-slot:not(.ticket) { --u: 4px; } }
+.fx { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; } /* specks never leave their card */
+.shop-slot.sel > .fx { transform: translateY(-10px); } /* rides up with the picked card */
+.shop-slot.sold > .fx, .shop-item.lift + .fx { display: none; }
+.fx i { position: absolute; left: calc(50% + var(--x, 0) * var(--u)); top: calc(50% + var(--y, 0) * var(--u)); width: var(--u); height: var(--u);
+  background: var(--c, #fff); opacity: 0; animation: var(--a, fxBlink) var(--t, 2.9s) step-end infinite; animation-delay: calc(var(--d, 0s) + var(--pd, 0s)); }
+.fx i:nth-child(1) { --pd: 0s; --t: 2.9s; }
+.fx i:nth-child(2) { --pd: -1.1s; --t: 3.4s; --w: -1; }
+.fx i:nth-child(3) { --pd: -2.3s; --t: 3.1s; }
+.fx i:nth-child(4) { --pd: -0.6s; --t: 3.7s; --w: -1; }
+.fx i:nth-child(5) { --pd: -1.7s; --t: 2.7s; }
+.fx i:nth-child(6) { --pd: -2.9s; --t: 3.3s; --w: -1; }
+.fx i:nth-child(7) { --pd: -0.3s; --t: 3.9s; }
+/* potions: bubbles in the liquid's colour pop out of the neck */
+.fx-bubble i { --a: fxRise; }
+.fx-bubble i:nth-child(1) { --x: -3; --y: -5; }
+.fx-bubble i:nth-child(2) { --x: 1; --y: -7; }
+.fx-bubble i:nth-child(3) { --x: 4; --y: -4; }
+/* cocoa: pale wisps of steam */
+.fx-steam i { --a: fxSteam; --c: #fffaf0; box-shadow: var(--u) 0 0 #c4a47a; }
+.fx-steam i:nth-child(1) { --x: -3; --y: -6; }
+.fx-steam i:nth-child(2) { --x: 0; --y: -7; }
+.fx-steam i:nth-child(3) { --x: 2; --y: -6; }
+/* fire goods: embers that cool from yellow to red as they climb */
+.fx-ember i { --a: fxEmber; }
+.fx-ember i:nth-child(1) { --x: -5; --y: -3; }
+.fx-ember i:nth-child(2) { --x: 4; --y: -5; }
+.fx-ember i:nth-child(3) { --x: -1; --y: -7; }
+.fx-ember i:nth-child(4) { --x: 6; --y: 0; }
+/* books and scrolls: drifting magic motes and one glyph spark */
+.fx-mote { --c: #8a5cf0; }
+.fx-mote i { --a: fxMote; }
+.fx-mote i:nth-child(1) { --x: -7; --y: 3; }
+.fx-mote i:nth-child(2) { --x: 6; --y: -2; }
+.fx-mote i:nth-child(3) { --a: fxBlink; --x: -6; --y: -7; background: #fff; }
+/* trinkets, gems and relics: glints */
+.fx-glint { --c: #d9900f; }
+.fx-glint i { --a: fxTwinkle; background: #fff; }
+.fx-glint i:nth-child(1) { --x: -6; --y: -6; }
+.fx-glint i:nth-child(2) { --x: 6; --y: -2; --a: fxBlink; }
+.fx-glint i:nth-child(3) { --x: -4; --y: 6; --a: fxBlink; }
+/* frost goods: little snowflakes drifting down */
+.fx-snow { --c: #6db8ee; }
+.fx-snow i { --a: fxFall; background: #fff; box-shadow: var(--u) 0 0 var(--c), calc(var(--u) * -1) 0 0 var(--c), 0 var(--u) 0 var(--c), 0 calc(var(--u) * -1) 0 var(--c); }
+.fx-snow i:nth-child(1) { --x: -6; --y: -8; }
+.fx-snow i:nth-child(2) { --x: 5; --y: -9; box-shadow: none; background: var(--c); }
+.fx-snow i:nth-child(3) { --x: 0; --y: -10; box-shadow: none; background: var(--c); }
+/* the smith's coupons: sparks off the stone */
+.fx-spark i { --a: fxSpark; --x: 0; --y: 2; }
+.fx-spark i:nth-child(1) { --t: 1.9s; }
+.fx-spark i:nth-child(2) { --t: 2.3s; }
+.fx-spark i:nth-child(3) { --t: 2.1s; --y: 0; }
+.fx-spark i:nth-child(4) { --t: 2.6s; --y: 1; }
+/* the Mystery Chest: gold glitter leaks from under the lid (more of it for rare / epic) */
+.fx-glitter { --c: #ffd34a; }
+.fx-glitter i { --a: fxRise; }
+.fx-glitter i:nth-child(even) { --a: fxBlink; background: #fff; }
+.fx-glitter i:nth-child(1) { --x: -4; --y: -3; }
+.fx-glitter i:nth-child(2) { --x: 5; --y: -5; }
+.fx-glitter i:nth-child(3) { --x: 2; --y: -3; }
+.fx-glitter i:nth-child(4) { --x: -6; --y: -6; }
+.fx-glitter i:nth-child(5) { --x: -1; --y: -4; }
+.fx-glitter i:nth-child(6) { --x: 1; --y: -8; --a: fxTwinkle; }
+.fx-glitter i:nth-child(7) { --x: 5; --y: -2; }
+.fx-glitter.rare i, .fx-glitter.epic i { animation-duration: calc(var(--t) * 0.8); }
+/* everything else: a gentle sparkle */
+.fx-sparkle { --c: #d9900f; }
+.fx-sparkle i { background: #fff; }
+.fx-sparkle i:nth-child(1) { --x: -6; --y: -5; --t: 3.6s; }
+.fx-sparkle i:nth-child(2) { --x: 6; --y: 4; --t: 4.3s; }
+@keyframes fxRise {
+  0% { opacity: 1; transform: none; }
+  12% { opacity: 1; transform: translate(0, calc(var(--u) * -1)); }
+  24% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1)), calc(var(--u) * -2)); }
+  36% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1)), calc(var(--u) * -3)); }
+  48% { opacity: 1; transform: translate(0, calc(var(--u) * -4)); }
+  60% { opacity: 1; transform: translate(0, calc(var(--u) * -5)); }
+  70%, 100% { opacity: 0; transform: none; }
+}
+@keyframes fxSteam {
+  0% { opacity: 1; transform: none; }
+  16% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1)), calc(var(--u) * -1)); }
+  32% { opacity: 1; transform: translate(0, calc(var(--u) * -2)); }
+  48% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1) * -1), calc(var(--u) * -3)); }
+  64% { opacity: 1; transform: translate(0, calc(var(--u) * -4)); }
+  78%, 100% { opacity: 0; transform: none; }
+}
+@keyframes fxEmber {
+  0% { opacity: 1; transform: none; background: #ffe36a; }
+  9% { opacity: 1; transform: translate(0, calc(var(--u) * -1)); background: #ffe36a; }
+  18% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1)), calc(var(--u) * -2)); background: #ff9a2a; }
+  27% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1)), calc(var(--u) * -3)); background: #ff9a2a; }
+  36% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1) * 2), calc(var(--u) * -4)); background: #e0483a; }
+  45% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1) * 2), calc(var(--u) * -5)); background: #a82a2a; }
+  54%, 100% { opacity: 0; transform: none; }
+}
+@keyframes fxMote {
+  0% { opacity: 1; transform: none; }
+  14% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1)), calc(var(--u) * -1)); }
+  28% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1)), calc(var(--u) * -2)); }
+  42% { opacity: 0; transform: none; }
+  50% { opacity: 1; transform: translate(0, calc(var(--u) * -3)); }
+  64% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1) * -1), calc(var(--u) * -4)); }
+  76%, 100% { opacity: 0; transform: none; }
+}
+@keyframes fxBlink {
+  0% { opacity: 1; box-shadow: none; }
+  10% { opacity: 1; box-shadow: var(--u) 0 0 var(--c), calc(var(--u) * -1) 0 0 var(--c), 0 var(--u) 0 var(--c), 0 calc(var(--u) * -1) 0 var(--c); }
+  24% { opacity: 1; box-shadow: none; }
+  32%, 100% { opacity: 0; box-shadow: none; }
+}
+@keyframes fxTwinkle {
+  0% { opacity: 1; box-shadow: none; }
+  8% { opacity: 1; box-shadow: var(--u) 0 0 var(--c), calc(var(--u) * -1) 0 0 var(--c), 0 var(--u) 0 var(--c), 0 calc(var(--u) * -1) 0 var(--c); }
+  18% { opacity: 1; box-shadow: var(--u) 0 0 #fff, calc(var(--u) * -1) 0 0 #fff, 0 var(--u) 0 #fff, 0 calc(var(--u) * -1) 0 #fff,
+    calc(var(--u) * 2) 0 0 var(--c), calc(var(--u) * -2) 0 0 var(--c), 0 calc(var(--u) * 2) 0 var(--c), 0 calc(var(--u) * -2) 0 var(--c); }
+  30% { opacity: 1; box-shadow: var(--u) 0 0 var(--c), calc(var(--u) * -1) 0 0 var(--c), 0 var(--u) 0 var(--c), 0 calc(var(--u) * -1) 0 var(--c); }
+  40% { opacity: 1; box-shadow: none; }
+  48%, 100% { opacity: 0; box-shadow: none; }
+}
+@keyframes fxFall {
+  0% { opacity: 1; transform: none; }
+  14% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1)), calc(var(--u) * 1)); }
+  28% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1)), calc(var(--u) * 2)); }
+  42% { opacity: 1; transform: translate(0, calc(var(--u) * 3)); }
+  56% { opacity: 1; transform: translate(0, calc(var(--u) * 4)); }
+  70% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1) * -1), calc(var(--u) * 5)); }
+  82%, 100% { opacity: 0; transform: none; }
+}
+@keyframes fxSpark {
+  0% { opacity: 1; transform: none; background: #fff; }
+  5% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1) * 2), calc(var(--u) * -2)); background: #ffe36a; }
+  10% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1) * 4), calc(var(--u) * -3)); background: #ffe36a; }
+  15% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1) * 5), calc(var(--u) * -3)); background: #ff9a2a; }
+  20% { opacity: 1; transform: translate(calc(var(--u) * var(--w, 1) * 6), calc(var(--u) * -2)); background: #e0483a; }
+  25%, 100% { opacity: 0; transform: none; }
+}
+/* a coupon says which weapon it improves: the weapon, lying flat, above the main icon */
+.shop-slot.ticket .shop-item { flex-direction: column; gap: 2px; }
+.shop-slot.ticket .shop-item .tk-wpn { position: relative; --pi-s: 1; margin-bottom: 2px; }
+@media (hover: hover) and (pointer: fine) and (min-width: 900px) and (min-height: 600px) { .shop-slot.ticket .shop-item .tk-wpn { --pi-s: 2; } }
+
+/* ---- holographic shine on rare / epic / legendary items, in their own colour tones (the markup only adds r-rare / r-epic / r-legendary: common and uncommon stay plain) ---- */
+.shop-slot.r-rare { --h1: rgba(150, 210, 255, 0.55); --h2: rgba(90, 170, 255, 0.6); --h3: rgba(220, 245, 255, 0.75); --h4: rgba(130, 255, 230, 0.45); }
+.shop-slot.r-epic { --h1: rgba(220, 170, 255, 0.55); --h2: rgba(170, 100, 255, 0.6); --h3: rgba(255, 225, 255, 0.75); --h4: rgba(255, 140, 220, 0.45); }
+.shop-slot.r-legendary { --h1: rgba(255, 215, 140, 0.6); --h2: rgba(255, 160, 60, 0.6); --h3: rgba(255, 248, 210, 0.8); --h4: rgba(255, 120, 90, 0.45); }
+.shop-slot[class*=" r-"]:not(.ticket) .shop-item {
+  background:
+    linear-gradient(115deg, transparent 38%, var(--h4) 42%, var(--h1) 46%, var(--h3) 50%, var(--h2) 54%, var(--h4) 58%, transparent 62%) 0 0 / 300% 100% no-repeat,
+    url(/ui/paper.png) 0 0 / calc(32px * var(--pi-s)) calc(32px * var(--pi-s)),
+    #f4e3c1;
+  animation: holoCard 3.6s steps(18) infinite;
+}
+/* the shine sweeps across in the first half, then the card rests on its plain cream */
+@keyframes holoCard { 0% { background-position: 110% 0, 0 0, 0 0; } 50%, 100% { background-position: -10% 0, 0 0, 0 0; } }
+/* coupons: the shine rides on their paper layer (::after keeps the torn edge and the dashed tear line) */
+.shop-slot.ticket[class*=" r-"] .shop-item::after {
+  background:
+    repeating-linear-gradient(to right, #b9996a 0 4px, transparent 4px 8px) left 3px bottom 16px / calc(100% - 6px) 2px no-repeat,
+    linear-gradient(115deg, transparent 38%, var(--h4) 42%, var(--h1) 46%, var(--h3) 50%, var(--h2) 54%, var(--h4) 58%, transparent 62%) 0 0 / 300% 100% no-repeat,
+    url(/ui/paper.png) 0 0 / calc(32px * var(--pi-s)) calc(32px * var(--pi-s)),
+    #f4e3c1;
+  animation: holoTicket 3.6s steps(18) infinite;
+}
+@keyframes holoTicket { 0% { background-position: left 3px bottom 16px, 110% 0, 0 0, 0 0; } 50%, 100% { background-position: left 3px bottom 16px, -10% 0, 0 0, 0 0; } }
+/* each card shines at its own time */
+.shop-slot:nth-child(2n) .shop-item, .shop-slot:nth-child(2n) .shop-item::after { animation-delay: -1.2s; }
+.shop-slot:nth-child(3n) .shop-item, .shop-slot:nth-child(3n) .shop-item::after { animation-delay: -2.4s; }
+.shop-slot.sold .shop-item, .shop-slot.sold .shop-item::after { animation: none; }
+/* chests (rare / epic) shine too, over their wooden tile */
+.shop-slot.chesttile[class*=" r-"] .shop-item {
+  background:
+    linear-gradient(115deg, transparent 38%, var(--h4) 42%, var(--h1) 46%, var(--h3) 50%, var(--h2) 54%, var(--h4) 58%, transparent 62%) 0 0 / 300% 100% no-repeat,
+    linear-gradient(#7a4a32, #7a4a32),
+    #7a4a32;
+}
+/* holo border: a light band in the rarity tones travels round the edge of rare+ cards */
+@property --hb { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.shop-slot.r-rare { --b1: #3d8cff; --b2: #bfe3ff; --b3: #1b3f8a; }
+.shop-slot.r-epic { --b1: #a24dff; --b2: #ecd0ff; --b3: #4b1d8a; }
+.shop-slot.r-legendary { --b1: #ff9a1f; --b2: #fff0b0; --b3: #8a4a10; }
+/* a ring cut out of the gradient (mask), so it never covers the card face even when the card lifts */
+.shop-slot[class*=" r-"]:not(.ticket) .shop-item::before { content: ''; position: absolute; inset: -5px; padding: 5px; border-radius: 8px; pointer-events: none;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  background: conic-gradient(from var(--hb), var(--b3), var(--b1), var(--b2), #fff, var(--b2), var(--b1), var(--b3) 50%, var(--b3) 100%);
+  animation: holoBorder 2.4s steps(24) infinite; }
+/* coupons: their outline layer (already cut to the ticket shape) becomes the holo border */
+.shop-slot.ticket[class*=" r-"]:not(.sel) .shop-item:not(:focus-visible)::before { inset: -4px; --mx: 4px; border-radius: 8px 8px 0 0;
+  background: conic-gradient(from var(--hb), var(--b3), var(--b1), var(--b2), #fff, var(--b2), var(--b1), var(--b3) 50%, var(--b3) 100%);
+  animation: holoBorder 2.4s steps(24) infinite; }
+@keyframes holoBorder { to { --hb: 360deg; } }
+.shop-slot.sold .shop-item::before { animation: none; }
+.shop-slot.sold:not(.ticket) .shop-item::before,
+.shop-slot.sel:not(.ticket) .shop-item::before, .shop-slot:not(.ticket) .shop-item:focus-visible::before { display: none; } /* the gold selection ring takes over */
+/* the hero's damage numbers grow and heat up with the perfect streak (st2..st5) */
+.dmg.st2 { font-size: var(--fs-l); }
+.dmg.st3 { font-size: var(--fs-l); color: #ffd36a; }
+.dmg.st4 { font-size: var(--fs-xl); color: #ffb03a; text-shadow: var(--ol3); }
+.dmg.st5 { font-size: var(--fs-xl); color: #ff7a2a; text-shadow: var(--ol3); animation: stHot 0.12s steps(2) 3; }
+.dmg.crit.st4, .dmg.crit.st5 { color: #fff3a0; }
+@keyframes stHot { 50% { color: #fff3a0; } }
+/* ---- collection, bigger: wider panel, chunkier tabs and tiles, a roomy detail box; monsters get portrait tiles ---- */
+#collection { gap: 12px; }
+#collection h2 { font-size: var(--fs-xl); }
+.col-tabs, .col-count, .col-grid, .col-tip.shop-tip { max-width: 520px; }
+.col-tabs { gap: 8px; }
+.col-tab { --pi-s: 3; gap: 4px; padding: 8px 2px 6px; font-size: var(--fs-m); border-radius: 6px; box-shadow: 0 3px 0 var(--ink); }
+.col-tab.on { transform: translateY(2px); box-shadow: inset 0 0 0 2px #fff4dc, 0 1px 0 var(--ink); }
+.col-count { font-size: var(--fs-m); margin: 2px 0 0; }
+.col-grid { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 8px; }
+.col-item { --pi-s: 3; position: relative; border-radius: 6px; background-size: 96px 96px; }
+.col-grid.mons { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+.col-grid.mons .col-item canvas { image-rendering: pixelated; }
+.col-star { position: absolute; top: 3px; right: 3px; --pi-s: 1; }
+.col-tip.shop-tip { min-height: 96px; padding: 10px 12px 9px; }
+.col-tip .nm { font-size: var(--fs-l); }
+.col-tip .ds { font-size: var(--fs-m); line-height: 1.3; }
+.col-tip .col-big { float: right; margin: 0 0 6px 10px; image-rendering: pixelated; max-width: 45%; }
+#collection-back { margin-top: 4px; }
+@media (min-width: 900px) and (min-height: 600px) {
+  .col-tabs, .col-count, .col-grid, .col-tip.shop-tip { max-width: 680px; }
+  .col-grid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+  .col-grid.mons { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+}
+/* title menu: CONTINUE / NEW RUN / COLLECTION all the same size (CONTINUE keeps the gold frame) */
+#title .big-btn, #title .mid-btn { width: 248px; min-width: 0; height: 52px; padding: 4px 12px 2px; font-size: var(--fs-l);
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+#title .mid-btn .pi { --pi-s: 2; }
+/* collection detail for a monster: its portrait in a fixed box on the left, the text on the right */
+.col-mon { display: flex; gap: 12px; align-items: flex-start; }
+.col-pic { flex: none; width: 112px; height: 112px; display: flex; align-items: center; justify-content: center;
+  border: 2px solid var(--ink); border-radius: 6px; background: url(/ui/paper.png) 0 0 / 96px 96px, #f4e3c1; image-rendering: pixelated; }
+.col-pic canvas { image-rendering: pixelated; }
+.col-txt { flex: 1 1 auto; min-width: 0; }
+.col-tip .col-big { display: none; }
+/* ---- collection layout: header (title, tabs, count) and footer (detail panel + DONE) stay put; only the grid scrolls ---- */
+#collection { justify-content: flex-start; align-items: stretch; overflow: hidden; gap: 10px;
+  padding: calc(14px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); }
+#collection .col-head, #collection .col-scroll, #collection .col-foot { width: 100%; max-width: 560px; margin: 0 auto; }
+#collection .col-head { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+#collection .col-head h2 { margin: 0; }
+#collection .col-tabs, #collection .col-count, #collection .col-grid { max-width: none; width: 100%; }
+#collection .col-count { margin: 0; }
+#collection .col-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px;
+  border-radius: 8px; background: rgba(28, 17, 14, 0.55); box-shadow: inset 0 0 0 2px var(--ink); }
+#collection .col-foot { flex: none; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+#collection .col-tip.shop-tip { width: 100%; max-width: none; height: 136px; min-height: 0; overflow-y: auto; margin: 0; }
+#collection .col-pic { width: 104px; height: 104px; }
+#collection #collection-back { margin: 0; }
+/* the game's scrollbar: a gold, ink-outlined thumb in a dark rounded track */
+.col-scroll, .col-tip { scrollbar-color: #e9b949 #2a1a16; scrollbar-width: auto; }
+.col-scroll::-webkit-scrollbar, .col-tip::-webkit-scrollbar { width: 14px; }
+.col-scroll::-webkit-scrollbar-track, .col-tip::-webkit-scrollbar-track { background: #2a1a16; border: 2px solid var(--ink); border-radius: 6px; }
+.col-scroll::-webkit-scrollbar-thumb, .col-tip::-webkit-scrollbar-thumb { background: #e9b949; border: 2px solid var(--ink); border-radius: 6px;
+  box-shadow: inset 0 -3px 0 #b07a2a, inset 0 2px 0 #ffe7a0; }
+.col-scroll::-webkit-scrollbar-thumb:active { background: #f4cc63; }
+.col-tip::-webkit-scrollbar { width: 10px; }
+/* phone landscape (short): tabs in one slim row with the title, the footer becomes one row (panel | DONE) */
+@media (orientation: landscape) and (max-height: 560px) {
+  #collection { gap: 8px; padding-top: calc(8px + env(safe-area-inset-top)); padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+  #collection .col-head, #collection .col-scroll, #collection .col-foot { max-width: 760px; }
+  #collection .col-head { flex-direction: row; flex-wrap: wrap; gap: 8px 12px; }
+  #collection .col-head h2 { font-size: var(--fs-l); }
+  #collection .col-tabs { flex: 1 1 auto; width: auto; }
+  #collection .col-tab { flex-direction: row; justify-content: center; gap: 6px; padding: 4px 6px 3px; --pi-s: 2; }
+  #collection .col-count { width: auto; order: 3; }
+  #collection .col-grid { grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); }
+  #collection .col-grid.mons { grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); }
+  #collection .col-item { --pi-s: 2; }
+  #collection .col-foot { flex-direction: row; align-items: stretch; }
+  #collection .col-tip.shop-tip { flex: 1 1 auto; height: 96px; }
+  #collection .col-pic { width: 76px; height: 76px; }
+  #collection #collection-back { flex: none; align-self: center; min-width: 0; }
+}
+/* desktop: a wider panel */
+@media (min-width: 900px) and (min-height: 600px) {
+  #collection .col-head, #collection .col-scroll, #collection .col-foot { max-width: 760px; }
+  #collection .col-tip.shop-tip { height: 148px; }
+  #collection .col-pic { width: 116px; height: 116px; }
 }

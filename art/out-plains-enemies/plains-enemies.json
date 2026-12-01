@@ -760,7 +760,7 @@
     "h": 48
    }
   },
-  "haystack_hurt": {
+  "haystack_whirl_2": {
    "frame": {
     "x": 150,
     "y": 194,
@@ -780,7 +780,7 @@
     "h": 48
    }
   },
-  "haystack_roll_0": {
+  "haystack_whirl_3": {
    "frame": {
     "x": 200,
     "y": 194,
@@ -800,7 +800,7 @@
     "h": 48
    }
   },
-  "haystack_roll_1": {
+  "haystack_hurt": {
    "frame": {
     "x": 250,
     "y": 194,
@@ -820,7 +820,7 @@
     "h": 48
    }
   },
-  "haystack_roll_2": {
+  "haystack_roll_0": {
    "frame": {
     "x": 300,
     "y": 194,
@@ -840,7 +840,7 @@
     "h": 48
    }
   },
-  "haystack_roll_3": {
+  "haystack_roll_1": {
    "frame": {
     "x": 0,
     "y": 244,
@@ -860,7 +860,7 @@
     "h": 48
    }
   },
-  "haystack_roll_4": {
+  "haystack_roll_2": {
    "frame": {
     "x": 50,
     "y": 244,
@@ -880,7 +880,7 @@
     "h": 48
    }
   },
-  "haystack_roll_5": {
+  "haystack_roll_3": {
    "frame": {
     "x": 100,
     "y": 244,
@@ -900,7 +900,7 @@
     "h": 48
    }
   },
-  "haystack_roll_6": {
+  "haystack_roll_4": {
    "frame": {
     "x": 150,
     "y": 244,
@@ -920,9 +920,49 @@
     "h": 48
    }
   },
-  "haystack_roll_7": {
+  "haystack_roll_5": {
    "frame": {
     "x": 200,
+    "y": 244,
+    "w": 48,
+    "h": 48
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 48,
+    "h": 48
+   },
+   "sourceSize": {
+    "w": 48,
+    "h": 48
+   }
+  },
+  "haystack_roll_6": {
+   "frame": {
+    "x": 250,
+    "y": 244,
+    "w": 48,
+    "h": 48
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 48,
+    "h": 48
+   },
+   "sourceSize": {
+    "w": 48,
+    "h": 48
+   }
+  },
+  "haystack_roll_7": {
+   "frame": {
+    "x": 300,
     "y": 244,
     "w": 48,
     "h": 48

@@ -10,6 +10,8 @@ export default defineConfig(({ command }) => ({
         main: resolve(__dirname, 'index.html'),
         realtime: resolve(__dirname, 'realtime.html'),
         demo: resolve(__dirname, 'demo.html'),
+        items: resolve(__dirname, 'items.html'),
+        monsters: resolve(__dirname, 'monsters.html'),
       },
     },
   },

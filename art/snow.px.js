@@ -769,11 +769,182 @@ sprite("aurora", { w: 256, h: 64 }, (c) => {
   ribbon(19, 4, 3, 2.2, 15, "5", "6", 3.6, 0.85)
 })
 
+// ---------------------------------------------------------------------------------------------
+// THE WALKING LAND (src/zones/snow.js): frozen water seen from above, crossings, a cabin, a cairn, a signpost,
+// cliffs for the far sides, tall ice spikes, a fallen log under snow
+// ---------------------------------------------------------------------------------------------
+// frozen lakes are a union of overlapping blobs: every "lake_rim" (the snow lip and the bank's shadow) is drawn
+// first, then every "lake_ice" on top, so the rims only show around the outside. Both share the same centre.
+sprite("lake_rim", { w: 68, h: 44 }, (c) => {
+  c.ellipse(34, 22, 33, 21, "a"); c.ellipse(34, 21, 32, 19, "s")
+  c.ellipse(34, 22, 31, 19, "d"); c.ellipse(34, 23, 31, 18, "A")
+})
+sprite("lake_ice", { w: 64, h: 40 }, (c) => {
+  const rnd = c.rng(17)
+  c.ellipse(32, 20, 30, 18, "c")
+  // pale wind-polished streaks across, a few deep clear spots, snow dust blown onto the ice
+  for (const [x, y, l] of [[8, 9, 14], [26, 14, 18], [14, 22, 12], [36, 27, 16], [20, 31, 8], [44, 10, 10], [6, 17, 7]])
+    for (let i = 0; i < l; i++) if (c.is(x + i, y, "c")) c.px(x + i, y, "C")
+  for (const [x, y, w] of [[24, 18, 5], [44, 21, 4], [13, 13, 3]]) { c.hline(x, y, w, "i"); c.hline(x + 1, y + 1, w - 1, "i"); c.px(x + w - 1, y - 1, "1") }
+  for (const [x, y] of [[10, 26], [48, 15], [33, 8]]) { c.hline(x, y, 4, "s"); c.hline(x + 1, y + 1, 2, "a") }
+  // a crack running from a deep spot, branching once
+  let x = 26, y = 19
+  for (let i = 0; i < 12; i++) { x += rnd() < 0.6 ? 1 : 0; y += rnd() < 0.35 ? 1 : rnd() < 0.5 ? -1 : 0; if (c.is(x, y, "cC")) c.px(x, y, "i") }
+  for (let i = 0, bx = 30, by = 20; i < 6; i++) { bx -= 1; by += rnd() < 0.5 ? 1 : 0; if (c.is(bx, by + 3, "cC")) c.px(bx, by + 3, "i") }
+})
+// a frozen stream that tiles left-right (static: it's frozen): snowy banks, the far bank's shadow on the ice
+const ICE_H = 28
+sprite("ice_stream", { w: 64, h: ICE_H }, (c) => {
+  const T = Math.PI * 2 / 64
+  for (let x = 0; x < 64; x++) {
+    const top = 4 + Math.round(1.5 * Math.sin(x * T * 2 + 1) + Math.sin(x * T * 3))
+    const bot = 23 + Math.round(1.5 * Math.sin(x * T * 2 + 4) + Math.sin(x * T * 5 + 2))
+    c.vline(x, top, bot - top + 1, "c")
+    c.px(x, top - 1, "s"); c.px(x, top, "d"); c.px(x, top + 1, "A"); if (x % 7 < 4) c.px(x, top + 2, "i")
+    c.px(x, bot, "C"); c.px(x, bot + 1, "a"); if ((x + 3) % 9 < 4) c.px(x, bot + 2, "A")
+  }
+  for (const [x, y, l] of [[2, 12, 9], [18, 16, 12], [36, 11, 10], [50, 17, 9], [8, 19, 5], [42, 20, 6]]) for (let i = 0; i < l; i++) if (c.is((x + i) % 64, y, "c")) c.px((x + i) % 64, y, "C")
+  for (const [x, y] of [[12, 14], [30, 18], [55, 12]]) { c.hline(x, y, 3, "i"); c.px(x + 1, y - 1, "1") }
+  for (const [x, y] of [[24, 10], [46, 15]]) { c.hline(x, y, 4, "s"); c.px(x + 1, y + 1, "a") }
+})
+// the end of a frozen stream: a little round pool
+sprite("ice_pond", { w: 46, h: 28 }, (c) => {
+  c.ellipse(23, 14, 22, 13, "a"); c.ellipse(23, 13, 21, 11, "s"); c.ellipse(23, 14, 20, 11, "d"); c.ellipse(23, 15, 20, 10, "A")
+  c.ellipse(23, 15, 19, 10, "c")
+  for (const [x, y, l] of [[10, 12, 8], [22, 17, 10], [14, 20, 6]]) c.hline(x, y, l, "C")
+  c.hline(28, 13, 4, "i"); c.px(31, 12, "1"); c.hline(16, 15, 3, "s")
+})
+// crossings, seen from above (flat decals laid across the water; the walkway runs top to bottom)
+sprite("plank_bridge", { w: 30, h: 44 }, (c) => {
+  // planks across, snow on the planks, rope rails at the sides
+  for (let y = 1; y < 43; y += 4) {
+    const j = ((y * 7) % 3) - 1
+    c.rect(2 + j, y, 26, 3, "B"); c.hline(2 + j, y, 26, "v"); c.hline(2 + j, y + 2, 26, "b"); c.px(27 + j, y + 1, "h")
+    for (let x = 4; x < 26; x++) if ((x * 5 + y * 3) % 11 < 6) c.px(x + j, y, x < 16 ? "s" : "a")
+  }
+  for (const x of [0, 29]) { c.vline(x, 0, 44, "G"); for (let y = 2; y < 44; y += 8) c.px(x, y, "h") }
+})
+sprite("ice_bridge", { w: 32, h: 46 }, (c) => {
+  // a slab of clear ice frozen across, edged with snow, cut steps with a dusting of snow
+  c.rect(3, 1, 26, 44, "c"); c.vline(3, 1, 44, "C"); c.vline(28, 1, 44, "i"); c.hline(3, 44, 26, "i")
+  for (let y = 5; y < 44; y += 5) { c.hline(4, y, 24, "i"); c.hline(4, y + 1, 24, "C"); for (let x = 6; x < 26; x += 3) c.px(x + (y % 2), y - 1, "s") }
+  for (const [x, y] of [[9, 12], [19, 27], [13, 37]]) c.px(x, y, "1")
+  for (const x of [0, 1, 30, 31]) for (let y = 0; y < 46; y++) if ((x < 2 ? (y * 3) % 7 : (y * 5) % 7) < 6) c.px(x, y, x === 0 || x === 31 ? "a" : "s")
+})
+sprite("ice_stones", { w: 22, h: 44 }, (c) => {
+  for (const [x, y, rx, ry] of [[11, 6, 7, 4], [9, 17, 6, 4], [12, 28, 7, 4], [10, 38, 6, 4]]) {
+    c.ellipse(x, y + 1, rx, ry, "T"); c.ellipse(x, y, rx, ry, "t"); c.ellipse(x - 1, y - 1, rx - 1, ry - 1, "u")
+    c.ellipse(x - 1, y - 2, rx - 2, ry - 2, "s"); c.hline(x - 2, y - ry, 3, "w"); c.px(x + rx - 2, y, "A")
+  }
+})
+// a log cabin with a snow-loaded roof, a stone chimney and a warm window (glow key "2")
+sprite("cabin", { w: 64, h: 54, outline: "k" }, (c) => {
+  // log walls: rounded logs, lit tops, shaded undersides, notched ends
+  for (let y = 26; y < 52; y += 3) { c.rect(6, y, 52, 3, "B"); c.hline(6, y, 52, "v"); c.hline(6, y + 2, 52, "b"); c.rect(3, y, 3, 3, "v"); c.px(5, y + 2, "b"); c.rect(58, y, 3, 3, "b"); c.px(58, y, "B") }
+  // the door (right), the window (left) with a warm light, a lintel of snow
+  c.rect(38, 33, 11, 19, "h"); c.rect(39, 34, 9, 18, "b"); c.vline(43, 34, 18, "h"); c.px(46, 43, "y")
+  c.rect(14, 32, 14, 11, "h"); c.rect(15, 33, 12, 9, "2"); c.vline(21, 33, 9, "Y"); c.hline(15, 37, 12, "Y"); c.rect(15, 33, 3, 2, "y")
+  c.hline(13, 43, 16, "v"); c.hline(13, 31, 16, "s")
+  // the triangle under the roof: vertical boards
+  for (let x = 8; x < 56; x++) for (let y = 8; y < 26; y++) if (y > 26 - (32 - Math.abs(x - 32)) * 0.72) c.px(x, y, x % 4 ? "B" : "b")
+  // gable roof: dark eaves, a deep snow load
+  c.poly([0, 27, 32, 4, 64, 27, 60, 29, 32, 9, 4, 29], "h")
+  c.poly([0, 26, 32, 2, 64, 26, 64, 23, 32, 0, 0, 23], "a")
+  for (let x = 0; x < 64; x++) for (let y = 0; y < 28; y++) if (c.is(x, y, "a") && x < 30) c.px(x, y, "s")
+  for (let x = 0; x < 64; x++) for (let y = 0; y < 28; y++) if (c.is(x, y, "as") && !c.is(x, y + 1, "as")) c.px(x, y, x < 30 ? "a" : "A")
+  // chimney
+  c.rect(44, 2, 7, 10, "u"); c.vline(44, 2, 10, "U"); c.vline(50, 2, 10, "t"); c.hline(44, 5, 7, "t"); c.hline(44, 8, 7, "t"); c.rect(43, 0, 9, 2, "s")
+  icicles(c, [[2, 28, 2], [7, 29, 3], [56, 29, 3], [61, 28, 2]])
+  // a woodpile by the wall and drifts against it
+  for (const [x, y] of [[51, 47], [54, 47], [52, 44]]) { c.rect(x, y, 3, 3, "v"); c.px(x + 1, y + 1, "b") }
+  mound(c, 9, 54, 9, 3); mound(c, 58, 54, 7, 4); mound(c, 30, 54, 6, 2)
+})
+glowMask("cabin", "2", 66, 56, 8, 9, 0.6)
+// a cairn of stacked flat stones, snow on each ledge
+sprite("cairn", { w: 18, h: 26, outline: "k" }, (c) => {
+  for (const [x, y, w, h] of [[1, 20, 16, 6], [3, 15, 12, 5], [4, 10, 10, 5], [6, 6, 7, 4], [7, 2, 5, 4]]) stoneBlock(c, x, y, w, h)
+  snowCap(c, "TtuU", 2, 8, 5)
+  mound(c, 9, 26, 9, 2)
+})
+// a wooden signpost with two arrows, snow on top
+sprite("signpost", { w: 24, h: 32, outline: "k" }, (c) => {
+  c.rect(11, 4, 3, 28, "B"); c.vline(11, 4, 28, "v"); c.vline(13, 4, 28, "b")
+  c.poly([2, 8, 6, 5, 20, 5, 20, 11, 6, 11], "B"); c.hline(6, 5, 14, "v"); c.hline(6, 11, 14, "b"); c.hline(7, 8, 9, "b")
+  c.poly([22, 15, 18, 12, 4, 12, 4, 18, 18, 18], "B"); c.hline(4, 12, 14, "v"); c.hline(4, 18, 14, "b"); c.hline(8, 15, 9, "b")
+  snowCap(c, "Bvb", 1, 12, 4)
+  icicles(c, [[8, 12, 1], [15, 19, 2], [6, 19, 1]])
+  mound(c, 12, 32, 7, 3)
+})
+// cliffs: slate rock walls with snow on every ledge, for the far sides of the land
+function cliff(c, w, h, seed) {
+  const rnd = c.rng(seed)
+  // a jagged crest: peaks and notches, lower at both ends
+  const pts = [0, h], N = 14
+  for (let i = 0; i <= N; i++) {
+    const u = i / N, end = Math.pow(Math.abs(u - 0.5) * 2, 3)
+    const x = Math.round(w * u + (i % N ? (rnd() - 0.5) * (w / N) * 0.6 : 0))
+    pts.push(x, Math.round(h * (0.04 + (i % 2 ? 0.22 : 0.06) * (0.5 + rnd()) + end * 0.45)))
+  }
+  pts.push(w, h)
+  c.poly(pts, "u")
+  // buttresses of uneven width: a lit left edge, the body, a shaded right side; cracks between them
+  let x0 = 0
+  while (x0 < w) {
+    const bw = 6 + Math.floor(rnd() * 12)
+    for (let x = x0; x < Math.min(w, x0 + bw); x++) {
+      const r = (x - x0) / bw
+      for (let y = 0; y < h; y++) if (c.is(x, y, "u")) c.px(x, y, r < 0.18 ? "U" : r > 0.72 ? "t" : "u")
+    }
+    for (let y = 0; y < h; y++) if (c.is(x0, y, "uUt")) c.px(x0, y, "T")
+    x0 += bw
+  }
+  // snow lying on short ledges at random heights, a little drift under each
+  for (let i = 0; i < Math.round(w / 9); i++) {
+    const lx = Math.floor(rnd() * w), ly = Math.floor(h * (0.3 + rnd() * 0.55)), ll = 4 + Math.floor(rnd() * 9)
+    for (let x = lx; x < lx + ll; x++) if (c.is(x, ly, "uUtT")) { c.px(x, ly, x < w * 0.45 ? "s" : "a"); if (c.is(x, ly + 1, "uUtT")) c.px(x, ly + 1, x < w * 0.45 ? "a" : "A"); if (c.is(x, ly + 2, "uU")) c.px(x, ly + 2, "t") }
+  }
+  snowCap(c, "TtuU", 4, w * 0.45, 6)
+  // snow slumped down the gullies from the crest
+  for (let x = 0; x < w; x++) {
+    let top = 0; while (top < h && !c.is(x, top, "*")) top++
+    const run = (x * 37 + seed * 11) % 23 < 5 ? 6 + ((x * 13) % 7) : 0
+    for (let y = top; y < top + run && y < h; y++) if (c.is(x, y, "uUtT")) c.px(x, y, x < w * 0.45 ? "a" : "A")
+  }
+  icicles(c, [[Math.floor(w * 0.3), Math.round(h * 0.5), 3], [Math.floor(w * 0.66), Math.round(h * 0.62), 2]].filter(([x, y]) => c.is(x, y - 1, "*") && !c.is(x, y, "sa")))
+  mound(c, Math.floor(w * 0.25), h, Math.floor(w * 0.22), 6); mound(c, Math.floor(w * 0.72), h, Math.floor(w * 0.26), 7); mound(c, Math.floor(w * 0.5), h, Math.floor(w * 0.12), 3)
+}
+sprite("cliff_a", { w: 110, h: 84, outline: "k" }, (c) => cliff(c, 110, 84, 3))
+sprite("cliff_b", { w: 80, h: 64, outline: "k" }, (c) => cliff(c, 80, 64, 8))
+// tall ice spikes thrust up through the snow (glints = glow key "1")
+sprite("ice_spike_a", { w: 22, h: 46, outline: "k" }, (c) => {
+  prism(c, 6, 44, -0.28, 22, 6, true)
+  prism(c, 15, 44, 0.25, 30, 7)
+  prism(c, 11, 45, 0.02, 43, 8)
+  mound(c, 11, 46, 10, 3)
+})
+sprite("ice_spike_b", { w: 16, h: 30, outline: "k" }, (c) => {
+  prism(c, 10, 28, 0.3, 16, 5, true)
+  prism(c, 7, 29, -0.1, 27, 6)
+  mound(c, 8, 30, 7, 2)
+})
+glowMask("ice_spike_a", "1", 24, 48)
+glowMask("ice_spike_b", "1", 18, 32, 5, 5)
+// a fallen log half under the snow
+sprite("log", { w: 38, h: 14, outline: "k" }, (c) => {
+  c.rect(2, 5, 32, 8, "B"); c.hline(2, 5, 32, "v"); c.hline(2, 11, 32, "b"); c.hline(2, 12, 32, "h")
+  for (let x = 6; x < 32; x += 7) c.hline(x, 8, 4, "b")
+  c.ellipse(34, 9, 3, 4, "v"); c.ellipse(34, 9, 2, 3, "B"); c.px(34, 9, "h")
+  snowCap(c, "Bvbh", 2, 18, 5)
+  mound(c, 8, 14, 8, 3); mound(c, 26, 14, 6, 2)
+})
+
 sheet("snow", [
   "pine_*", "dead_tree", "rock_*", "boulder",
   "crystal_*", "shard_*", "icecave", "waterfall", "*_glow", "glow_pool_*",
   "shrine", "lantern", "flags", "sled", "snowman", "drift_*", "bank",
   "shadow", "shadow_s", "shadow_l", "footprints", "sparkle_*", "sled_tracks", "path", "flake_*",
+  "lake_rim", "lake_ice", "ice_stream", "ice_pond", "plank_bridge", "ice_bridge", "ice_stones",
+  "cabin", "cairn", "signpost", "cliff_*", "ice_spike_*", "log",
 ], { pad: 2 })
 
 // ---------------------------------------------------------------------------------------------
@@ -791,6 +962,13 @@ scene("snow_contact", { w: 440, h: 260, bg: "a" },
   stamp("sparkle_b", 186, 190), stamp("sled_tracks", 200, 188), stamp("flake_s", 270, 190), stamp("flake_m", 276, 190), stamp("flake_l", 284, 189),
   stamp("glow_pool_ice", 296, 186), stamp("glow_pool_warm", 334, 184),
   stamp("path", 0, 206), stamp("path", 64, 206), stamp("path", 128, 206), pattern("path_tile", 200, 206, 120, 54))
+
+scene("land_contact", { w: 440, h: 200, bg: "a" },
+  pattern("ground", 0, 0, 440, 200),
+  stamp("lake_rim", 4, 4), stamp("lake_rim", 40, 14), stamp("lake_ice", 6, 6), stamp("lake_ice", 42, 16),
+  stamp("ice_stream", 120, 10), stamp("ice_stream", 184, 10), stamp("ice_pond", 250, 10), stamp("plank_bridge", 140, 2), stamp("ice_bridge", 200, 2), stamp("ice_stones", 300, 6),
+  stamp("cabin", 4, 70), stamp("cairn", 74, 98), stamp("signpost", 96, 92), stamp("log", 124, 110), stamp("ice_spike_a", 170, 78), stamp("ice_spike_b", 196, 94),
+  stamp("cliff_a", 220, 40), stamp("cliff_b", 340, 60), stamp("pine_a", 380, 30))
 
 scene("glow_contact", { w: 330, h: 70, bg: "#2e3580" },
   ...[["crystal_a", 0, 6], ["crystal_b", 44, 6], ["shard_a", 80, 5], ["icecave", 104, 6], ["shrine", 188, 8], ["lantern", 240, 7]].flatMap(([n, x, m]) => [stamp(n, x + m, m), stamp(n + "_glow", x, 0)]),

@@ -18,6 +18,8 @@ copyFileSync(resolve(out, 'icons.png'), resolve(pub, 'icons.png'));
 const FRAMES = ['paper', 'rare', 'epic', 'gold', 'red', 'blue', 'purple', 'dark', 'gray', 'green', 'well'];
 for (const f of FRAMES) copyFileSync(resolve(out, `sprites/frame-${f}.png`), resolve(pub, `frame-${f}.png`));
 copyFileSync(resolve(out, 'sprites/dither.png'), resolve(pub, 'dither.png'));
+copyFileSync(resolve(out, 'sprites/arrow.png'), resolve(pub, 'arrow.png')); // the bow's arrow in flight (16x5 world sprite)
+copyFileSync(resolve(out, 'sprites/paper.png'), resolve(pub, 'paper.png')); // seamless card-stock grain behind the shop cards
 // 48x48 event illustrations (shown at 3x on the event / campfire screens)
 const EVENTS = ['shrine', 'traveller', 'chest', 'camp', 'fairy-ring', 'hermit', 'deer', 'mushrooms', 'oasis', 'ruins', 'caravan', 'chests', 'hotspring', 'frozen', 'monastery', 'icecave'];
 mkdirSync(resolve(pub, 'events'), { recursive: true });

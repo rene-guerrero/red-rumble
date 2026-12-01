@@ -118,17 +118,24 @@ sprite("fireplace", { w: 36, h: 70, outline: "k" }, (c) => {
 })
 
 // flames: 4 frames, no outline (they glow)
-anim("fire", { w: 16, h: 16, frames: 4, fps: 6 }, (c) => {
+// s = how tall the flames stand (1 = the full fire; lower = the fire ducking down in a rumble)
+function flames(c, s) {
   const k = c.frame
   const a = [0, 1, 2, 1][k], b = [1, 0, 1, 2][k], d = [0, 1, 0, -1][k]
-  c.poly([2, 16, 1, 12, 3, 8 + a, 4 + d, 4 + b, 6, 9, 8 + d, 1 + a, 10, 8, 12 - d, 3 + b, 13, 9 + a, 15, 12, 14, 16], "o")
-  c.poly([4, 16, 3, 12, 5, 9 + b, 6, 12, 8 + d, 6 + a, 10, 11, 11, 8 + b, 13, 12, 12, 16], "O")
-  c.poly([6, 16, 6, 13, 8 + d, 10 + a, 10, 13, 10, 16], "x")
+  const P = (pts) => pts.map((v, i) => (i % 2 ? Math.round(16 - (16 - v) * s) : v))
+  c.poly(P([2, 16, 1, 12, 3, 8 + a, 4 + d, 4 + b, 6, 9, 8 + d, 1 + a, 10, 8, 12 - d, 3 + b, 13, 9 + a, 15, 12, 14, 16]), "o")
+  c.poly(P([4, 16, 3, 12, 5, 9 + b, 6, 12, 8 + d, 6 + a, 10, 11, 11, 8 + b, 13, 12, 12, 16]), "O")
+  c.poly(P([6, 16, 6, 13, 8 + d, 10 + a, 10, 13, 10, 16]), "x")
+  if (s < 1) return
   // a spark or two
   if (k === 1) c.px(4, 2, "O")
   if (k === 2) c.px(12, 1, "o")
   if (k === 3) c.px(7, 0, "O")
-})
+}
+anim("fire", { w: 16, h: 16, frames: 4, fps: 6 }, (c) => flames(c, 1))
+// the rumble: the fire ducks (two steps down), then climbs back
+anim("firemid", { w: 16, h: 16, frames: 4, fps: 6 }, (c) => flames(c, 0.72))
+anim("firelow", { w: 16, h: 16, frames: 4, fps: 6 }, (c) => flames(c, 0.48))
 // glowing embers for the hours when the fire is out
 sprite("embers", { w: 12, h: 3 }, `
   ..D.r..D.r..
@@ -263,19 +270,19 @@ sprite("vine", { w: 12, h: 22, outline: "k" }, (c) => {
 // ---------------------------------------------------------------------------------------------
 // lights
 // ---------------------------------------------------------------------------------------------
-// the lantern swings a little on its chain: 3 frames (body 1 px left, centre, 1 px right)
+// the lantern swings on its chain: 7 frames, the body 3 px left ... centre (frame 3) ... 3 px right.
+// The calm sway uses the middle three; the wide ones are for a rumble (at the ends the body lifts 1 px).
 function lantern(c, off) {
-  const d = [-1, 0, 1][c.frame]
-  c.px(5, 0, "S"); c.px(5, 1, "S"); c.px(5, 2, "s")
-  c.px(5, 3, "S"); c.px(5 + d, 4, "S"); c.px(5 + d, 5, "s")
-  const x = 1 + d
-  c.rect(x + 2, 6, 5, 1, "S"); c.rect(x + 1, 7, 7, 2, "s"); c.hline(x + 1, 7, 7, "q")
-  c.rect(x + 1, 9, 7, 7, off ? "X" : "O"); c.rect(x + 2, 10, 5, 5, off ? "X" : "Y"); c.rect(x + 3, 11, 3, 3, off ? "S" : "x")
-  c.vline(x + 1, 9, 7, "S"); c.vline(x + 7, 9, 7, "S"); c.vline(x + 4, 9, 2, "S")
-  c.rect(x + 1, 16, 7, 2, "s"); c.hline(x + 1, 17, 7, "S")
+  const d = c.frame - 3, up = Math.abs(d) === 3 ? 1 : 0, cx = 7, n = 6 - up
+  for (let y = 0; y < n; y++) c.px(cx + (y < 2 ? 0 : Math.round((d * (y - 1)) / (n - 2))), y, y % 3 === 2 ? "s" : "S")
+  const x = cx - 4 + d, t = -up
+  c.rect(x + 2, t + 6, 5, 1, "S"); c.rect(x + 1, t + 7, 7, 2, "s"); c.hline(x + 1, t + 7, 7, "q")
+  c.rect(x + 1, t + 9, 7, 7, off ? "X" : "O"); c.rect(x + 2, t + 10, 5, 5, off ? "X" : "Y"); c.rect(x + 3, t + 11, 3, 3, off ? "S" : "x")
+  c.vline(x + 1, t + 9, 7, "S"); c.vline(x + 7, t + 9, 7, "S"); c.vline(x + 4, t + 9, 2, "S")
+  c.rect(x + 1, t + 16, 7, 2, "s"); c.hline(x + 1, t + 17, 7, "S")
 }
-anim("lantern_on", { w: 11, h: 18, frames: 3, outline: "k" }, (c) => lantern(c, false))
-anim("lantern_off", { w: 11, h: 18, frames: 3, outline: "k" }, (c) => lantern(c, true))
+anim("lantern_on", { w: 15, h: 18, frames: 7, outline: "k" }, (c) => lantern(c, false))
+anim("lantern_off", { w: 15, h: 18, frames: 7, outline: "k" }, (c) => lantern(c, true))
 
 sprite("candle", { w: 5, h: 7, outline: "k" }, `
   ..M..
@@ -365,6 +372,26 @@ sprite("lightpatch", { w: 46, h: 34 }, (c) => {
 })
 // a 1-pixel dot in a few colours (dust motes, sparks)
 for (const [n, k] of [["x", "x"], ["O", "O"], ["o", "o"], ["w", "1"], ["r", "r"]]) sprite("dot_" + n, { w: 1, h: 1 }, (c) => c.px(0, 0, k))
+
+// the rumble shakes these out of the ceiling beams: dust specks (two tones: fresh, fading), a puff where
+// it comes loose (3 stages, thinning), and little stones (lit from the top-left)
+sprite("dust_0", { w: 1, h: 1 }, (c) => c.px(0, 0, "m"))
+sprite("dust_1", { w: 1, h: 1 }, (c) => c.px(0, 0, "n"))
+anim("puff", { w: 5, h: 3 }, frame(`
+  .mmm.
+  nmmmn
+  .n.n.`), frame(`
+  .m.m.
+  n.m.n
+  .n.n.`), frame(`
+  .....
+  n...n
+  ..n..`))
+sprite("pebble_0", { w: 2, h: 2 }, `
+  qs
+  sS`)
+sprite("pebble_1", { w: 1, h: 1 }, (c) => c.px(0, 0, "s"))
+sprite("pebble_2", { w: 2, h: 1 }, `sS`)
 
 // what the window looks at (tinted by the time of day at runtime)
 sprite("bd_hills", { w: 64, h: 18 }, (c) => {
@@ -571,7 +598,17 @@ anim("cat", { outline: "k", fps: 1 }, frame(`
   ppMDMppPppppppppPp
   pMMMMMpPpppppppppP
   .MMMMMMPpppppppppP
+  ..MMMM.MMMPPPPPPP.`), frame(`
+  ..................
+  Pp...pP..vvvvv....
+  .ppppp.vvpPppPpv..
+  pvPvPvpppppPppPppp
+  pYkpYkPpppppppPppp
+  ppMDMppPppppppppPp
+  pMMMMMpPpppppppppP
+  .MMMMMMPpppppppppP
   ..MMMM.MMMPPPPPPP.`))
+// (frame 2: the rumble wakes it: ears flat out to the sides, eyes wide open)
 // the tail along the cushion; 3 frames: down, tip up, tip curled (a lazy flick)
 anim("cattail", { w: 8, h: 5, frames: 3, outline: "k" }, (c) => {
   c.hline(0, 4, 5, "p"); c.px(1, 4, "P"); c.px(3, 4, "P")
@@ -674,21 +711,28 @@ sprite("_jug", { w: 6, h: 6 }, (c) => { c.rect(1, 0, 3, 1, "p"); c.rect(0, 1, 5,
 sprite("_sprout", { w: 5, h: 7 }, (c) => { c.px(2, 0, "l"); c.px(1, 1, "G"); c.px(3, 1, "l"); c.px(0, 2, "G"); c.px(4, 2, "G"); c.px(2, 2, "G"); c.rect(1, 3, 3, 1, "R"); c.rect(1, 4, 3, 3, "p"); c.vline(3, 4, 3, "P") })
 sprite("_skull", { w: 5, h: 5 }, (c) => { c.rect(0, 0, 5, 3, "M"); c.rect(1, 3, 3, 2, "M"); c.px(1, 1, "X"); c.px(3, 1, "X"); c.px(2, 3, "n"); c.vline(4, 0, 3, "n") })
 // the high shelf over the window: board on two brackets, books leaning, jars, a jug, a sprout
-sprite("shelf_hi", { w: 44, h: 13, outline: "k" }, (c) => {
+// Both shelves have 3 frames: at rest, and two jiggles for the rumble (the jars, bottles and pots hop
+// 1 px up or slide 1 px sideways, out of step with each other; the books and the board stay put).
+function jig(c, items) {
+  const j = c.frame
+  items.forEach(([name, x, y], i) => {
+    const a = (i + j) % 2
+    c.stamp(name, x + (j && !a ? (i % 4 < 2 ? 1 : -1) : 0), y - (j && a ? 1 : 0))
+  })
+}
+anim("shelf_hi", { w: 44, h: 13, frames: 3, outline: "k" }, (c) => {
   c.rect(0, 8, 44, 2, "w"); c.hline(0, 8, 44, "v"); c.hline(0, 9, 44, "W")
   for (const x of [4, 38]) { c.rect(x, 10, 2, 3, "W"); c.px(x + (x < 20 ? 2 : -1), 10, "W") }
   c.stamp("_bookR", 2, 1); c.stamp("_bookB", 4, 0); c.stamp("_bookH", 6, 1); c.stamp("_bookG", 8, 2)
   c.line(11, 7, 13, 2, "n", 2); c.px(11, 7, "D"); c.px(12, 7, "D")      // one leaning
-  c.stamp("_jar", 17, 2); c.stamp("_jarH", 23, 3); c.stamp("_bottle", 29, 1)
-  c.stamp("_jug", 33, 2); c.stamp("_sprout", 39, 1)
+  jig(c, [["_jar", 17, 2], ["_jarH", 23, 3], ["_bottle", 29, 1], ["_jug", 33, 2], ["_sprout", 39, 1]])
 })
 // the low shelf under the weapon rack
-sprite("shelf_lo", { w: 46, h: 12, outline: "k" }, (c) => {
+anim("shelf_lo", { w: 46, h: 12, frames: 3, outline: "k" }, (c) => {
   c.rect(0, 8, 46, 2, "w"); c.hline(0, 8, 46, "v"); c.hline(0, 9, 46, "W")
   for (const x of [4, 40]) c.rect(x, 10, 2, 2, "W")
-  c.stamp("_jug", 1, 2); c.stamp("_skull", 8, 3); c.stamp("_jarH", 14, 3)
   c.stamp("_bookG", 21, 2); c.stamp("_bookR", 24, 1); c.stamp("_bookB", 26, 0); c.stamp("_bookH", 28, 1); c.stamp("_bookR", 30, 1)
-  c.stamp("_bottle", 34, 1); c.stamp("_jar", 39, 2)
+  jig(c, [["_jug", 1, 2], ["_skull", 8, 3], ["_jarH", 14, 3], ["_bottle", 34, 1], ["_jar", 39, 2]])
 })
 // a tall candle in a brass dish (for the mantel and the sill)
 sprite("taper", { outline: "k" }, `
@@ -726,7 +770,7 @@ anim("bd_bird", { w: 3, h: 2, frames: 2 }, frame(`
   kkk`))
 
 sheet("house", [
-  "skirting", "beam", "post", "fireplace", "fire", "bed", "table", "stool", "barrel", "rug", "fern", "flowerpot", "vine",
+  "skirting", "beam", "post", "fireplace", "fire", "firemid", "firelow", "dust_*", "puff", "pebble_*", "bed", "table", "stool", "barrel", "rug", "fern", "flowerpot", "vine",
   "lantern_*", "candle", "flame", "taper", "window", "rod", "curtain", "seat", "pillow", "lightpatch", "dot_*", "bd_*",
   "rack", "w_*", "stand", "stand_*", "shelf_hi", "shelf_lo", "charm_*", "cat", "cattail", "clock", "hhand", "mhand", "pendulum",
   "pot", "steam", "herbs_*", "cobweb", "mug", "books", "picture", "logs", "door", "shadow", "shadow_s",

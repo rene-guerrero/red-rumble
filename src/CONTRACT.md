@@ -47,7 +47,9 @@ export default {
   theme: { grass: 0x7bd36a, grass2: 0x6cc45c, rock: 0xb8b0a6, tree: 0x3d9b4a, sky: 0x7ec8f0 },
   decorate(group, kit),        // optional: add cheap decorative props to the arena (outside r≈5 around the fight area)
   battles: 6,                  // normal battles before the zone boss
-  encounter(n),                // n = 1..battles → array of enemy type ids (1–3) for that battle
+  groups: [{ id, tier, ids, guard?, vengeful?, opener?, night? }], // hand-made fights (see zones/plains.js GROUPS):
+                               // tier 1 = battles 1-2, 2 = 3-4, 3 = 5-6, 'boss' (ids include the boss); name: i18n 'grp.<zone>.<id>'
+  encounter(n),                // fallback when there are no groups: n = 1..battles → array of enemy type ids (1–3)
   boss: 'typeId',
   enemies: { [typeId]: EnemyDef },
 };

@@ -341,6 +341,8 @@ function cactus(s) {
   // feet
   b.ellipse(cx - 4, GY - 1, 2.6, 1.6, "d"); b.ellipse(cx + 5, GY - 1, 2.6, 1.6, "D")
   b.over(arm(armR, true))
+  // the left arm sits BEHIND the body too (the body and face are stamped over its root, so it never covers the eye)
+  b.over(arm(armL, false))
   const bd = new Buf(W, H)
   ribbed(bd, cx, cy, r, ry, "m")
   b.over(bd, "D")
@@ -365,7 +367,6 @@ function cactus(s) {
   for (let i = 0; i < 5; i++) { const [dx, dy2] = dir(i * 72 - 90 + 18); fl.disc(flx + dx * 2.2 * petals, fly + dy2 * 1.8 * petals, 1.5, i < 2 || i === 4 ? "P" : "p") }
   fl.disc(flx, fly, 1, "o"); fl.set(flx - 1, fly - 1, "W")
   b.over(fl, "p")
-  if (!front) b.over(arm(armL, false), "D")
   if (lean) b = b.shear(lean, GY)
   b.outline("k")
   // spines: short cream ticks sticking out of the outline all round (longer when bristling)
@@ -375,7 +376,6 @@ function cactus(s) {
     const L = 1 + (bristle ? (i % 2 ? 2 : 3) : i % 3 === 0 ? 1 : 0)
     for (let j = 1; j <= L; j++) { const x = Math.round(cx + dx * (r + 1 + j)), y = Math.round(cy + dy2 * (ry + 1 + j)); if (b.get(x, y) === "." || b.get(x, y) === "k") b.set(x, y, j === L ? "s" : "w") }
   }
-  if (front) { const a = arm(armL, false); a.outline("k"); b.over(a) }
   if (fx) fx(b)
   return b
 }

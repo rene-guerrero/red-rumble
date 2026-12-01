@@ -18,9 +18,13 @@
     "house": "node art/build-house.mjs",
     "desert-enemies": "node art/build-desert-enemies.mjs",
     "snow-enemies": "node art/build-snow-enemies.mjs",
+    "rift-enemies": "node art/build-rift-enemies.mjs",
     "desert": "node art/build-desert.mjs",
     "snow": "node art/build-snow.mjs",
-    "paintings": "node art/build-paintings.mjs"
+    "rift": "node art/build-rift.mjs",
+    "paintings": "node art/build-paintings.mjs",
+    "favicon": "node art/build-favicon.mjs",
+    "rumble": "node art/build-rumble.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import './pixel-fonts.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { Hero, EXPRESSIONS, toonMat, blobShadow, loadHeroSprites } from './character.js';
+import { Hero, EXPRESSIONS, GEAR_IDS, TWO_HANDED_MOVES, toonMat, blobShadow, loadHeroSprites } from './character.js';
 
 // Hero sprite viewer: every animation, expression and direction of the pixel-art hero,
 // standing in the same kind of 3D scene the game uses.
@@ -93,7 +93,18 @@ function radio(parent, names, initial, pick) {
 const exprButtons = radio(row('expr'), Object.keys(EXPRESSIONS), 'neutral', (name) => hero.setExpression(name));
 const DIRS = { auto: null, front: 'S', side: 'E', 'back 3/4': 'NE', back: 'N', 'back 3/4 (left)': 'NW', 'side (left)': 'W' };
 radio(row('dirs'), Object.keys(DIRS), 'auto', (name) => { hero.dirOverride = DIRS[name]; });
-radio(row('weapons'), ['sword', 'katana', 'axe', 'spear', 'bow', 'none'], 'sword', (name) => hero.setWeapon(name === 'none' ? null : name));
+const weaponButtons = radio(row('weapons'), ['sword', 'katana', 'axe', 'spear', 'bow', 'none'], 'sword', (name) => hero.setWeapon(name === 'none' ? null : name));
+
+// gear: every piece toggles on its own
+const GEAR_LABELS = { plate: 'Iron Skin', cloak: 'Sandstorm Cloak', furscarf: 'Thermal Scarf', pauldrons: 'Spiked Pauldrons' };
+const worn = new Set();
+for (const id of GEAR_IDS) {
+  button(row('gear'), GEAR_LABELS[id] || id, (b) => {
+    worn.has(id) ? worn.delete(id) : worn.add(id);
+    b.classList.toggle('on', worn.has(id));
+    hero.setGear([...worn]);
+  });
+}
 
 function attack(kind) {
   const t0 = performance.now();
@@ -128,6 +139,17 @@ for (const [label, [key, fn]] of Object.entries(actions)) {
   const b = button(row('actions'), label, fn);
   if (key) keys[key] = () => fn(b);
 }
+// the two-handed weapons' own moves: a button each (it picks the weapon too). Held moves (brace,
+// draw, aim) stay until the next action; "Stop" lets go.
+for (const kind of Object.keys(TWO_HANDED_MOVES)) {
+  button(row('two'), kind.replace('_', ' '), () => {
+    const id = kind.split('_')[0];
+    if (hero.weaponId !== id) weaponButtons[id].click();
+    attack(kind);
+  });
+}
+button(row('two'), 'Stop', () => hero.stopAction());
+
 addEventListener('keydown', (e) => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();

@@ -6,6 +6,10 @@
   <meta name="theme-color" content="#2b1d1a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>Red Rumble</title>
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
@@ -15,12 +19,12 @@
         <div class="pstats" id="pstats" style="display:none">
           <div class="stat-bar hp"><i class="pi pi-heart badge"></i><div class="fill" id="hp-fill"></div><div class="ticks"></div><span class="num" id="hp-text"></span></div>
           <div class="ep-row"><div class="stat-bar ep" id="ep"><i class="pi pi-ep badge"></i><div class="fill" id="ep-fill"></div><div class="ticks" id="ep-ticks"></div></div><span class="gold" id="gold"></span></div>
+          <div class="potions" id="potions"></div>
         </div>
         <div class="room-label" id="room-label"></div>
         <button class="mute-btn" id="settings-btn" aria-label="Settings" data-i18n-aria="aria.settings"><i class="pi pi-gear"></i></button>
         <button class="mute-btn menu-btn" id="menu-btn" aria-label="Pause menu" data-i18n-aria="aria.pause" style="display:none"><i class="pi pi-pause"></i></button>
       </div>
-      <div id="ehp"></div>
       <div class="streak" id="streak"></div>
       <div class="cold" id="cold"></div>
       <div class="riddle" id="riddle"></div>
@@ -46,22 +50,34 @@
       <h1>RED<br />RUMBLE</h1>
       <button class="big-btn" id="continue-btn" data-i18n="menu.continue" style="display:none">CONTINUE</button>
       <button class="big-btn" id="play-btn" data-i18n="menu.newRun">NEW RUN</button>
-      <button class="mid-btn" id="gear-btn"><i class="pi pi-bag"></i> <span data-i18n="menu.gear">GEAR</span></button>
+      <button class="mid-btn" id="collection-btn"><i class="pi pi-bag"></i> <span data-i18n="menu.collection">COLLECTION</span></button>
+      <div class="run-best" id="title-best"></div>
       <div class="links">
         <a class="link-btn" href="demo.html" data-i18n="menu.demo">character demo</a> ·
+        <a class="link-btn" href="items.html" data-i18n="menu.items">shop catalog</a> ·
+        <a class="link-btn" href="monsters.html" data-i18n="menu.monsters">monsters</a> ·
         <a class="link-btn" href="realtime.html" data-i18n="menu.realtime">real-time prototype</a>
       </div>
     </div>
 
-    <div class="overlay menu-overlay" id="gear">
-      <h2 data-i18n="gear.title">Gear</h2>
-      <div class="gear-sections" id="gear-sections"></div>
-      <button class="big-btn" id="gear-back" data-i18n="gear.done">DONE</button>
+    <div class="overlay menu-overlay" id="collection">
+      <div class="col-head">
+        <h2 data-i18n="col.title">Collection</h2>
+        <div class="col-tabs" id="col-tabs"></div>
+        <div class="col-count" id="col-count"></div>
+      </div>
+      <div class="col-scroll"><div class="col-grid" id="col-grid"></div></div>
+      <div class="col-foot">
+        <div class="shop-tip col-tip" id="col-tip"></div>
+        <button class="big-btn" id="collection-back" data-i18n="gear.done">DONE</button>
+      </div>
     </div>
 
     <div class="overlay menu-overlay" id="zones">
-      <h2 data-i18n="zones.title">Choose a zone</h2>
-      <div class="zone-list" id="zone-list"></div>
+      <h2 data-i18n="zones.title">New run</h2>
+      <div class="run-sec"><h3 data-i18n="run.weapon">Weapon</h3><div class="run-weapons" id="run-weapons"></div></div>
+      <div class="run-best" id="run-best"></div>
+      <button class="big-btn" id="run-go" data-i18n="run.go">START</button>
       <button class="mid-btn" id="zones-back"><i class="pi pi-back"></i> <span data-i18n="back">BACK</span></button>
     </div>
 
@@ -122,9 +138,9 @@
     </div>
 
     <div class="overlay" id="relic">
-      <h2 data-i18n="relic.title">Relic!</h2>
-      <div class="relic-card" id="relic-card"></div>
-      <button class="big-btn" id="relic-take" data-i18n="relic.take">TAKE</button>
+      <h2 data-i18n="relic.title">Pick a relic</h2>
+      <p data-i18n="relic.sub">A relic lasts the whole run</p>
+      <div class="relic-list" id="relic-list"></div>
     </div>
 
     <div class="overlay" id="choice">

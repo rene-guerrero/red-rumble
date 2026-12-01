@@ -54,15 +54,16 @@ const tone = (b, key, cx, cy, r, light, dark, lo = -0.45, hi = 0.5) => fill(b, (
 // crystal spines (or frosted mane tufts) along the back. pts: path, radii: one per point.
 // ---------------------------------------------------------------------------------------------
 function serpent(W, H, pts, radii, o = {}) {
-  const { pref = [0, 1], spines = true, every = 7, len = 4, mane = false, s0 = 0, skip = 3 } = o
+  const { pref = [0, 1], spines = true, every = 7, len = 4, mane = false, s0 = 0, skip = 3, smap = null, range = null } = o
   const S = []
-  let acc = s0
+  let acc = 0
   for (let i = 0; i + 1 < pts.length; i++) {
     const [ax, ay] = pts[i], [bx, by] = pts[i + 1], L = Math.hypot(bx - ax, by - ay) || 1, n = Math.max(1, Math.ceil(L * 2))
     for (let j = 0; j < n; j++) { const t = j / n; S.push({ x: ax + (bx - ax) * t, y: ay + (by - ay) * t, tx: (bx - ax) / L, ty: (by - ay) / L, r: radii[i] + (radii[i + 1] - radii[i]) * t, s: acc + L * t }) }
     acc += L
   }
   { const l = S[S.length - 1], [x, y] = pts[pts.length - 1]; S.push({ ...l, x, y, r: radii[radii.length - 1], s: acc }) }
+  for (const p of S) { p.a = p.s; p.s = smap ? smap(p.a) : s0 + p.a }
   for (const p of S) { let nx = -p.ty, ny = p.tx; if (nx * pref[0] + ny * pref[1] < 0) { nx = -nx; ny = -ny } p.nx = nx; p.ny = ny }
   const b = new Buf(W, H)
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -80,8 +81,8 @@ function serpent(W, H, pts, radii, o = {}) {
   if (spines) {
     const sp = new Buf(W, H)
     for (const p of S) {
-      if (p.s - s0 < skip || acc - p.s < skip) continue
-      if (Math.abs(((p.s - s0) % every)) > 0.26) continue
+      if (range ? p.a < range[0] || p.a > range[1] : p.a < skip || acc - p.a < 3) continue
+      if (Math.abs((p.a % every)) > 0.26) continue
       const base = [p.x - p.nx * (p.r - 0.8), p.y - p.ny * (p.r - 0.8)], L = len * (p.r / 6)
       const tip = [base[0] - p.nx * L - p.tx * 1.5, base[1] - p.ny * L - p.ty * 1.5]
       const w = mane ? 1.8 : 1.5
@@ -90,6 +91,18 @@ function serpent(W, H, pts, radii, o = {}) {
       sp.set(...tip, mane ? "i" : "c")
     }
     b.over(sp)
+  }
+  return b
+}
+
+const plen = (pts) => pts.slice(1).reduce((n, p, i) => n + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0)
+// a layer that continues another one (neck out of the body, tail out of the ground coil): its outline is
+// dropped where it lies inside the tube it grows out of (axis from `at` along `d`), so there is no cut
+function melt(b, at, d, r, L) {
+  for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) {
+    if (b.d[y][x] !== "k") continue
+    const t = Math.max(0, Math.min(L, (x - at[0]) * d[0] + (y - at[1]) * d[1]))
+    if (Math.hypot(x - at[0] - d[0] * t, y - at[1] - d[1] * t) < r) b.d[y][x] = "."
   }
   return b
 }
@@ -140,19 +153,32 @@ function crag(b) {
   ic.outline("k")
   c.over(ic)
   b.over(c)
+  return c
 }
 function body(p) {
   const { rg = 0, ground, climb, back, fx } = p
   const b = new Buf(BW, BH)
-  // the loop behind the crag (it shows past the rock on the right, then comes out on the left as the neck)
-  b.over(serpent(BW, BH, back, back.map((_, i) => 5.6 + i * 0.1), { pref: [0, 1], every: 8 }))
+  // one continuous tube: ground coil -> climb across the crag -> round its right edge into the loop behind.
+  // The front part is drawn over the crag, the loop behind it; they share radii and the scale pattern.
+  const front = [...ground, ...climb.slice(1), back[1]], nf = front.length - 2, s1 = plen(front) - plen([back[0], back[1]])
+  const fr = front.map((_, i) => (i === 0 ? 5.6 : i === 1 ? 6.2 + rg : i > nf ? 5.7 : 6.6 + rg - ((1 + rg) * (i - 2)) / (nf - 2)))
+  const bk = serpent(BW, BH, back, back.map((_, i) => 5.6 + i * 0.1), { pref: [0, 1], every: 8, s0: s1, skip: 9 })
+  b.over(bk)
   b.outline("k")
-  crag(b)
-  // the ground coil (front, thickest) ...
-  const g = serpent(BW, BH, ground, ground.map((_, i) => 6.6 + rg - i * 0.12), { spines: false })
-  // ... the climb across the crag (passes behind the left curl) ...
-  const cl = serpent(BW, BH, climb, climb.map((_, i) => 6 + rg * 0.5 - i * 0.1), { pref: [0.3, 1], every: 9 })
-  b.over(cl, "k"); b.over(g, "k")
+  const rock = crag(b)
+  const gl = plen(ground)
+  const f = serpent(BW, BH, front, fr, { pref: [0.3, 1], every: 9, range: [gl + 5, s1 - 4] })
+  // inner outline where the tube passes over the rock, none where it runs on into the loop behind
+  for (let y = 0; y < BH; y++) for (let x = 0; x < BW; x++) {
+    if (f.d[y][x] === ".") continue
+    for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const X = x + ax, Y = y + ay
+      if (f.get(X, Y) !== "." || b.get(X, Y) === ".") continue
+      if (bk.get(X, Y) !== "." && rock.get(X, Y) === ".") continue
+      b.set(X, Y, "k")
+    }
+  }
+  b.over(f)
   b.outline("k")
   if (fx) fx(b)
   return { b, at: { neck: back[back.length - 1].map(Math.round), tail: TAILPT, peak: [88, 2] } }
@@ -181,11 +207,14 @@ for (const [n, p] of Object.entries(B_FRAMES)) { const { b, at } = body(p); emit
 // crag, then sweeps it low across the front with a smear. A crystal fin on the tip.
 // ---------------------------------------------------------------------------------------------
 const TW = 104, TH = 64, TP = [92, 52] // pivot = the body's tail point
+const T_IN = (() => { const [a, c] = B_BASE.ground, L = Math.hypot(c[0] - a[0], c[1] - a[1]); return [(c[0] - a[0]) / L, (c[1] - a[1]) / L] })(), T_STUB = 7
 function tail(p) {
   const { path, smear = false } = p
   const b = new Buf(TW, TH)
-  const r = path.map((_, i) => 5.4 - (4 * i) / (path.length - 1))
-  b.over(serpent(TW, TH, path, r, { pref: p.pref || [0, 1], every: 6, len: 3.5 }))
+  // a stub runs back into the ground coil, so the tail grows out of the body (same radius, same scales)
+  const full = [add(TP, T_IN, T_STUB), ...path]
+  const r = full.map((_, i) => (i === 0 ? 5.7 : 5.6 - (4.2 * (i - 1)) / (path.length - 1)))
+  b.over(serpent(TW, TH, full, r, { pref: p.pref || [0, 1], every: 6, len: 3.5, smap: (a) => T_STUB - a, skip: T_STUB + 5 }))
   // the crystal fin on the tip
   const tip = path[path.length - 1], pre = path[path.length - 2], L = Math.hypot(tip[0] - pre[0], tip[1] - pre[1]), d = [(tip[0] - pre[0]) / L, (tip[1] - pre[1]) / L], nn = [-d[1], d[0]]
   const f = new Buf(TW, TH)
@@ -193,12 +222,13 @@ function tail(p) {
   f.line(...add(tip, d, -1), ...add(tip, d, 7), "i"); f.line(...add(add(tip, d, 3), nn, 4), ...add(tip, d, 7), "c")
   b.over(f)
   b.outline("k")
+  melt(b, TP, T_IN, 5.2, 12)
   if (smear) for (const [x, y] of smear) if (b.get(x, y) === ".") { b.set(x, y, "W"); b.set(x + 1, y, "i") }
   return { b, at: { tip: add(tip, d, 7).map(Math.round) } }
 }
 const T_FRAMES = {
-  rest: { path: [TP, [98, 50], [102, 45], [102, 39], [98, 35]], pref: [-1, 0.3] },
-  lash_0: { path: [TP, [96, 42], [92, 30], [84, 19], [74, 13]], pref: [-1, 0.5] },  // rears high over the crag
+  rest: { path: [TP, [98, 51], [103, 46], [103, 39], [98, 35]], pref: [1, 0.6] },
+  lash_0: { path: [TP, [98, 44], [94, 31], [85, 20], [74, 13]], pref: [1, 0.3] },  // rears high over the crag
   lash_1: { path: [TP, [80, 56], [62, 57], [44, 54], [26, 50]], pref: [0, 1],         // sweeps low across the front (the hit)
     smear: Array.from({ length: 30 }, (_, i) => [22 + i * 2, Math.round(44 - 7 * Math.sin((Math.PI * i) / 29))]) },
 }
@@ -213,107 +243,113 @@ for (const [n, p] of Object.entries(T_FRAMES)) { const { b, at } = tail(p); emit
 // The skull is hand-drawn (closed and open jaws); horns, mane and neck are procedural.
 // ---------------------------------------------------------------------------------------------
 const HW = 100, HH = 72, HP = [84, 50]
+// A slim, tapered muzzle: a low snout (3 px upper jaw, 2 px lower jaw) rising to the brow ridge over the eye.
 const SKULL_SHUT = `
-.................wwww.......
-..............wwwWWWWw......
-.www.......wwwWWWwwwwww.....
-wWWWwwwwwwwWWWwwwnnnnwwww...
-wWwwwWWWWWWwwwwnEEeEEnwwwww.
-wKwwwwwwwwwwwwwwnnEEnnwwwwwv
-wwwwwwwwwwwwwwwwwvvwwwwwwwvv
-vvwwwwwwwwwwwwwwwwwwwwwwwwvv
-.VVVVVVVVVVVVVVVVVvvwwwwwvvv
-..WvvWvvvvvvvvvvvvvVvwwwvvvV
-...vvvvvvvvvvvvvvvvvVvvvvvV.
-....bbbbbbbbbbbbbbbbbVvvvV..
-.....BbbbBbbbBbbbBbbBBVV....
-.......BBBBBBBBBBBBBB.......`
+......................www.......
+....................wwWWWww.....
+..................wwWWwwwwwww...
+...............wwwWnnnnnnwwwww..
+.ww.........wwwWWwwnEeeEnwwwwwv.
+wWWwwwwwwwwwWWWwwwwwnEEnVwwwwwvv
+wnwwwwwwwwwwwwwwwwwwwVVwwwwwwvvv
+vwwwwwwwwwwwwwwwwwwwvwwwwwwwvvvV
+.nWnnWnnWnnWnnWnnnnnnvwwwwvvvVV.
+..vvvvvvvvvvvvvvvvvvvVvvvvvvVV..
+....bbbbbbbbbbbbbbbbbbVVVVVV....
+.........BBBBBBBBBBBBB..........`
+// open: the thin lower jaw swings down from the hinge, a narrow wedge of mouth with fine teeth
 const SKULL_OPEN = `
-.................wwww.......
-..............wwwWWWWw......
-.www.......wwwWWWwwwwww.....
-wWWWwwwwwwwWWWwwwnnnnwwww...
-wWwwwWWWWWWwwwwnEEeEEnwwwww.
-wKwwwwwwwwwwwwwwnnEEnnwwwwwv
-wwwwwwwwwwwwwwwwwvvwwwwwwwvv
-vvwwwwwwwwwwwwwwwwwwwwwwwwvv
-.VVVVVVVVVVVVVVVVVvvwwwwwvvv
-..WMMWMMWMMWMMMMMMMVwwwwvvvV
-...MMMMMMMMMMMMMMMMMVvvvvvV.
-....MMMtttttttMMMMMMVvvvvV..
-.....WMMMMMMMMMMMMMvVvvvV...
-......vWvvWvvWvvvvvvvvvV....
-.......vvvvvvvvvvvvvvvV.....
-........bbbbbbbbbbbbbV......
-.........BbbBbbBbbBBV.......
-..........BBBBBBBBB.........`
-const PW = 46, PH = 34, GO = [2, 12], PA = [26, 22] // head piece size, skull grid offset, the neck joint (piece coords)
+......................www.......
+....................wwWWWww.....
+..................wwWWwwwwwww...
+...............wwwWnnnnnnwwwww..
+.ww.........wwwWWwwnEeeEnwwwwwv.
+wWWwwwwwwwwwWWWwwwwwnEEnVwwwwwvv
+wnwwwwwwwwwwwwwwwwwwwVVwwwwwwvvv
+vwwwwwwwwwwwwwwwwwwwvwwwwwwwvvvV
+.WMMWMMWMMWMMWMMWMMMMvwwwwvvvVV.
+..MMMMMMMMMMMMMMMMMMvVvvvvvvVV..
+...MMMMMttttttttMvvvvvVVVVVV....
+....MWMMWMtttMvvvvvbbbbb........
+....vvvvvvvvvvvbbbbBBB..........
+.....vvbbbbbbbbBBB..............
+.......BBBBBBB..................`
+const PW = 50, PH = 34, GO = [2, 12], PA = [30, 20] // head piece size, skull grid offset, the neck joint (piece coords)
 function headPiece(open, eyes, bz) {
   const p = new Buf(PW, PH)
   // far horn and the mane behind the skull
-  p.limb(28, 15, 43, 6, 2.2, 0.7, "c"); p.line(28, 14, 43, 6, "I")
+  p.limb(32, 15, 47, 7, 2, 0.7, "c"); p.line(32, 14, 47, 7, "I")
   const mane = new Buf(PW, PH)
-  for (const [bx, by, tx, ty] of [[28, 15, 37, 11], [28, 18, 41, 17], [27, 21, 40, 24], [24, 24, 33, 30]]) {
+  for (const [bx, by, tx, ty] of [[33, 17, 45, 12], [33, 20, 46, 19]]) {
     const L = Math.hypot(tx - bx, ty - by), nx = -(ty - by) / L, ny = (tx - bx) / L
-    mane.poly([[bx + nx * 2.6, by + ny * 2.6], [tx, ty], [bx - nx * 2.6, by - ny * 2.6]], "v")
-    mane.line(bx - nx * 2.6, by - ny * 2.6, tx, ty, "w"); mane.line(bx + nx * 1.6, by + ny * 1.6, tx, ty, "V")
-    mane.set(tx, ty, bz ? "W" : "I"); mane.set(tx - (tx - bx) / L, ty - (ty - by) / L, bz ? "i" : "I")
+    mane.poly([[bx + nx * 2.4, by + ny * 2.4], [tx, ty], [bx - nx * 2.4, by - ny * 2.4]], "w")
+    mane.line(bx - nx * 2.4, by - ny * 2.4, tx, ty, "W"); mane.line(bx + nx * 2.4, by + ny * 2.4, tx, ty, "v")
+    mane.set(tx, ty, bz ? "W" : "I")
   }
-  p.over(mane, "V")
+  p.over(mane)
   // the skull grid
   const g = (open ? SKULL_OPEN : SKULL_SHUT).trim().split("\n").map((r) => r.trim())
   const sk = new Buf(PW, PH)
   g.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] !== ".") sk.set(GO[0] + x, GO[1] + y, row[x]) })
   // a crystal cheek fin at the back of the jaw
-  sk.poly([[GO[0] + 20, GO[1] + 9], [GO[0] + 28, GO[1] + 14], [GO[0] + 22, GO[1] + 12]], "I"); sk.line(GO[0] + 20, GO[1] + 9, GO[0] + 28, GO[1] + 14, "i")
-  if (eyes === "shut") { const [ex, ey] = [GO[0] + 15, GO[1] + 4]; sk.rect(ex, ey, 7, 2, "w"); sk.line(ex + 1, ey, ex + 5, ey + 1, "n") }
+  sk.poly([[GO[0] + 24, GO[1] + 8], [GO[0] + 31, GO[1] + 12], [GO[0] + 26, GO[1] + 11]], "I"); sk.line(GO[0] + 24, GO[1] + 8, GO[0] + 31, GO[1] + 12, "i")
+  if (eyes === "shut") { const [ex, ey] = [GO[0] + 19, GO[1] + 3]; sk.rect(ex + 1, ey + 1, 4, 2, "w"); sk.line(ex + 1, ey + 2, ex + 4, ey + 2, "n") }
   if (bz) { // eye flares white; frost crystals on the brow and snout
-    const [ex, ey] = [GO[0] + 16, GO[1] + 4]
-    if (eyes !== "shut") { sk.rect(ex, ey, 5, 1, "e"); sk.set(ex + 1, ey, "W"); sk.set(ex + 2, ey, "W"); sk.rect(ex + 2, ey + 1, 2, 1, "e") }
-    for (const [x, y] of [[GO[0] + 6, GO[1] + 2], [GO[0] + 10, GO[1] + 1], [GO[0] + 13, GO[1] + 3], [GO[0] + 3, GO[1] + 3]]) sk.set(x, y, "i")
+    const [ex, ey] = [GO[0] + 20, GO[1] + 4]
+    if (eyes !== "shut") { sk.rect(ex, ey, 4, 1, "e"); sk.set(ex + 1, ey, "W"); sk.set(ex + 2, ey, "W"); sk.rect(ex + 1, ey + 1, 2, 1, "e") }
+    for (const [x, y] of [[GO[0] + 7, GO[1] + 4], [GO[0] + 13, GO[1] + 3], [GO[0] + 17, GO[1] + 2], [GO[0] + 3, GO[1] + 4]]) sk.set(x, y, "i")
   }
-  p.over(sk, "V")
+  p.over(sk, "v")
   // near horn: sweeps back and up
   const h = new Buf(PW, PH)
-  h.limb(27, 14, 39, 1, 2.6, 0.7, "I"); h.line(26, 13, 39, 1, "i"); h.line(29, 15, 39, 2, "c")
-  h.set(32, 7, "c"); h.set(29, 10, "c") // growth rings
-  if (bz) { h.set(38, 1, "W"); h.set(35, 4, "W") }
+  h.limb(31, 14, 43, 1, 2.4, 0.7, "I"); h.line(30, 13, 43, 1, "i"); h.line(33, 15, 43, 2, "c")
+  h.set(36, 7, "c"); h.set(33, 10, "c") // growth rings
+  if (bz) { h.set(42, 1, "W"); h.set(39, 4, "W") }
   p.over(h, "C")
   return p
 }
 // tilt: shift columns vertically around the neck joint (snout up for tilt > 0)
+// the direction the body's loop arrives at the neck point, and the pattern coordinate there
+const N_IN = (() => { const k = B_BASE.back, a = k[k.length - 2], c = k[k.length - 1], L = Math.hypot(c[0] - a[0], c[1] - a[1]); return [(c[0] - a[0]) / L, (c[1] - a[1]) / L] })()
+const N_STUB = 7, N_S0 = plen([...B_BASE.ground, ...B_BASE.climb.slice(1)]) + plen(B_BASE.back)
 const tiltY = (x, k) => Math.round((x - PA[0]) * k)
 function head(p, bz = false, flick = 0) {
   const { neck, H, open = false, tilt = 0, eyes = "open" } = p
   const b = new Buf(HW, HH)
   // the neck: belly plates to the front, frosted mane tufts along the back
-  b.over(serpent(HW, HH, [...neck, H], [...neck.map((_, i) => 6.2 - i * 0.25), 5.6], { pref: [-1, 0.8], mane: true, every: 4, len: 5, skip: 2 }))
+  // a stub runs back into the body's loop (same radius, same scale pattern), then the neck tapers into the skull
+  const full = [add(HP, N_IN, -N_STUB), ...neck, H], nn = full.length - 1
+  b.over(serpent(HW, HH, full, full.map((_, i) => (i < 2 ? 6.1 : 6.1 - (1.7 * (i - 1)) / (nn - 1))), { pref: [-1, 0.8], mane: true, every: 4, len: 5, skip: N_STUB + 3, s0: N_S0 - N_STUB }))
   // the head piece, tilted, placed with its neck joint on H
   const pc = headPiece(open, eyes, bz), ox = H[0] - PA[0], oy = H[1] - PA[1]
   const t = new Buf(HW, HH)
   for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) { const k = pc.d[y][x]; if (k !== ".") t.set(ox + x, oy + y + tiltY(x, tilt), k) }
-  b.over(t, "k")
+  b.over(t, "v")
+  // close pin-holes between horn, mane and neck first, so the outline does not leave dark specks inside
+  for (let y = 1; y < HH - 1; y++) for (let x = 1; x < HW - 1; x++) if (b.d[y][x] === "." && [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([ax, ay]) => b.d[y + ay][x + ax] !== ".").length >= 3) b.d[y][x] = "v"
   b.outline("k")
+  for (let y = 1; y < HH - 1; y++) for (let x = 1; x < HW - 1; x++) if (b.d[y][x] === "k" && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([ax, ay]) => b.d[y + ay][x + ax] !== ".")) b.d[y][x] = "v"
+  melt(b, add(HP, N_IN, -14), N_IN, 5.4, 14)
   const P = (x, y) => [ox + x, oy + y + tiltY(x, tilt)]
-  const eye = P(GO[0] + 17, GO[1] + 4)
+  const eye = P(GO[0] + 21, GO[1] + 4)
   if (bz && eyes !== "shut") for (const [dx, dy, k] of [[-3, -1, "e"], [-5, -1, "E"], [4, -2, "e"], [6, -3, "E"], [-1, -3, "E"], [2, -3, "e"]]) if (b.get(eye[0] + dx, eye[1] + dy) === ".") b.set(eye[0] + dx, eye[1] + dy, k)
   if (bz) for (let i = 0; i < 18; i++) {
     const a = i * 20 + flick * 10, [dx, dy] = dir(a), R = 20 + (i % 3) * 3, [cx, cy] = P(16, 18)
     const x = Math.round(cx + dx * R), y = Math.round(cy + dy * R * 0.7)
     if (b.get(x, y) === ".") { b.set(x, y, i % 2 ? "W" : "i"); if (i % 3 === flick) b.set(x + 1, y, "W") }
   }
-  const mouth = open ? P(GO[0] + 1, GO[1] + 11) : P(GO[0], GO[1] + 8)
+  const mouth = open ? P(GO[0] + 1, GO[1] + 10) : P(GO[0], GO[1] + 7)
   return { b, at: { mouth, eye } }
 }
 const H_POSES = {
-  idle: { neck: [HP, [79, 46], [72, 45]], H: [66, 47] },
+  idle: { neck: [HP, [78, 53], [71, 52]], H: [64, 47] },
   // Strike: the neck shoots forward and down, jaws open
   strike: { neck: [HP, [74, 55], [60, 60], [48, 62]], H: [40, 62], open: true, tilt: -0.1 },
   // Ice Breath: head forward, jaws wide, aimed at the hero
-  breath: { neck: [HP, [80, 47], [74, 47]], H: [68, 50], open: true, tilt: -0.06 },
+  breath: { neck: [HP, [78, 53], [72, 54]], H: [65, 51], open: true, tilt: -0.06 },
   // Roar: head thrown up, jaws open
-  roar: { neck: [HP, [84, 44], [82, 38]], H: [78, 40], open: true, tilt: 0.42 },
-  hurt: { neck: [HP, [86, 45], [85, 40]], H: [82, 43], open: true, tilt: 0.22, eyes: "shut" },
+  roar: { neck: [HP, [79, 50], [77, 43]], H: [77, 36], open: true, tilt: 0.42 },
+  hurt: { neck: [HP, [81, 48], [81, 42]], H: [82, 38], open: true, tilt: 0.22, eyes: "shut" },
 }
 const H_LIST = [
   ["head_idle", "idle", "normal"], ["head_strike", "strike", "normal"], ["head_breath", "breath", "normal"], ["head_roar", "roar", "normal"], ["head_hurt", "hurt", "normal"],
@@ -483,5 +519,8 @@ const ground = rect(0, TOP + GY + 1, MW, MH - TOP - GY - 1, "#c8d6ea")
     stamp("breath_2", mx - BRW + 2, my - BRH / 2), ...mock(440, TOP, "body_idle_1", "tail_rest", "head_bz_breath"),
     ...tiles)
 }
+// one assembled Wyrm, close up (idle), and the three mouths
+sprite("wyrm_assembled", { w: 176, h: 100 }, rect(0, 0, 176, 100, BG), rect(0, 20 + GY + 1, 176, 100, "#c8d6ea"), ...mock(46, 20, "body_idle_0", "tail_rest", "head_idle"))
+contact("wyrm_heads", ["head_idle", "head_breath", "head_roar", "head_hurt", "head_strike", "head_bz_idle_0"], HW, HH, 3)
 
 console.log("@@WYRMMETA" + JSON.stringify(META))

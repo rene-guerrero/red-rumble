@@ -507,3 +507,82 @@ scene("volcano", { w: W, h: H, bg: "1" },
   },
   glow("ylo", { r: 4, strength: 0.35, bands: 3, where: [100, 22, 60, 60] }),
   glow("o", { r: 2, strength: 0.3, bands: 2, where: [0, 60, W, 36] }))
+
+// =============================================================================================
+// 6. RIFT (The Red Rift): cracked red rock, black basalt columns, a sunk ruin, glowing cracks, an
+//    ash sky, and the colossal red mountain that sleeps at the end of the land (art/rift.px.js)
+// =============================================================================================
+pal({
+  k: "#30160d",
+  a: "#8a4438", A: "#733630", b: "#a35846", d: "#552628",   // red rock ground: base, shade, light, fissure
+  p: "#4a3f48", P: "#3a3038", q: "#5e525a", E: "#2c242c",   // basalt path: base, joint, light, rim
+  T: "#17141f", t: "#262231", u: "#3a3548", U: "#56506a",   // basalt columns
+  W: "#6a5a58", v: "#94807a", V: "#bca89c", Y: "#dccdbc",   // ruin stone
+  R: "#8e1f1c", r: "#d23a1e", o: "#f2701e", y: "#ffa82a", l: "#ffd95a",   // lava
+  3: "#b25c4c", 4: "#944640", 8: "#783638", 9: "#5a2834", 0: "#c8805e",   // the mountain
+  H: "#c07a5e", J: "#a2604e", M: "#8e4640", N: "#6c3238",   // far ridges
+  c: "#5a4248", C: "#7a5a5a",                               // ash clouds
+  1: "#7d5560", 2: "#a86a5c", 5: "#cc8656", 6: "#e6a45c", 7: "#f2c078",   // sky top -> horizon
+  e: "#ff9c8a",                                             // the mountain's eyes
+})
+
+scene("rift", { w: W, h: H, bg: "1" },
+  grad(0, 0, W, 66, "12567", "v", 0.6),
+  (c) => {
+    // banks of ash drifting across the top of the sky
+    for (const [x, y, w] of [[6, 6, 34], [58, 12, 26], [104, 5, 40], [156, 11, 30], [30, 20, 22], [130, 22, 18]]) {
+      c.hline(x + 2, y, w - 6, "C"); c.hline(x, y + 1, w, "c"); c.hline(x + 4, y + 2, w - 9, "c"); c.hline(x + w - 8, y + 3, 6, "C")
+    }
+    // the mountain: a broad massif, two shoulders, a head between them; lit from the left
+    const g = (u) => Math.exp(-u * u)
+    const mh = (x) => 26 * g((x - 104) / 62) + 17 * g((x - 74) / 20) + 15 * g((x - 136) / 22) + 23 * g((x - 106) / 17) + 1.5 * Math.sin(x * 1.3) + Math.sin(x * 0.45)
+    for (let x = 30; x < 180; x++) {
+      const top = Math.round(72 - mh(x))
+      for (let y = top; y < 72; y++) {
+        const dep = y - top
+        const spur = Math.sin((x + (x < 106 ? -1 : 1) * dep * 0.7) * 0.42)
+        let k = x < 104 - dep * 0.08 ? (spur > -0.2 ? "3" : "4") : (spur > 0.3 ? "4" : spur > -0.5 ? "8" : "9")
+        if (y > 60 && (x + y) % 2 === 0) k = k === "3" ? "0" : k === "4" ? "3" : k === "8" ? "4" : "8"
+        c.px(x, y, k)
+      }
+      if (mh(x + 1) > mh(x - 1)) c.px(x, top, "0")
+    }
+    // the hint of a face: two ledges, a hollow with a faint light under each, a crooked crack
+    c.hline(95, 38, 8, "9"); c.hline(96, 39, 6, "9"); c.px(98, 39, "e"); c.px(99, 39, "e")
+    c.hline(109, 39, 8, "9"); c.hline(110, 40, 6, "9"); c.px(112, 40, "e"); c.px(113, 40, "e")
+    c.line(98, 49, 104, 50, "9"); c.line(105, 49, 112, 51, "9")
+    // molten seams down its flanks
+    c.line(82, 50, 76, 62, "r"); c.px(80, 54, "o"); c.px(77, 60, "o"); c.line(128, 48, 136, 64, "r"); c.px(131, 54, "o"); c.px(135, 62, "y")
+    // far ridges, then the nearer dark range with basalt spires
+    ridge(c, "J", GY, (x) => 62 + 3 * Math.sin(x / 13 + 1) + 2 * Math.sin(x / 5), "H")
+    ridge(c, "N", GY, (x) => 68 + 2.5 * Math.sin(x / 11) + 1.5 * Math.sin(x / 4.5 + 2), "M", "9")
+    for (const [x, hh] of [[22, 6], [25, 4], [64, 5], [150, 7], [153, 4], [176, 5]]) { c.vline(x, 68 - hh, hh + 2, "t"); c.px(x, 68 - hh, "U") }
+    // magma rivers winding down from the range to the plain
+    for (const [x0, ph] of [[46, 0], [122, 2], [168, 4]]) for (let y = 67; y < 78; y++) { const x = Math.round(x0 + 3 * Math.sin((y - 67) / 2.5 + ph)); c.px(x, y, y % 3 ? "o" : "y"); if (y > 72) c.px(x + 1, y, "r") }
+    ridge(c, "A", GY, (x) => 75 + 1.5 * Math.sin(x / 19 + 1), "b", "d")
+    for (const [x0] of [[46], [122], [168]]) { c.hline(x0 - 4, 78, 9, "o"); c.hline(x0 - 2, 78, 4, "l"); c.hline(x0 - 3, 79, 7, "r") }
+  },
+  (c) => {
+    // black basalt columns, left and right: [x, width, top]
+    const col = (x, w, top) => {
+      c.rect(x, top, w, GY - top, "t"); c.vline(x, top, GY - top, "u"); c.vline(x + w - 1, top, GY - top, "T")
+      c.hline(x, top, w, "U"); for (let y = top + 6; y < GY - 2; y += 7) c.hline(x, y, w, "T")
+    }
+    for (const [x, w, top] of [[2, 5, 50], [7, 5, 40], [12, 5, 46], [5, 5, 58], [16, 4, 62], [172, 5, 54], [177, 5, 44], [182, 5, 50], [187, 5, 60], [170, 4, 66]]) col(x, w, top)
+    // a broken arch sunk to its shoulders
+    for (let x = 34; x < 56; x++) for (let y = 62; y < GY; y++) {
+      const dd = Math.hypot(x + 0.5 - 45, y + 0.5 - 78), ang = Math.atan2(x + 0.5 - 45, 78 - y - 0.5)
+      if (dd >= 6 && dd <= 11 && !(ang > 0.45 && ang < 1.05)) c.px(x, y, dd > 9.6 ? (x < 46 ? "Y" : "V") : dd < 7.2 ? "W" : x < 47 ? "V" : "v")
+    }
+    c.px(38, 70, "e"); c.px(43, 68, "e")
+  },
+  (c) => strip(c, { g: "a", d: "A", l: "b", p: "p", r: "E", s: "q", q: "P" }, 606),
+  (c) => {
+    // cracks glowing in the rock, in front of and behind the path
+    c.line(22, 81, 30, 82, "r"); c.px(26, 81, "y"); c.line(96, 81, 104, 82, "r"); c.px(100, 82, "l")
+    c.line(56, 94, 66, 93, "r"); c.px(60, 94, "y"); c.px(63, 93, "o"); c.line(140, 93, 152, 95, "r"); c.px(146, 94, "l"); c.px(149, 94, "o")
+    // embers in the air
+    for (const [x, y] of [[60, 44], [88, 30], [140, 36], [160, 52], [24, 34], [118, 58]]) c.px(x, y, "o")
+  },
+  glow("yl", { r: 3, strength: 0.35, bands: 2, where: [0, 60, W, 36] }),
+  glow("e", { r: 3, strength: 0.3, bands: 2 }))
