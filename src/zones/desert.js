@@ -12,7 +12,7 @@
 // e.burrowed, ctx.decoy(), ctx.riddle() / ctx.riddleMark(), ctx.weather().
 import * as THREE from 'three';
 import { ease, lerp, squash, settle, front, chest, anim, rootTo, recoil, fire, pick, seeded } from './kit.js';
-import { PX, loadScenery, SpriteBatch, makeGround, makeSky, makeHills } from './scenery.js';
+import { PX, loadScenery, SpriteBatch, makeGround, makeSky, makeHills, makeSilhouette } from './scenery.js';
 import { loadSpriteSheet, spriteEnemy, spriteLayer, spriteProp } from './sprite-enemy.js';
 import { DAY, getDaytime } from '../daytime.js';
 
@@ -75,7 +75,7 @@ const sandskipper = {
       },
     },
     {
-      id: 'sandKick', name: 'Sand Kick', weight: 1.5,
+      id: 'sandKick', name: 'Sand Kick', weight: 1.5, ranged: true,
       // kicks a spray of sand from afar: low and wide, DODGE it.
       async run(ctx) {
         const e = ctx.e, sp = e.sprite;
@@ -145,7 +145,7 @@ const dunestinger = {
       },
     },
     {
-      id: 'venomSting', name: 'Venom Sting', weight: 1.5,
+      id: 'venomSting', name: 'Venom Sting', weight: 1.5, ranged: true,
       // the tail curls high and glows... then flicks a drop of venom. DODGE it, or you're poisoned.
       async run(ctx) {
         const e = ctx.e, sp = e.sprite;
@@ -185,7 +185,7 @@ const cactling = {
   idle: basicIdle,
   attacks: [
     {
-      id: 'needleSpray', name: 'Needle Spray', weight: 2,
+      id: 'needleSpray', name: 'Needle Spray', weight: 2, ranged: true,
       // puffs up and fires a fan of needles. They go through any guard: DODGE.
       async run(ctx) {
         const e = ctx.e, sp = e.sprite;
@@ -243,7 +243,7 @@ const cactling = {
 // anims idle, split (event 'split'), flicker, cast, slap, hurt, poof · prop: heatwave
 // =================================================================================================
 const shimmerSplit = {
-  id: 'split', name: 'Mirage', weight: 0,
+  id: 'split', name: 'Mirage', weight: 0, ranged: true,
   async run(ctx) {
     const e = ctx.e, sp = e.sprite;
     ctx.hint('Which one is real?');
@@ -281,7 +281,7 @@ const shimmer = {
   attacks: [
     shimmerSplit,
     {
-      id: 'heatWave', name: 'Heat Wave', weight: 2,
+      id: 'heatWave', name: 'Heat Wave', weight: 2, ranged: true,
       // a ripple of searing air rolls out. No guard stops it: DODGE. Scorched: by day it drains energy.
       async run(ctx) {
         const e = ctx.e, sp = e.sprite;
@@ -334,7 +334,7 @@ const shimmer = {
 // anims idle, burrow (event 'hidden'), burrowed (loop), erupt (impact), bite (impact), hurt · prop: sandburst
 // =================================================================================================
 const wormBurrow = {
-  id: 'burrow', name: 'Burrow', weight: 0,
+  id: 'burrow', name: 'Burrow', weight: 0, ranged: true,
   async run(ctx) {
     const e = ctx.e, sp = e.sprite;
     ctx.hint('It dives under the sand!');
@@ -579,6 +579,8 @@ const sphinx = {
     const body = spriteEnemy(e, BOSS, 'body', { burst: 0xd8b878, hurtFrame: 'body_hurt' });
     d.paws = spriteLayer(e, BOSS, 'paws', { layer: 1, attach: { to: body, point: 'shoulder' } });
     d.head = spriteLayer(e, BOSS, 'head', { layer: 2, attach: { to: body, point: 'neck' }, autoHurt: true, hurtFrame: 'head_hurt' });
+    // the raised foreleg crosses the face: on that frame the paws draw in front of the head
+    Object.defineProperty(d.paws, 'layer', { get() { return this.shown === 'paws_raise' ? 3 : 1; }, set() {} });
     d.storm = false;
     d.glow = false;
     d.turn = 0;
@@ -1131,6 +1133,7 @@ function decorate(group) {
         land.ground = makeGround(s.tex.ground, PX * 64 * 56);
         land.ground.onBeforeRender = heatHaze;
         scenery.add(makeSky(null, { radius: 130, bottom: -24 }), makeHills(s.tex.dunes, { radius: 96, repeats: 20 }), land.ground);
+        scenery.add(makeSilhouette('m', { y: 6 })); // the Red Rumble on the horizon (docs/rift-plan.md)
         resetLand(Math.random() * 2 ** 32);
         if (land.plazaPending) { land.plazaPending = false; bossPlaza(); }
       })

@@ -27,7 +27,7 @@ Tremors get stronger as the zone goes on: battles 1–2 shake every 4th round, 3
 
 | # | Name | Look | HP / ATK | Gimmick | Attacks |
 |---|---|---|---|---|---|
-| 1 | **Cinder Mite** | Small round beetle with a cooled-lava shell and glowing seams | 9 / 2 | **Hardening shell**: +1 armour each round, back to 0 on a PERFECT hit | Ember Spit (dodge), Shell Bash (block) |
+| 1 | **Lava Slime** | A slime of molten rock (the Plains slime's jelly dome, glowing orange, a wisp of smoke on top); its skin cools into a dark crust with glowing cracks | 9 / 2 | **Cooling crust**: +1 armour each round, a PERFECT hit cracks it off (back to 0) | Ember Spit (dodge), Body Slam (block) |
 | 2 | **Magma Hound** | Lean black dog with lava cracks along the back and a fire tail | 12 / 3 | **Scorch**: a blocked bite still sets Miro on fire (burn 1 for 2 turns); only a dodge or a parry avoids it | Lava Bite (block/parry), Flame Rush (dodge, fast) |
 | 3 | **Fissure Worm** | Huge basalt-plated worm that lives in the cracks | 15 / 3 | Hides in a crack (can't be targeted); while hidden it **makes a small tremor** each round | Eruption (dodge, it bursts out under you), Rock Spit (block) |
 | 4 | **Ruby Sentinel** | Tall golem of red crystal with a cracked core | 22 / 4 | **Guard** in groups. Non-PERFECT hits **chip off shards** that fly back (1 damage to Miro) | Crystal Slam (block), Prism Beam (charge move: Lunge/Iaido/Skewer staggers) |
@@ -39,12 +39,12 @@ Tremors get stronger as the zone goes on: battles 1–2 shake every 4th round, 3
 
 | Tier | Group | Monsters | What it asks of you |
 |---|---|---|---|
-| 1 | Hot Sand | Cinder Mite ×2 | Perfects keep their shells soft |
+| 1 | Hot Sand | Lava Slime ×2 | Perfects keep their crusts off |
 | 1 | Lone Hound | Magma Hound | Dodge or parry, don't block |
-| 1 | Crack in the Road | Cinder Mite + Fissure Worm | Hit the mite while the worm hides |
+| 1 | Crack in the Road | Lava Slime + Fissure Worm | Hit the slime while the worm hides |
 | 2 | Hound Pack | Magma Hound ×2 (vengeful) | Wear both down, finish fast |
-| 2 | The Hum | Cinder Mite, Rumble Totem, Cinder Mite | Kill the totem before the tremors pile up |
-| 2 | Crystal Wall | Cinder Mite ×2, Ruby Sentinel (guard) | Break the guard or go around it (bow / spear / wind slash) |
+| 2 | The Hum | Lava Slime, Rumble Totem, Lava Slime | Kill the totem before the tremors pile up |
+| 2 | Crystal Wall | Lava Slime ×2, Ruby Sentinel (guard) | Break the guard or go around it (bow / spear / wind slash) |
 | 3 | Ring of Fire | Magma Hound, Rumble Totem, Magma Hound | Totem first, then survive the burns |
 | 3 | Deep Rumble | Fissure Worm, Rumble Totem, Ruby Sentinel (guard) | The hardest normal fight |
 | 3 | Night Furnace (night) | Magma Hound, Fissure Worm, Magma Hound | Burns and eruptions |
@@ -64,7 +64,7 @@ The far-background mountain of the zone. When the fight starts, it **stands up**
 **Phase 2 — Breaking the world (66–33%)**
 - The arena cracks: one of Miro's spots becomes lava for 2 turns (a "don't stand here" warning; he steps aside automatically, but dodging gets harder).
 - **Double Slam:** both fists, one after the other (block the first, dodge the second).
-- **Summon:** calls up 2 Cinder Mites or a Rumble Totem out of the cracks.
+- **Summon:** calls up 2 Lava Slimes or a Rumble Totem out of the cracks.
 
 **Phase 3 — Red Rage (33–0%)**
 - It turns bright red, every crack glows, and the screen shakes the whole time (light, pixel-snapped).

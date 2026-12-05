@@ -231,6 +231,29 @@ export function makeSky(tex, { radius = 90, bottom = -10, texel = 0.4 } = {}) {
   return m;
 }
 
+/**
+ * the red silhouette on a zone's far horizon (docs/rift-plan.md): the Red Rumble, asleep far away. size 's' | 'm' | 'l'
+ * (public/sprites/rift-silhouette-*.png). A flat picture far down -z, drawn before the hills without depth, so the
+ * hills, the trees and everything else cover its foot; `y` = where its foot is, `texel` = world units per pixel.
+ */
+export function makeSilhouette(size, { x = 12, y = 0, z = -90, texel = 0.3, opacity = 1 } = {}) {
+  const g = new THREE.Group();
+  pixelTexture(`${BASE}sprites/rift-silhouette-${size}.png`).then((tex) => {
+    const w = tex.image.width * texel, h = tex.image.height * texel;
+    // opacity < 1: a ghost in a haze (the Forest): it blends into the clear colour and draws after the trees,
+    // which still cover it by depth
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0),
+      new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5 * opacity, fog: false, depthWrite: false, transparent: opacity < 1, opacity }),
+    );
+    m.material.color = DAY.hill; // time-of-day tint, shared
+    m.position.set(x, y, z);
+    m.renderOrder = -9.7;
+    g.add(m);
+  }).catch(() => {});
+  return g;
+}
+
 /** a ring of far hills (texture repeats `repeats` times around) */
 export function makeHills(tex, { radius = 48, repeats = 9 } = {}) {
   const texel = (Math.PI * 2 * radius) / repeats / tex.image.width;

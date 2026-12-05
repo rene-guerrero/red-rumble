@@ -107,6 +107,7 @@ export function anim(ctx, dur, fn) {
 export function rootTo(ctx, to, dur, fn = ease.out, each) {
   const e = ctx.e;
   const from = e.root.position.clone();
+  if (e.inPlace) to = from; // a ranged attack from afar (bow distance): it stays on its spot
   return anim(ctx, dur, (k) => {
     e.root.position.lerpVectors(from, to, fn(k));
     if (each) each(k);
@@ -133,8 +134,11 @@ export async function recoil(ctx, gap = 2.6) {
  * opts: { dur, arc, spin, strike, color (THREE.Color), cue = true, cueColor }
  */
 export async function fire(ctx, mesh, from, to, opts) {
-  const { dur, arc = 0, spin = 0, strike, color, cue = true, cueColor } = opts;
+  const { arc = 0, spin = 0, strike, color, cue = true, cueColor } = opts;
   const e = ctx.e;
+  // fired from afar (a bow run's distance, e.inPlace): the shot flies the whole real way, so it takes longer
+  // (and its ring with it), up to x1.8
+  const dur = e.inPlace ? opts.dur * Math.min(1.8, Math.max(1, from.distanceTo(to) / 6)) : opts.dur;
   mesh.position.copy(from);
   ctx.scene.add(mesh);
   if (cue) ctx.cue(to, dur, cueColor);

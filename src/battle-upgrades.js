@@ -112,8 +112,11 @@ export const UPGRADES = [
     desc: () => 'Aimed Shot costs 1 less EP and hits harder', apply: (s) => { s.aimedCost = Math.max(1, s.aimedCost - 1); s.aimedBonus += 1; } },
   { id: 'arrowstorm', icon: 'arrowstorm', name: 'Arrow Storm', rarity: 'rare', max: 1, needs: 'volley',
     desc: () => 'Volley rains down a second time', apply: (s) => { s.volleyWaves += 1; } },
-  { id: 'barbed', icon: 'barbed', name: 'Barbed Tips', rarity: 'uncommon', max: 1, needs: 'pin',
-    desc: () => 'A PERFECT Pin holds the target 2 turns', apply: (s) => { s.pinLong = true; } },
+  { id: 'barbed', icon: 'barbed', name: 'Heavy Arrows', rarity: 'uncommon', max: 1, needs: 'knock',
+    desc: () => 'Knockback Shot knocks monsters 2 steps back', apply: (s) => { s.knockPush = 2; } },
+  // bow-only (weapon: offered only on a bow run): the distance game starts further out
+  { id: 'longrange', icon: 'focus', name: 'Eagle Eye', rarity: 'rare', max: 1, weapon: 'bow',
+    desc: () => 'Monsters start every battle 2 steps away', apply: (s) => { s.startDist = 2; } },
   // ---- end BOW ----
   // KATANA power-ups (only once you have the move)
   { id: 'flowing', icon: 'flowing', name: 'Flowing Blade', rarity: 'uncommon', max: 2, needs: 'swift',
@@ -131,8 +134,9 @@ const WEIGHT = { common: 10, uncommon: 7, rare: 4, epic: 2 };
 
 /** `moves`: the moves the hero has this run; upgrades for a move he hasn't found yet are skipped.
  *  `rarities`: only offer these (e.g. ['rare', 'epic'] after a shiny monster) */
-export function rollChoices(levels, count = 3, rng = Math.random, moves = null, zone = null, rarities = null) {
+export function rollChoices(levels, count = 3, rng = Math.random, moves = null, zone = null, rarities = null, weapon = null) {
   const pool = UPGRADES.filter((u) => (levels[u.id] || 0) < u.max && (!u.needs || !moves || moves.has(u.needs)) && (!u.zone || u.zone === zone)
+    && (!u.weapon || u.weapon === weapon)
     && (!rarities || rarities.includes(u.rarity)));
   const picks = [];
   while (picks.length < count && pool.length) {
@@ -192,8 +196,10 @@ export function baseStats() {
     aimedBonus: 0, // Aimed Shot full draw = x3.5 + this
     volleyCost: 3,
     volleyWaves: 1,
-    pinCost: 2,
-    pinLong: false,
+    leapCost: 2, // Leap Shot (every monster +1 distance)
+    knockCost: 1, // Knockback Shot
+    knockPush: 1, // steps it knocks back (Heavy Arrows: 2)
+    startDist: 1, // DISTANCE: the steps away monsters start at (Eagle Eye: 2; never more than 2)
     postHeal: 0.08, // small patch-up after each battle; real healing comes from campfires, potions, relics
     streakCap: 5,
     // KATANA

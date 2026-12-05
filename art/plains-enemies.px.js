@@ -1,5 +1,5 @@
 // Red Rumble – Plains enemies as pixel-art sprites: Dewdrop Slime, Slimelet, Buzzlet (a wasp-like
-// bee) and the Scarecrow (sprite name "haystack": burlap head, battered hat, shirt on a cross pole).
+// bee) and the Scarecrow (sprite name "haystack": burlap head, slouch hat, tattered tailcoat on one long pole).
 // Same pixel scale as the hero (32 px = 2.2 world units), the hero's dark-brown outline and the
 // Plains palette (art/plains.px.js). ONE view per enemy: three-quarter front, facing screen-LEFT
 // (towards the hero); the runtime mirrors a frame when it has to look right.
@@ -24,6 +24,8 @@ pal({
   R: "#6f2b25", r: "#96392f", q: "#b8523f",
   // scarecrow: shirt shadow/base/light · burlap shadow/base/light
   H: "#2f4a78", I: "#4a70a8", J: "#7ba0cf", X: "#94713f", x: "#c4a066", Z: "#e6d09c",
+  // scarecrow tailcoat: shadow, base, light (a faded plum-black)
+  N: "#2b2038", M: "#43354f", P: "#66557a",
   // ember eyes
   e: "#ff8a3a", E: "#ffd23f",
   // bee: stripe, yellow shade/base/light, eye glow
@@ -325,135 +327,213 @@ register("bee_sting", [12, 5], [6, 2.5], [6, 2.5], {}, { frame: "bee_sting" })
 strip("zz_bee", ["fly_0", "fly_1", "fly_2", "aim_0", "aim_1", "shot_2", "hurt"].map((n) => `bee_${n}`), BEE.W, BEE.H)
 
 // =============================================================================================
-// SCARECROW (the sprite is still called "haystack") – a straw-stuffed burlap head with a stitched face
-// under a battered hat, a patched shirt on a wooden cross pole, straw poking out at the cuffs and hem.
+// SCARECROW (the sprite is still called "haystack") – a lanky, shabby gentleman of the fields: a stitched
+// burlap-sack head under a slouched farmer's hat, a tattered dark tailcoat hung on a cross bar, stuffed
+// white work gloves, straw at collar, cuffs and hem, all perched on ONE long wooden pole (he hops on it).
 //   skew: the top leans (px, - = towards the hero) · drop: he sags on the pole (px)
 //   near / far: arm as [[elbow dx, dy], [hand dx, dy]] from the shoulder (near = screen-left, far = screen-right)
 //   his own RIGHT arm is always drawn behind the body and his LEFT arm in front, seen from the front or from behind
 //   swap: built mirrored-handed, for frames that are flipped afterwards (flipX) so the rule still holds
 //   face: false = seen from behind · hat: [dx, dy] offset · eyes: 'shut' · smear: [cx, cy, r, a0, a1]
-//   flare: the shirt hem flies out (px) · spin: [[a0, a1, cy, rx], ...] speed streaks of the whirl (180..360 = in front)
+//   flare: the coat tails fly out (px) · sway: the tails swing sideways (px)
+//   spin: [[a0, a1, cy, rx], ...] speed streaks of the whirl (180..360 = in front)
 // =============================================================================================
-const HAY = { W: 48, H: 48, GY: 36, CX: 24 }
+const HAY = { W: 64, H: 72, GY: 68, CX: 32 }
+const HAY_ROWS = 24, HAY_WAIST = 9
+// the torn hem: how many rows are missing at the bottom of each coat column (from the coat's centre line)
+const HAY_TEAR = { "-9": 6, "-8": 3, "-7": 1, "-6": 0, "-5": 2, "-4": 0, "-3": 3, "-2": 5, "-1": 8, 0: 9, 1: 8, 2: 6, 3: 3, 4: 1, 5: 0, 6: 3, 7: 1, 8: 3, 9: 6, 10: 8 }
 function scarecrow(s, o = {}) {
   const { W, H, GY, CX } = HAY
-  const { drop: d = 0, face = true, hat = [0, 0], eyes = "open", flare = 0 } = s
+  const { drop: d = 0, face = true, hat = [0, 0], eyes = "open", flare = 0, sway = 0 } = s
   const poleEnd = o.pole ?? GY
   const b = new Buf(W, H)
-  const hx = CX - 1, hy = 13 + d // head centre (he looks at the hero: a little left of the pole)
-  const shY = 21 + d, y0 = 19 + d, ROWS = 9 // shoulder row · shirt top · shirt rows
+  const hx = CX - 1, hy = 17 + d // head centre (he looks at the hero: a little left of the pole)
+  const shY = 27 + d, y0 = 25 + d // shoulder row · coat top
+  const ROWS = HAY_ROWS, WAIST = HAY_WAIST
 
-  // the pole, wedged into the ground
+  // the pole: three tones, grain nicks, a knot, a rope splice, wedged into the ground
   const pl = new Buf(W, H)
-  for (let y = 18 + d; y <= poleEnd; y++) { pl.set(CX - 1, y, "u"); pl.set(CX, y, y % 5 === 2 ? "T" : "t") }
-  if (poleEnd === GY) { pl.set(CX - 2, GY, "t"); pl.set(CX + 1, GY, "T") }
+  for (let y = y0 - 1; y <= poleEnd; y++) {
+    pl.set(CX - 1, y, y % 7 === 6 ? "t" : "u"); pl.set(CX, y, y % 7 === 3 || y % 7 === 4 ? "T" : "t"); pl.set(CX + 1, y, "T")
+  }
+  if (poleEnd === GY) {
+    pl.set(CX, GY - 5, "K"); pl.set(CX - 1, GY - 5, "t") // knot
+    pl.set(CX - 1, GY - 15, "t"); pl.set(CX - 1, GY - 14, "K"); pl.set(CX, GY - 13, "K") // a split in the wood
+    for (const y of [GY - 10, GY - 9]) { pl.set(CX - 1, y, "v"); pl.set(CX, y, y === GY - 10 ? "v" : "u"); pl.set(CX + 1, y, "u") } // splice
+    pl.set(CX - 2, GY - 9, "v")
+    pl.set(CX - 2, GY, "t"); pl.set(CX + 2, GY, "T")
+  } else { pl.set(CX, poleEnd + 1, "t"); pl.set(CX - 1, poleEnd + 1, "u") }
   b.over(pl, null)
 
-  // arms: a shirt sleeve on the cross bar, tied at the cuff, straw for a hand
+  // arms: a coat sleeve on the cross bar with the torn cloth hanging off it, tied at the cuff,
+  // a wisp of straw and a floppy stuffed glove
   const arm = (side, def, dark) => {
     const a = new Buf(W, H)
-    const sx = CX + side * 5, sy = shY
+    const sx = CX + side * 6, sy = shY
     const pts = [[sx, sy], [sx + def[0][0], sy + def[0][1]], [sx + def[1][0], sy + def[1][1]]]
-    const seg = (p, q, from, to) => {
-      const n = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) * 2)
-      for (let i = 0; i <= n; i++) {
-        const k = i / n, x = lerp(p[0], q[0], k), y = lerp(p[1], q[1], k), g = lerp(from, to, k)
-        a.disc(x, y, 1.5, (px, py) => {
-          if (g > 0.92) return py > y + 0.4 ? "Y" : "y"
-          if (g > 0.8) return py > y + 0.4 ? "T" : "t"
-          if (dark) return py < y - 0.4 ? "I" : "H"
-          return py > y + 0.4 ? "H" : py < y - 0.4 ? "J" : "I"
-        })
-      }
+    const top = dark ? "M" : "P", mid = dark ? "N" : "M"
+    const at = (g) => g < 0.5 ? [lerp(pts[0][0], pts[1][0], g * 2), lerp(pts[0][1], pts[1][1], g * 2)] : [lerp(pts[1][0], pts[2][0], g * 2 - 1), lerp(pts[1][1], pts[2][1], g * 2 - 1)]
+    // the hanging sleeve: longest near the cuff, ragged
+    for (let g = 0.3; g <= 0.76; g += 0.02) {
+      const [x, y] = at(g), xi = Math.round(x)
+      const len = Math.round(lerp(1, 5, (g - 0.3) / 0.46)) - (Math.abs(xi - sx) % 3 === 1 ? 2 : 0)
+      for (let j = 0; j < len; j++) a.set(xi, Math.round(y) + 2 + j, j === len - 1 ? "N" : mid)
     }
-    seg(pts[0], pts[1], 0, 0.5); seg(pts[1], pts[2], 0.5, 1)
+    for (let g = 0; g <= 1.0001; g += 0.02) {
+      const [x, y] = at(g), r = lerp(2.2, 1.5, g)
+      a.disc(x, y, r, (px, py) => {
+        if (g > 0.9) return py > y + 0.4 ? "Y" : "y"
+        if (g > 0.8) return py > y + 0.4 ? "u" : "v"
+        return py < y - 0.6 ? top : py > y + 0.6 ? "N" : mid
+      })
+    }
     const l = Math.hypot(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1]) || 1
     const dx = (pts[2][0] - pts[1][0]) / l, dy = (pts[2][1] - pts[1][1]) / l
-    for (const [ang, len, k] of [[-0.6, 3.4, "z"], [0, 4, "y"], [0.6, 3.4, "Y"]]) {
+    const hxp = pts[2][0], hyp = pts[2][1]
+    // straw sticking out of the cuff
+    a.line(hxp, hyp, hxp - dy * 2.6 + dx, hyp + dx * 2.6 + dy, "Y"); a.line(hxp, hyp, hxp + dy * 2.6 + dx, hyp - dx * 2.6 + dy, "z")
+    // the glove: a palm and three limp fingers
+    const gx = hxp + dx * 2.6, gy = hyp + dy * 2.6
+    for (const [ang, len, k] of [[-0.75, 4.2, "S"], [0, 4.8, dark ? "s" : "S"], [0.75, 4.2, "s"]]) {
       const c = Math.cos(ang), n = Math.sin(ang)
-      a.line(pts[2][0], pts[2][1], pts[2][0] + (dx * c - dy * n) * len, pts[2][1] + (dx * n + dy * c) * len, k)
+      a.line(gx, gy, gx + (dx * c - dy * n) * len, gy + (dx * n + dy * c) * len, k)
     }
+    a.disc(gx, gy, 1.9, (px, py) => (py > gy + 0.5 || (dark && px > gx) ? "s" : "S"))
     return a
   }
-  const nearDef = s.near || [[-5, 0], [-11, 1]], farDef = s.far || [[5, 0], [11, 1]]
+  const nearDef = s.near || [[-6, 0], [-13, 1]], farDef = s.far || [[6, 0], [13, 1]]
   // from the front his right arm is on screen-left, from behind on screen-right
   const backSide = (face ? -1 : 1) * (s.swap ? -1 : 1)
   const backArm = arm(backSide, backSide < 0 ? nearDef : farDef, true), frontArm = arm(-backSide, backSide < 0 ? farDef : nearDef, false)
   b.over(backArm, null)
 
-  // shirt: hangs off the cross bar, ragged hem, the stuffing falls out underneath
-  const sh = new Buf(W, H)
-  const gap = (x) => hash(x, 7) < 0.3
+  // tailcoat: square shoulders, nipped at the rope belt, two long tails with a vent, torn at the hem
+  const ct = new Buf(W, H)
+  const tk = (i) => (i <= WAIST ? 0 : (i - WAIST) / (ROWS - 1 - WAIST))
+  const hwAt = (i) => (i < 1 ? 5.5 : i <= 2 ? 6.5 : i <= WAIST ? lerp(6.5, 5, (i - 2) / (WAIST - 2)) : lerp(5, 8.5, Math.pow(tk(i), 0.8)) + flare * tk(i))
+  const shAt = (i) => Math.round(sway * Math.pow(tk(i), 1.5))
   for (let i = 0; i < ROWS; i++) {
-    const hw = 5.5 + (i > 4 ? (i - 4) * 0.25 : 0) + (flare * i) / (ROWS - 1)
+    const hw = hwAt(i), sft = shAt(i), vent = i > WAIST + 1 ? (i - WAIST - 1) * 0.3 - 0.4 : -1
     const x0 = Math.round(CX - hw), x1 = Math.round(CX + hw) - 1
     for (let x = x0; x <= x1; x++) {
-      if (i === ROWS - 1 && gap(x)) continue
-      const u = ((x - x0) / (x1 - x0)) * 2 - 1
-      sh.set(x, y0 + i, u > 0.4 ? "H" : u < -0.5 && i < 6 ? "J" : "I")
+      const c = x - CX, u = ((x - x0) / (x1 - x0)) * 2 - 1
+      // the tear table is stretched with the flare so the rags stay the same rags
+      const tc = Math.round((c / hw) * 8.5)
+      if (i >= ROWS - (HAY_TEAR[tc] ?? 0)) continue
+      if (Math.abs(c + 0.5) <= vent + 0.5) continue
+      let k = u > 0.45 ? "N" : u < -0.62 ? "P" : "M"
+      if (i > WAIST + 2) { // folds of the skirt
+        const fc = c / hw
+        if (Math.abs(fc + 0.42) < 0.07 || Math.abs(fc - 0.3) < 0.07) k = "N"
+        else if (Math.abs(fc + 0.56) < 0.07 && i > WAIST + 4) k = "P"
+      }
+      if (vent >= 0 && Math.abs(c + 0.5) <= vent + 1.5) k = "N" // the turned-in edges of the vent
+      // seen from the front the coat is cut away at the waist: below it only the two long tails hang,
+      // each lit on its left half and in shadow on its right
+      if (face && i > WAIST + 3) {
+        const fc = c / hw
+        k = i === WAIST + 4 ? "N" : fc < -0.8 ? "P" : fc < -0.45 ? "M" : fc < 0.15 ? "N" : fc < 0.55 ? "M" : "N"
+      }
+      ct.set(x + sft, y0 + i, k)
     }
-    if (i === ROWS - 1) for (let x = x0 + 1; x < x1; x++) {
-      const n = Math.floor(hash(x, 3) * 4), top = y0 + ROWS - (gap(x) ? 1 : 0)
-      for (let j = 0; j < n; j++) sh.set(x, top + j, j === n - 1 ? "Y" : x < CX - 1 ? "z" : "y")
-    }
+  }
+  // straw stuffing falling out under the tails
+  for (const [c, n] of [[-6, 2], [-3, 1], [5, 2]]) {
+    const i = ROWS - 1, hw = hwAt(i), x = CX + Math.round((c / 8.5) * hw) + shAt(i)
+    const tcut = HAY_TEAR[c] ?? 0
+    for (let j = 0; j < n; j++) ct.set(x, y0 + ROWS - tcut + j, j === n - 1 ? "Y" : c < 0 ? "z" : "y")
   }
   if (face) {
-    // straw ruff at the collar, a red patch and a burlap one, both stitched on
-    for (let x = hx - 3; x <= hx + 3; x++) sh.set(x, y0, (x - hx) & 1 ? "y" : "z")
-    sh.set(hx - 1, y0 + 1, "y"); sh.set(hx + 1, y0 + 1, "Y")
-    const px = CX + 1, py = y0 + 4
-    sh.rect(px, py, 4, 3, "r"); sh.rect(px, py, 4, 1, "q"); sh.rect(px + 3, py + 1, 1, 2, "R")
-    sh.set(px - 1, py + 1, "K"); sh.set(px + 1, py - 1, "K"); sh.set(px + 2, py + 3, "K")
-    sh.rect(CX - 4, y0 + 3, 2, 2, "v"); sh.set(CX - 4, y0 + 5, "K"); sh.set(CX - 2, y0 + 3, "K")
+    // the open front: an old sacking shirt between the lapels, a straw ruff at the collar
+    for (let i = 1; i <= 6; i++) {
+      const vw = 3.4 - i * 0.55
+      for (let x = hx - 4; x <= hx + 4; x++) {
+        const dd = Math.abs(x - hx)
+        if (dd <= vw) ct.set(x, y0 + i, x < hx ? "Z" : x > hx ? "X" : "x")
+        else if (dd <= vw + 1) ct.set(x, y0 + i, x < hx ? "P" : "M") // lapel
+      }
+    }
+    ct.set(hx, y0 + 3, "K"); ct.set(hx, y0 + 5, "K") // shirt stitches
+    for (let x = hx - 4; x <= hx + 4; x++) ct.set(x, y0, (x - hx) & 1 ? "y" : "z")
+    ct.set(hx - 3, y0 + 1, "y"); ct.set(hx + 3, y0 + 1, "Y"); ct.set(hx - 5, y0, "Y")
+    ct.set(hx, y0 + 7, "y") // a brass button
+    // rope belt with a knot and a dangling end
+    for (let x = CX - 5; x <= CX + 4; x++) ct.set(x, y0 + WAIST, (x & 1) ? "v" : "u")
+    ct.rect(CX - 3, y0 + WAIST, 2, 2, "v"); ct.set(CX - 2, y0 + WAIST + 1, "u"); ct.set(CX - 3, y0 + WAIST + 2, "u"); ct.set(CX - 3, y0 + WAIST + 3, "v")
+    // patches, stitched on: a red one on his left tail, a burlap one on his right
+    const s1 = shAt(15), s2 = shAt(17)
+    const px = CX + 3 + s1, py = y0 + 14
+    ct.rect(px, py, 3, 3, "r"); ct.rect(px, py, 3, 1, "q"); ct.rect(px + 2, py + 1, 1, 2, "R")
+    ct.set(px - 1, py + 1, "P"); ct.set(px + 1, py + 3, "P"); ct.set(px + 3, py, "P")
+    const bx2 = CX - 7 + s2, by2 = y0 + 16
+    ct.rect(bx2, by2, 3, 3, "x"); ct.set(bx2, by2, "Z"); ct.rect(bx2, by2 + 2, 3, 1, "X")
+    ct.set(bx2 + 3, by2 + 1, "P"); ct.set(bx2 + 1, by2 - 1, "P")
+    // a mended rip: a row of stitches up the left tail
+    for (let j = 0; j < 3; j++) ct.set(CX + 6 + shAt(21 - j * 2), y0 + 21 - j * 2, "P")
   } else {
-    // from behind: the pole runs up his back, lashed on with rope
-    for (let y = y0; y < y0 + ROWS; y++) { sh.set(CX - 1, y, "u"); sh.set(CX, y, "t") }
-    for (const y of [y0 + 2, y0 + 6]) { sh.rect(CX - 3, y, 6, 1, "v"); sh.set(CX + 2, y, "u"); sh.set(CX - 2, y + 1, "K"); sh.set(CX + 1, y + 1, "K") }
+    // from behind: yoke seam, back seam, two waist buttons, and the pole up his back lashed on with rope
+    for (let x = CX - 5; x <= CX + 4; x++) ct.set(x, y0 + 3, "N")
+    ct.set(CX - 3, y0 + WAIST, "y"); ct.set(CX + 2, y0 + WAIST, "y")
+    for (let y = y0; y < y0 + WAIST + 2; y++) { ct.set(CX - 1, y, "u"); ct.set(CX, y, "t"); ct.set(CX + 1, y, "T") }
+    for (const y of [y0 + 2, y0 + 7]) { ct.rect(CX - 3, y, 6, 1, "v"); ct.set(CX + 2, y, "u"); ct.set(CX - 2, y + 1, "u"); ct.set(CX + 1, y + 1, "u") }
+    const bx2 = CX + 4 + shAt(17), by2 = y0 + 16
+    ct.rect(bx2, by2, 3, 3, "x"); ct.set(bx2, by2, "Z"); ct.rect(bx2, by2 + 2, 3, 1, "X"); ct.set(bx2 - 1, by2 + 1, "P")
   }
-  b.over(sh, "K")
+  b.over(ct, "K")
 
-  // head: a burlap sack tied at the neck
+  // head: a burlap sack tied at the neck, with a mended patch
   const hd = new Buf(W, H)
-  for (let y = hy - 6; y <= hy + 6; y++) for (let x = hx - 6; x <= hx + 6; x++) {
-    if (((x - hx) / 5.6) ** 2 + ((y - hy) / 5.3) ** 2 > 1) continue
+  for (let y = hy - 7; y <= hy + 7; y++) for (let x = hx - 7; x <= hx + 7; x++) {
+    if (((x - hx) / 6.4) ** 2 + ((y - hy) / 6.2) ** 2 > 1) continue
     const v = (x - hx) * 0.6 + (y - hy) * 0.8
-    hd.set(x, y, v > 2.8 ? "X" : v < -3.4 ? "Z" : "x")
+    hd.set(x, y, v > 3.4 ? "X" : v < -4.2 ? "Z" : "x")
   }
-  hd.rect(hx - 2, hy + 5, 5, 1, "t"); hd.set(hx + 2, hy + 5, "T") // the neck rope
-  for (const [x, y, k] of [[-6, -2, "y"], [-6, -1, "Y"], [6, -2, "y"], [6, -1, "Y"], [7, -3, "y"]]) hd.set(hx + x, hy + y, k) // straw hair
+  hd.rect(hx - 3, hy + 6, 7, 1, "v"); hd.set(hx + 2, hy + 6, "u"); hd.set(hx + 3, hy + 6, "t") // the neck rope
+  hd.rect(hx - 2, hy + 7, 5, 1, "X") // the gathered end of the sack
+  for (const [x, y, k] of [[-7, -3, "y"], [-7, -2, "z"], [-7, -1, "Y"], [-8, -2, "y"], [7, -3, "y"], [7, -2, "Y"], [7, -1, "Y"], [8, -3, "y"], [8, -1, "Y"]]) hd.set(hx + x, hy + y, k) // straw hair
   if (face) {
-    for (let y = hy - 3; y <= hy + 3; y += 2) hd.set(hx + 4, y, "K") // side seam
+    for (let y = hy - 3; y <= hy + 3; y += 2) hd.set(hx + 5, y, "K") // side seam
+    hd.rect(hx + 2, hy + 2, 3, 3, "X"); hd.set(hx + 1, hy + 3, "K"); hd.set(hx + 3, hy + 1, "K"); hd.set(hx + 3, hy + 5, "K") // patch
     if (eyes === "shut") {
-      hd.grid(hx - 4, hy - 2, ["k.", ".k", "k."]); hd.grid(hx, hy - 2, [".k", "k.", ".k"])
+      hd.grid(hx - 5, hy - 3, ["k..", ".k.", "k.."]); hd.grid(hx, hy - 3, ["..k", ".k.", "..k"])
     } else {
-      hd.grid(hx - 4, hy - 2, ["kk", "Ek"]); hd.grid(hx, hy - 2, ["kk", "Ek"]) // two equal button holes with an ember inside
+      // two equal sewn-on buttons, an ember in each hole
+      hd.grid(hx - 5, hy - 3, ["kkk", "kEk", "kkk"]); hd.grid(hx, hy - 3, ["kkk", "kEk", "kkk"])
+      hd.set(hx - 6, hy - 4, "K"); hd.set(hx + 3, hy - 4, "K")
     }
-    // the stitched grin
-    if (eyes === "shut") hd.grid(hx - 4, hy + 1, ["k.k.k", ".k.k."])
-    else hd.grid(hx - 4, hy + 1, ["k.k.k", "kkkkk", "k.k.k"])
+    // the stitched grin, corners up
+    if (eyes === "shut") hd.grid(hx - 5, hy + 2, ["..kkk..", ".k.k.k.", "k.....k"])
+    else hd.grid(hx - 6, hy + 1, ["k.......k", ".k.k.k.k.", ".kkkkkkk.", "..k.k.k.."])
   } else {
-    for (let y = hy - 2; y <= hy + 4; y += 2) hd.set(hx, y, "K") // back seam
+    for (let y = hy - 3; y <= hy + 5; y += 2) hd.set(hx, y, "K") // back seam
+    hd.rect(hx - 4, hy + 1, 3, 3, "X"); hd.set(hx - 1, hy + 2, "K"); hd.set(hx - 3, hy, "K")
   }
   b.over(hd, "K")
 
-  // hat: battered – a squashed crown with a red band, a drooping brim with a bite out of it
+  // hat: a slouched farmer's hat – a wide floppy brim with a bite out of it, a crumpled crown
+  // that folds over to the back, a faded red band, a stitched patch
   const hatB = new Buf(W, H)
   const bx = hx + hat[0], by = hy - 6 + hat[1]
-  for (let dx = -9; dx <= 9; dx++) {
-    const y = by + Math.round(-dx * 0.13) + (dx < -7 ? 1 : 0)
-    if (dx === 6 || dx === 7) { hatB.set(bx + dx, y + 1, "T"); continue }
-    hatB.set(bx + dx, y, dx < -4 ? "v" : "u"); hatB.set(bx + dx, y + 1, dx > 4 ? "T" : "t")
+  const brimY = (dx) => by + Math.round(-dx * 0.1) + (Math.abs(dx) > 8 ? 1 : 0) + (Math.abs(dx) > 11 ? 1 : 0)
+  for (let dx = -12; dx <= 12; dx++) {
+    const y = brimY(dx)
+    if (dx === 7 || dx === 8) { hatB.set(bx + dx, y + 1, "T"); continue } // the bite
+    hatB.set(bx + dx, y, dx < -5 ? "v" : "u"); hatB.set(bx + dx, y + 1, dx > 4 ? "T" : "t")
   }
-  for (let j = 0; j < 5; j++) {
-    const wide = j < 1 ? 2.5 : j < 2 ? 3.5 : 4.5
-    for (let dx = -Math.ceil(wide); dx <= Math.floor(wide); dx++) {
-      const y = by - 5 + j + Math.round(-dx * 0.13)
-      const band = j >= 2 && j <= 3
-      hatB.set(bx + dx, y, band ? (dx < -2 ? "q" : dx > 2 ? "R" : "r") : dx < -2 ? "v" : dx > 1 ? "t" : "u")
+  hatB.set(bx - 12, brimY(-12) + 2, "t"); hatB.set(bx + 11, brimY(11) + 2, "T"); hatB.set(bx - 9, brimY(-9) + 2, "t") // frayed edge
+  const CROWN = [[3.5, 1], [4.5, 1], [5.5, 0], [5.5, 0], [5.5, 0], [5.5, 0]] // [half width, lean] from the top down
+  CROWN.forEach(([wide, lean], j) => {
+    for (let dx = -Math.ceil(wide - 0.5); dx <= Math.floor(wide); dx++) {
+      const y = by - CROWN.length + j + Math.round(-dx * 0.1)
+      if (j === 0 && (dx === 0 || dx === 1)) continue // the dent in the top
+      const band = j >= 3 && j <= 4
+      hatB.set(bx + dx + lean, y, band ? (dx < -2 ? "q" : dx > 2 ? "R" : "r") : dx < -wide + 2 ? "v" : dx > wide - 2 ? "t" : "u")
     }
-  }
-  hatB.set(bx - 1, by - 5, "t"); hatB.set(bx, by - 4, "t"); hatB.set(bx + 1, by - 4, "T") // the dent
+  })
+  hatB.set(bx + 1, by - 5, "t"); hatB.set(bx + 2, by - 5, "T"); hatB.set(bx + 4, by - 6, "T") // creases
+  hatB.rect(bx - 3, by - 6, 2, 2, "x"); hatB.set(bx - 4, by - 5, "K"); hatB.set(bx - 1, by - 6, "K") // patch
   hatB.set(bx + 3, by - 1, "T") // a hole
+  hatB.set(bx + 5, by - 7, "y"); hatB.set(bx + 6, by - 8, "z") // a straw through the crown
   b.over(hatB, "K"); b.over(frontArm, "K")
   return b
 }
@@ -473,8 +553,8 @@ function drawHay(s) {
   for (const [x, y, dx, dy] of straws) b.line(x, y, x + dx, y + dy, "y")
   b.outline("k")
   if (spin) {
-    // speed streaks round the cross bar and the hem
-    for (const [a0, a1, cy = 22, rx = 21] of spin) for (let a = a0; a <= a1; a += 1.5) {
+    // speed streaks round the cross bar and the tails
+    for (const [a0, a1, cy = 28, rx = 27] of spin) for (let a = a0; a <= a1; a += 1.2) {
       const k = (a - a0) / (a1 - a0)
       const x = Math.round(CX + Math.cos(rad(a)) * rx), y = Math.round(cy - Math.sin(rad(a)) * 3.5)
       if (b.get(x, y) === ".") b.set(x, y, k > 0.25 && k < 0.8 ? "W" : "z")
@@ -483,7 +563,7 @@ function drawHay(s) {
   if (smear) {
     // the swing's trail: a crescent drawn over the finished frame
     const [cx, cy, r, a0, a1] = smear
-    for (let a = a0; a <= a1; a += 1.5) {
+    for (let a = a0; a <= a1; a += 1.2) {
       const k = (a - a0) / (a1 - a0), c = Math.cos(rad(a)), n = -Math.sin(rad(a))
       const wide = 2.4 * Math.sin(Math.PI * Math.min(1, k * 1.15))
       for (let d = -wide; d <= wide; d += 0.5) {
@@ -497,35 +577,38 @@ function drawHay(s) {
   return b
 }
 
-// the Tumble Roll: he pulls his pole out of the ground and cartwheels. `deg` turns him (anticlockwise, he rolls left).
+// the Tumble Roll: he pulls his pole out of the ground and cartwheels, tails flying.
+// `deg` turns him (anticlockwise, he rolls left). The wheel's hub is the middle of hat-tip..pole-tip.
 function drawHayBall(deg) {
-  const { W, H } = HAY
-  const src = scarecrow({ near: [[-4, 0], [-8, 1]], far: [[4, 0], [8, 1]] }, { pole: 32 })
+  const { W, H, GY } = HAY
+  const POLE = 52, TOP = 3
+  const src = scarecrow({ near: [[-5, 0], [-10, 1]], far: [[5, 0], [10, 1]], flare: 1 }, { pole: POLE })
   const b = new Buf(W, H)
   const ca = Math.cos(rad(deg)), sa = Math.sin(rad(deg))
+  const R = (POLE + 2 - TOP) / 2, scy = TOP + R, ccy = GY + 1 - R // radius · hub in the source · hub in the cell
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const dx = x + 0.5 - 24, dy = y + 0.5 - 22.5
+    const dx = x + 0.5 - 32, dy = y + 0.5 - ccy
     const rx = dx * ca - dy * sa, ry = dx * sa + dy * ca
-    b.set(x, y, src.get(Math.floor(23.5 + rx), Math.floor(17 + ry)))
+    b.set(x, y, src.get(Math.floor(31.5 + rx), Math.floor(scy + ry)))
   }
   return b.outline("k")
 }
 
-const UP = [[-6, -6], [-8, -15]]          // an arm thrown up and back
+const UP = [[-7, -7], [-9, -17]]          // an arm thrown up and back
 const HAY_POSES = {
   idle_0: {},
-  idle_1: { drop: 1, near: [[-5, 1], [-11, 3]], far: [[5, 1], [11, 3]] },
-  lean: { skew: 4, near: [[-5, 1], [-10, 4]], far: [[5, 0], [11, -1]] },               // rocking back before the roll
-  whipA_up: { skew: 2, near: UP, far: [[5, 1], [10, 4]] },
-  whipA_down: { skew: -3, drop: 1, near: [[-6, 3], [-12, 9]], far: [[5, 0], [10, -2]], smear: [16, 20, 14, 95, 205] },
-  whipB_up: { skew: 2, near: [[-5, 1], [-10, 4]], far: [[4, -7], [0, -16]] },
-  whipB_down: { skew: -3, drop: 1, near: [[-4, 3], [-7, 8]], far: [[-9, 5], [-22, 5]], smear: [18, 20, 15, 110, 215] },
-  whirl_0: { flare: 2, near: [[-6, -1], [-12, -3]], far: [[6, 0], [12, 0]], spin: [[195, 250], [290, 345], [215, 262, 29, 11], [300, 335, 29, 11]] },
-  whirl_1: { face: false, flare: 2, near: [[-6, 0], [-12, 0]], far: [[6, -1], [12, -3]], spin: [[205, 262], [300, 350], [200, 245, 29, 11], [285, 325, 29, 11]] },
-  whirl_2: { swap: true, flipX: true, flare: 2, near: [[-6, 0], [-12, 0]], far: [[6, -1], [12, -3]], spin: [[195, 250], [290, 345], [215, 262, 29, 11], [300, 335, 29, 11]] },
-  whirl_3: { face: false, swap: true, flipX: true, flare: 2, near: [[-6, -1], [-12, -3]], far: [[6, 0], [12, 0]], spin: [[205, 262], [300, 350], [200, 245, 29, 11], [285, 325, 29, 11]] },
-  hurt: { skew: 4, drop: 1, eyes: "shut", hat: [2, -1], near: [[-5, -2], [-10, -6]], far: [[5, -2], [10, -7]],
-    straws: [[8, 10, -2, -2], [41, 8, 2, -2], [44, 20, 3, 0]] },
+  idle_1: { drop: 1, sway: 1, near: [[-6, 1], [-13, 3]], far: [[6, 1], [13, 3]] },
+  lean: { skew: 5, sway: -2, near: [[-6, 1], [-12, 5]], far: [[6, 0], [13, -1]] },               // rocking back before the roll
+  whipA_up: { skew: 3, sway: -1, near: UP, far: [[6, 1], [12, 5]] },
+  whipA_down: { skew: -4, drop: 1, sway: 2, flare: 1, near: [[-7, 4], [-14, 11]], far: [[6, 0], [12, -3]], smear: [22, 26, 17, 95, 205] },
+  whipB_up: { skew: 3, sway: -1, near: [[-6, 1], [-12, 5]], far: [[5, -8], [0, -18]] },
+  whipB_down: { skew: -4, drop: 1, sway: 2, flare: 1, near: [[-5, 4], [-8, 10]], far: [[-10, 6], [-25, 6]], smear: [25, 26, 18, 110, 215] },
+  whirl_0: { flare: 3, sway: -1, near: [[-7, -1], [-14, -3]], far: [[7, 0], [14, 0]], spin: [[195, 250], [290, 345], [215, 262, 48, 15], [300, 335, 48, 15]] },
+  whirl_1: { face: false, flare: 3, sway: 1, near: [[-7, 0], [-14, 0]], far: [[7, -1], [14, -3]], spin: [[205, 262], [300, 350], [200, 245, 48, 15], [285, 325, 48, 15]] },
+  whirl_2: { swap: true, flipX: true, flare: 3, sway: 1, near: [[-7, 0], [-14, 0]], far: [[7, -1], [14, -3]], spin: [[195, 250], [290, 345], [215, 262, 48, 15], [300, 335, 48, 15]] },
+  whirl_3: { face: false, swap: true, flipX: true, flare: 3, sway: -1, near: [[-7, -1], [-14, -3]], far: [[7, 0], [14, 0]], spin: [[205, 262], [300, 350], [200, 245, 48, 15], [285, 325, 48, 15]] },
+  hurt: { skew: 5, drop: 1, sway: -2, flare: 1, eyes: "shut", hat: [3, -2], near: [[-6, -3], [-12, -8]], far: [[6, -3], [12, -9]],
+    straws: [[12, 15, -2, -2], [54, 9, 2, -2], [58, 24, 3, 0], [22, 50, -3, 1]] },
 }
 for (const [n, s] of Object.entries(HAY_POSES)) emit(`haystack_${n}`, drawHay(s))
 const ROLL = []
@@ -540,9 +623,9 @@ strip("zz_haystack", ["idle_0", "idle_1", "lean", "whipA_up", "whipA_down", "whi
 strip("zz_haystack_roll", ROLL.map((n) => `haystack_${n}`), HAY.W, HAY.H)
 
 // a line-up on grass, next to a hero-sized bar (32 px)
-scene("zz_lineup", { w: 190, h: 60, bg: "#7cc45a" },
-  rect(4, 22, 3, 32, "k"),
-  stamp("slimelet_idle_0", 8, 36), stamp("slime_idle_0", 30, 26), stamp("bee_fly_0", 74, 8), stamp("haystack_idle_0", 108, 18), stamp("haystack_roll_1", 146, 18))
+scene("zz_lineup", { w: 236, h: 94, bg: "#7cc45a" },
+  rect(4, 56, 3, 32, "k"),
+  stamp("slimelet_idle_0", 8, 70), stamp("slime_idle_0", 30, 60), stamp("bee_fly_0", 74, 42), stamp("haystack_idle_0", 100, 18), stamp("haystack_roll_1", 166, 18))
 
 sheet("plains-enemies", ["slime_*", "slimelet_*", "bee_*", "haystack_*"], { pad: 2 })
 console.log("@@ENEMYMETA" + JSON.stringify(META))

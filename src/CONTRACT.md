@@ -68,8 +68,13 @@ export default {
   idle(e, dt),                // idle animation, called every frame while !e.busy (e.t = running time)
   attacks: [AttackDef, ...],
   chooseAttack(e, ctx),       // optional: return an AttackDef (default: weighted random)
+  fast: false,                // DISTANCE (bow runs): true = from afar it dashes all the way in and attacks the same turn
+  rooted: false,              // DISTANCE: true = never at a distance (totems, crack-bound worms, stand-ins)
 }
 ```
+Distance (only on bow runs, src/battle.js "DISTANCE"): every normal monster has `e.dist` 0..2 (bosses and
+rooted ones `null`); `e.slot` is its arena place, `e.home` that place pushed back per step. A far monster
+spends its turn walking one step closer instead of attacking, unless the picked attack is `ranged`.
 `kit` = `{ THREE, toonMat, blobShadow, addFace(group, opts) }`.
 
 Shiny monsters (engine-only, nothing to do in a zone file): about 1 in 40 normal monsters spawns shiny.
@@ -86,6 +91,7 @@ see sprite-enemy.js), so build() must create its sprites synchronously. Fields: 
                           // chargeUp(ctx) and shows ⚠. On its NEXT turn it runs run(ctx), unless the
                           // player staggered it (Cleave) in between, in which case chargeCancel(ctx) runs.
   chargeUp: async (ctx) => {}, chargeCancel: async (ctx) => {},
+  ranged: false,          // DISTANCE: true = used from any distance (spits, beams, breath, spells, teleports)
   run: async (ctx) => {},
 }
 ```

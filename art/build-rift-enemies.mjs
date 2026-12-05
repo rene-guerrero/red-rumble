@@ -1,6 +1,6 @@
 // Builds the Red Rift enemy sheet (art only; the runtime, src/zones/sprite-enemy.js, reads the json):
 //   art/rift-enemies.px.js -> public/sprites/rift-enemies.png + .json
-//        Cinder Mite, Magma Hound, Fissure Worm, Ruby Sentinel, Rumble Totem + props (ember, rock, ruby shard, prism beam)
+//        Lava Slime (sprite cindermite), Magma Hound, Fissure Worm, Ruby Sentinel, Rumble Totem + props (ember, rock, ruby shard, prism beam)
 //        { image, size, px, sprites: { <name>: { cell, anchor, pivot, anims, frames, points? } } }   (the plains-enemies layout)
 // Previews (strips, the line-up) land in art/out-rift/_preview/ (re_*).
 // Usage: node art/build-rift-enemies.mjs   (or: npm run rift-enemies)

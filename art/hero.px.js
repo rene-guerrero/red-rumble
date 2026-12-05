@@ -1003,14 +1003,18 @@ function compose(dir, s, gear = null) {
     if (swordBehind) b.over(swordArm, null)
     b.over(legs, null).over(torso, null)
     wearCape()
+    // under: the near arm comes out from under the chin (over the shirt, behind the scarf and the
+    // head), so hands raised in front of him do not cross his face
+    const nearArms = () => {
+      if (offOver) b.over(offArm, "K")
+      if (!swordBehind) b.over(swordArm, "K")
+    }
+    if (s.under) nearArms()
     b.over(scarf, "K").over(head, "K")
-    if (offOver) b.over(offArm, "K")
-    if (!swordBehind) {
-      b.over(swordArm, "K")
-      // over the shirt the lighter sleeve reads by itself: no dark halo there (it would eat the tiny torso)
-      if (D.near) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        if (b.d[y][x] === "K" && torso.d[y][x] !== "." && scarf.d[y][x] === "." && head.d[y][x] === ".") b.d[y][x] = torso.d[y][x]
-      }
+    if (!s.under) nearArms()
+    // over the shirt the lighter sleeve reads by itself: no dark halo there (it would eat the tiny torso)
+    if (s.under || (!swordBehind && D.near)) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (b.d[y][x] === "K" && torso.d[y][x] !== "." && scarf.d[y][x] === "." && head.d[y][x] === ".") b.d[y][x] = torso.d[y][x]
     }
   } else if (armsBehind) {
     if (!s.swordFront) b.over(swordArm, null)
@@ -1446,13 +1450,13 @@ const SPEAR = {
   // vault: crouch, leap with the spear overhead, turn the point down, drive it in on landing
   spear_vault_0: { e: { sword: 45, armR: [2, -2], grip: -5, bob: 2, lean: -1 }, s: { ...SP_S, armR: [3, -2], bob: 2 } },
   spear_vault_1: { e: { sword: 45, armR: [2, -6], grip: -5, legs: "tuck", scarf: 1 }, s: { sword: 45, armR: [4, -6], grip: -5, legs: [2, 2], scarf: 1 } },
-  spear_vault_2: { e: { sword: 0, armR: [2, -4], grip: -5, legs: "tuck", lean: 1, scarf: 3, ne: { armR: [2, -5] } }, s: { sword: 270, armR: [2, -8], grip: 5, legs: [2, 2], scarf: 2, low: true, n: { sword: 135, armR: [-4, -8], grip: -5 } } },
+  spear_vault_2: { e: { sword: 315, armR: [5, -7], grip: -4, under: true, legs: "tuck", lean: 1, scarf: 3, ne: { sword: 315, armR: [4, -8] } }, s: { sword: 270, armR: [2, -8], grip: 5, legs: [2, 2], scarf: 2, low: true, n: { sword: 135, armR: [-4, -8], grip: -5 } } },
   spear_vault_3: {
-    e: { sword: 315, armR: [3, -2], grip: -5, lean: 2, bob: 1, legs: "lunge", scarf: 3, smear: [26, 24, 19, 115, -35, 3, 1], low: true, ne: { sword: 0, armR: [5, -3] } },
+    e: { sword: 315, armR: [2, -1], grip: -4, under: true, lean: 2, bob: 1, legs: "lunge", scarf: 3, smear: [26, 24, 19, 115, -35, 3, 1], low: true, ne: { sword: 315, armR: [3, -4] } },
     s: { sword: 270, armR: [1, -4], grip: 5, bob: 1, scarf: 1, smear: [25, 24, 16, 120, -70, 3, 1], low: true, n: { sword: 135, armR: [-4, -4], grip: -5, smearBehind: true } },
   },
   spear_vault_4: {
-    e: { sword: 315, armR: [3, -2], grip: -5, lean: 2, bob: 1, legs: "lunge", scarf: 2, low: true, ne: { sword: 0, armR: [5, -3] } },
+    e: { sword: 315, armR: [2, -1], grip: -4, under: true, lean: 2, bob: 1, legs: "lunge", scarf: 2, low: true, ne: { sword: 315, armR: [3, -4] } },
     s: { sword: 270, armR: [1, -4], grip: 5, bob: 1, scarf: 2, low: true, n: { sword: 135, armR: [-4, -4], grip: -5 } },
   },
 
@@ -1695,3 +1699,6 @@ const wcell = (d, a, i, x, y) => clip([x, y, 44, 46], stamp(`_pv_${d}_${a}_${i}`
 const wrow = (d, a, n, y) => Array.from({ length: n }, (_, i) => wcell(d, a, i, i * 44, y))
 for (const d of DRAWN) sprite(`zz_loco_${d}`, { w: 44 * WALK_N, h: 92 }, ...wrow(d, "walk", WALK_N, 0), ...wrow(d, "run", RUN_N, 46))
 sprite("zz_walk2", { w: 44 * WALK_N, h: 138 }, ...wrow("E", "walk", WALK_N, 0), ...wrow("S", "walk", WALK_N, 46), ...wrow("E", "run", RUN_N, 92))
+// zz_vault: the vault in all six views (review only)
+sprite("zz_vault", { w: 64 * 5, h: 56 * DRAWN.length }, rect(0, 0, 64 * 5, 56 * DRAWN.length, "#6fbf5a"),
+  ...DRAWN.flatMap((d, j) => [0, 1, 2, 3, 4].map((i) => stamp(`_pv_${d}_spear_vault_${i}`, i * 64, j * 56, d === "W" || d === "NW" ? { flip: "x" } : {}))))

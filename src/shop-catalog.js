@@ -78,11 +78,17 @@ export const relicIcon = (id) => RELICS[id]?.icon || 'relic-' + id;
 /** the small tag chips for a relic's tooltip */
 export const relicTags = (id) => (RELICS[id]?.tags || []).map((g) => ` <span class="rar-chip tag tag-${g}">${t('tag.' + g).toUpperCase()}</span>`).join('');
 
+// BOW: no guard, so nothing that only pays off on a block or a parry is ever offered on a bow run
+// (power-ups, their potions and jewels, relics; relics tagged 'parry' are all skipped too)
+export const BLOCK_UPS = ['riposte', 'wall', 'thorns', 'glacier'];
+export const BLOCK_RELICS = ['mirror', 'leech', 'bark', 'glove'];
+export const isBlockItem = (kind, id) => (kind === 'relic' ? BLOCK_RELICS.includes(id) || !!RELICS[id]?.tags.includes('parry') : BLOCK_UPS.includes(id));
+
 // moves you can find for each weapon (the first two you start with)
 export const WEAPON_MOVES = {
   sword: ['slash', 'lunge', 'cleave', 'whirl', 'stance'],
   axe: ['chop', 'overhead', 'throw', 'sweep', 'warcry'],
-  bow: ['quickshot', 'aimed', 'volley', 'pin', 'focus'], // BOW
+  bow: ['quickshot', 'leap', 'aimed', 'volley', 'knock'], // BOW
   spear: ['thrust', 'vault', 'spinsweep', 'brace', 'skewer'], // SPEAR
   katana: ['swift', 'iaido', 'thousand', 'wind', 'kstance'], // KATANA
 };

@@ -9,6 +9,7 @@ const C = {
   ink: '#2b1d1a', ink2: '#3a2622', white: '#fffaf0',
   green: '#6fae4a', greenD: '#3e7a3a', greenL: '#a8d86a',
   redL: '#f08a6e', goldL: '#ffe08a',
+  sky: '#8fd8ff', skyD: '#3d8fc4',
 };
 // cells in public/ui/icons.png (16px grid), same as src/ui-icons.css
 const ICON = { warn: [3, 5], block: [5, 1], feet: [6, 3], vamp: [6, 2], fire: [1, 4], star: [6, 6], burn: [2, 4], down: [2, 6] };
@@ -92,7 +93,8 @@ export class EnemyHud {
   }
 
   /**
-   * view: { hidden, name, icons: [names before the name], burn, frac (0..1), target, elite, shiny, warn }
+   * view: { hidden, name, icons: [names before the name], burn, frac (0..1), target, elite, shiny, warn,
+   *         dist: null | [steps, max] (bow runs: a row of pips under the bar, one lit per step away) }
    * anchor: the world point the bottom of the HUD sits on (above the head)
    */
   place(e, anchor, view, camera, t, body = null) {
@@ -107,7 +109,7 @@ export class EnemyHud {
     const p = Math.min(1, Math.floor(((t - ent.t0) / 0.2) * 4) / 4);
     ent.shown = ent.from + (ent.goal - ent.from) * p;
     view = { ...view, frac: ent.shown };
-    const key = `${fontGen}|${R}|${fs}|${blink}|${view.hidden}|${view.name}|${view.icons.join(',')}|${view.burn}|${view.frac.toFixed(3)}|${view.target}|${view.elite}|${view.shiny}`;
+    const key = `${fontGen}|${R}|${fs}|${blink}|${view.hidden}|${view.name}|${view.icons.join(',')}|${view.burn}|${view.frac.toFixed(3)}|${view.target}|${view.elite}|${view.shiny}|${view.dist}`;
     if (key !== ent.key) { ent.key = key; this.draw(ent, view, R, fs, blink); }
 
     // where the plane goes: the head point pushed toward the camera (same screen spot), snapped to whole pixels
@@ -178,8 +180,11 @@ export class EnemyHud {
     const rowH = Math.max(hasIcon ? I : 0, cap + 2 * desc + 2 * ol);
     const barW = 64 * R, barH = 8 * R, bd = 2 * R, gapBar = Math.round(3 * R);
     const arrow = v.target ? Math.round(32 * R) : 0;
+    // distance pips (bow runs): [steps, max] under the bar
+    const pipW = Math.round(8 * R), pipH = Math.round(5 * R), pipGap = Math.round(3 * R), pipTop = Math.round(2 * R);
+    const pips = v.dist && !v.hidden ? pipTop + pipH + 2 * bd : 0;
     const w = Math.max(Math.round(96 * R), rowW + 2 * ol + 2) + 1 & ~1;
-    const h = rowH + gapBar + barH + 2 * bd + arrow;
+    const h = rowH + gapBar + barH + 2 * bd + pips + arrow;
 
     const c = ent.canvas;
     if (c.width !== w || c.height !== h || !ent.tex) {
@@ -231,7 +236,19 @@ export class EnemyHud {
         ctx.fillStyle = C.greenD; ctx.fillRect(bx + bd, by + bd + barH - s, fw, s);
       }
     }
-    if (arrow) icon('down', Math.round((w - arrow) / 2), 1, arrow, by + barH + 2 * bd);
+    if (pips) {
+      const [n, max] = v.dist;
+      const rowPx = max * (pipW + 2 * bd) + (max - 1) * pipGap;
+      let px = Math.round((w - rowPx) / 2);
+      const py = by + barH + 2 * bd + pipTop;
+      for (let i = 0; i < max; i++) {
+        ctx.fillStyle = C.ink; ctx.fillRect(px, py, pipW + 2 * bd, pipH + 2 * bd);
+        ctx.fillStyle = i < n ? C.sky : C.ink2; ctx.fillRect(px + bd, py + bd, pipW, pipH);
+        if (i < n) { ctx.fillStyle = C.skyD; ctx.fillRect(px + bd, py + bd + pipH - Math.round(R), pipW, Math.round(R)); }
+        px += pipW + 2 * bd + pipGap;
+      }
+    }
+    if (arrow) icon('down', Math.round((w - arrow) / 2), 1, arrow, by + barH + 2 * bd + pips);
     ent.tex.needsUpdate = true;
   }
 }

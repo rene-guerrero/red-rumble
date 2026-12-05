@@ -1,6 +1,6 @@
 // Red Rumble – Red Rift enemies as pixel-art sprites (docs/rift-plan.md, "Enemies"):
-//   Cinder Mite (round beetle, cooled-lava shell with glowing seams; a hardened shell set), Magma Hound
-//   (lean black dog, lava cracks, a fire tail), Fissure Worm (basalt-plated worm living in a glowing crack),
+//   Lava Slime (sprite `cindermite`: the Plains slime made of molten rock; a cooled-crust set), Magma Hound
+//   (the Plains wolf's body from wolf-body.px.js, black hide, lava cracks, a fire tail), Fissure Worm (basalt-plated worm living in a glowing crack),
 //   Ruby Sentinel (tall red-crystal golem, a cracked glowing core) and Rumble Totem (stacked stone heads,
 //   glowing red eyes), plus their props (ember, rock, ruby shard, prism beam).
 // Same pixel scale as the hero (32 px = 2.2 world units) and the hero's dark-brown outline.
@@ -102,114 +102,144 @@ const strip = (name, list, w, h, cols = list.length) => sprite(name, { w: w * co
   rect(0, 0, w * cols, h * Math.ceil(list.length / cols), BG), ...list.map((n, i) => stamp(n, (i % cols) * w, Math.floor(i / cols) * h)))
 
 // =============================================================================================
-// CINDER MITE – a small round beetle under a dome of cooled lava; the seams between the plates glow.
-// The HARD set (frames hard_*) is its armour gimmick: a darker, thicker, knobbly shell, seams sealed.
-//   by / dx: offset · tilt: degrees, + = front up · sq: squash · head: [dx, dy] · legs: stand | tuck |
-//   splay | reach · mouth: 0 shut, 1 glowing, 2 spitting · glow: 0..3 seam heat · hard · eyes
+// LAVA SLIME (sprite name: cindermite) – the Plains slime made of molten rock: the same jelly dome, no
+// face, the same squash and stretch and idle wobble (plains-enemies.px.js, drawSlime). An orange body with
+// a dark-red rim, yellow and white-hot spots, a wisp of smoke with an ember where the slime has its leaf
+// sprout, lava dripping into a little puddle.
+// The HARD set (frames hard_*) is its armour gimmick: the COOLED CRUST, a dark grey-black skin over the
+// slime with glowing cracks and lava showing under its edge.
+//   w, h: body size in px · skew: the top leans this many px (- = towards the hero, screen-left) · dx
+//   sway: smoke variant · drops: flying droplets [[dx, dy], ...] from the body centre · glow: 1 | 2 (hotter)
+//   hard: crusted · seam: crack width (1 thin, 2 wide: still cooling) · bud: a blob swelling on top ·
+//   vent: the top burst open · shards: crust bits flying [[dx, dy], ...] · patch: bits of crust still on
 // =============================================================================================
-const MITE = { W: 34, H: 28, GY: 25 }
-function mite(s) {
-  const { W, H, GY } = MITE
-  const { by = 0, dx = 0, tilt = 0, sq = 1, head = [0, 0], legs = "stand", mouth = 0, glow = 1, hard = false, eyes = "open", burst = false, fx } = s
+const LSL = { W: 44, H: 34, GY: 30, CX: 22 }
+const lerp = (a, b, t) => a + (b - a) * t
+// the cracks of the crust, in body coordinates: u -1 (left) .. 1 (right), t 0 (ground) .. 1 (top)
+const LSL_CRACKS = [
+  [[-0.1, 0.97], [0.12, 0.74], [-0.02, 0.56], [0.2, 0.4], [0.05, 0.2], [0.22, 0.04]],
+  [[-0.02, 0.56], [-0.34, 0.5], [-0.52, 0.3], [-0.74, 0.22]],
+  [[0.2, 0.4], [0.5, 0.46], [0.7, 0.3]],
+  [[-0.62, 0.74], [-0.42, 0.66]],
+]
+function lslime(s) {
+  const { W, H, GY } = LSL
+  const { w, h, skew = 0, dx = 0, sway = 0, drops = [], glow = 1, hard = false, seam = 1, bud = 0, vent = false, shards = [], patch = false, drip = 0, fx } = s
+  const CX = LSL.CX + dx
   const b = new Buf(W, H)
-  const rx = (hard ? 10 : 9) / Math.sqrt(sq), ry = (hard ? 9.4 : 8.4) * sq
-  const cx = 18 + dx, base = GY - 5 + by, cy = base - ry * 0.45
-  const R = (x, y) => rotP(x, y, cx, base, -tilt)
-  // ---- legs: three a side, two thin segments with a knee. Far ones first (darker, a step to the right).
-  const leg = (i, far) => {
-    const hx0 = cx - 6 + i * 5 + (far ? 2 : 0), [hx, hy] = R(hx0, base - 1)
-    let knee, ft
-    if (legs === "tuck") return
-    if (legs === "splay") { knee = [hx - 3 + i * 2, hy + 3]; ft = [hx - 5 + i * 4, hy + (i === 1 ? 6 : 5)] }
-    else if (legs === "reach") { knee = [hx + 2, hy + 1]; ft = [hx0 + 5, GY - 1] }
-    else { knee = [hx - 3 + (i === 2 ? 5 : 0), Math.min(hy + 1, GY - 3)]; ft = [hx0 - 4 + (i === 2 ? 5 : 0) + (i === 1 ? 1 : 0), GY - 1] }
-    if (legs === "stand" && tilt > 8 && i === 0) { knee = [hx - 3, hy + 1]; ft = [hx - 5, hy + 4] } // rearing: the front pair paws the air
-    const k = far ? "z" : "X"
-    b.line(hx, hy, ...knee, k); b.line(...knee, ...ft, k)
-    if (!far) { b.set(...knee, "S"); b.set(ft[0] - 1, ft[1], "X") }
+  const [kd, kb, kl] = hard ? ["z", "X", "x"] : ["O", "o", "E"]
+  const rowOf = (j) => {
+    const t = (j + 0.5) / h
+    let f = Math.sqrt(Math.max(0, 1 - Math.pow(t, 2.4)))
+    if (j === 0) f *= 0.88 // the underside tucks in
+    else if (j === 1) f *= 0.96
+    const hw = Math.max(1, Math.round((w / 2) * f))
+    const sh = Math.round(skew * t * t)
+    return [CX - hw + sh, CX + hw - 1 + sh]
   }
-  for (let i = 0; i < 3; i++) leg(i, true)
-  // ---- head + shell in one buffer, tilted together
-  let t = new Buf(W, H)
-  const hx = Math.round(cx - rx + 1 + head[0]), hy = Math.round(base - 2 + head[1])
-  t.disc(hx, hy, 3, "x")
-  tone(t, "x", hx, hy, 3, "S", "X", -0.5, 0.3)
-  const sh = new Buf(W, H)
-  sh.ellipse(cx, cy, rx, ry, "x")
-  if (hard) for (const a of [-152, -118, -82, -46]) { const [ux, uy] = dir(a); sh.disc(cx + ux * (rx - 0.2), cy + uy * (ry - 0.2), 1.5, "x") } // crust knobs
-  cut(sh, Math.round(base) + 1)
-  tone(sh, "x", cx, cy, ry, "S", "X", -0.42, 0.38)
-  fill(sh, (x, y) => (sh.d[y][x] === "S" && ((x - cx) * 0.6 + (y - cy) * 0.8) / ry < -0.78 ? "s" : null))
-  // seams: the suture along the ridge of the back, cracks running down from it between the plates
-  const arc = (t0) => [cx + t0 * rx, cy - ry * 0.5 * Math.sqrt(Math.max(0, 1 - t0 * t0)) - 0.5]
-  const suture = trace([-0.86, -0.6, -0.3, 0, 0.3, 0.6, 0.88].map(arc))
-  const cracks = [-0.42, 0.08, 0.56].map((t0, n) => { const [x, y] = arc(t0); return trace([[x, y], [x + (n === 1 ? 1 : -1), y + 2.5], [x + (n === 2 ? 2 : 0), y + 4.5], [x + (n === 0 ? -2 : 1), base]]) })
-  const ups = [-0.1, 0.42].map((t0) => { const [x, y] = arc(t0); return trace([[x, y], [x + 1, y - 2], [x + 2, y - 2.6]]) })
-  const seams = hard ? [suture] : [suture, ...cracks, ...ups]
-  const on = new Set()
-  for (const l of seams) for (const [x, y] of l) if (sh.get(x, y) !== ".") on.add(x + "," + y)
-  // each plate catches light on its top-left edge and falls into shade towards the next seam
-  for (const key of on) { const [x, y] = key.split(",").map(Number); for (const [ax, ay, k] of [[1, 0, "S"], [0, 1, "S"], [-1, 0, "X"], [0, -1, "X"]]) if (!on.has(x + ax + "," + (y + ay)) && sh.is(x + ax, y + ay, "xSX")) sh.set(x + ax, y + ay, hard ? (k === "S" ? "x" : "X") : k === "S" && sh.get(x + ax, y + ay) === "X" ? "x" : k) }
-  for (const l of seams) l.forEach(([x, y], n) => {
-    if (sh.get(x, y) === ".") return
-    if (hard) sh.set(x, y, n % 4 === 1 ? "r" : "z")
-    else sh.set(x, y, hot(glow + (n % 3 === 0 ? 1 : 0) - (l !== suture && n > l.length - 3 ? 1 : 0)))
-  })
-  if (!hard) for (const t0 of [-0.42, 0.08, 0.56]) { const [x, y] = arc(t0); sh.set(x, y, hot(glow + 2)) } // the junctions burn hottest
+  const at = (u, t) => { const j = Math.max(0, Math.min(h - 1, Math.round(t * h - 0.5))), [x0, x1] = rowOf(j); return [Math.round(lerp(x0, x1, (u + 1) / 2)), GY - j] }
+  for (let j = 0; j < h; j++) {
+    const [x0, x1] = rowOf(j), t = (j + 0.5) / h
+    for (let x = x0; x <= x1; x++) {
+      const u = x1 > x0 ? ((x - x0) / (x1 - x0)) * 2 - 1 : 0
+      const d = u * 0.62 - (t - 0.5) * 1.0
+      let k = d > 0.52 ? kd : d < (glow > 1 && !hard ? -0.3 : -0.6) ? kl : kb
+      if (j === 0) k = hard ? "O" : "r"                       // crust: the lava shows under its edge · slime: the dark-red rim
+      else if (!hard && x === x1 && k === kd) k = "r"
+      // light coming through the jelly: a bright rim low on the shadow side
+      if (!hard && k === kd && x === x1 - 1 && j >= 2 && t < 0.5) k = kb
+      b.set(x, GY - j, k)
+    }
+  }
+  const jg = Math.round(h * 0.68)
+  const [gx0, gx1] = rowOf(jg)
+  const gx = Math.round(lerp(gx0, gx1, 0.24)), gy = GY - jg
   if (hard) {
-    // sealed: a darker crust, a heavy lip round the rim, a dull sheen
-    sh.swap({ s: "S", S: "x", x: "X", X: "z" })
-    for (let x = 0; x < W; x++) { const y = Math.round(base); if (sh.d[y] && sh.d[y][x] !== ".") { sh.d[y][x] = x < cx + 3 ? "x" : "X"; if (sh.d[y - 1][x] !== ".") sh.d[y - 1][x] = x < cx - 2 ? "S" : "x"; if (sh.d[y - 2][x] !== "." && sh.d[y - 2][x] !== "r") sh.d[y - 2][x] = "z" } }
-    for (const [ax, ay] of [[-5, -4], [-4, -5], [-3, -5], [2, -5]]) if (sh.is(cx + ax, cy + ay, "xX")) sh.set(cx + ax, cy + ay, ax < 0 ? "s" : "S")
-  } else fill(sh, (x, y) => (Math.round(base) === y && sh.d[y][x] !== "." && !"eEoOr".includes(sh.d[y][x]) ? "z" : null))
-  if (burst) fill(sh, (x, y) => ("eEoOr".includes(sh.d[y][x]) ? "e" : null)) // the crust cracking open again
-  t.over(sh, "z")
-  // face: two ember eyes, a pair of bone pincers, the mouth glowing between them
-  if (eyes === "shut") { t.set(hx - 1, hy - 1, "z"); t.set(hx - 2, hy, "z") }
-  else { t.set(hx - 1, hy - 1, mouth || glow > 1 ? "e" : "E"); t.set(hx - 2, hy - 1, "o"); t.set(hx - 1, hy, "O") }
-  t.line(hx - 2, hy + 2, hx - 4, hy + 2, "w"); t.set(hx - 5, hy + 3, "v")
-  t.set(hx - 3, hy, "v"); t.set(hx - 4, hy + (mouth ? -1 : 0), "w")
-  if (mouth) { t.set(hx - 3, hy + 1, mouth > 1 ? "e" : "E"); t.set(hx - 2, hy + 1, "o") }
-  // antennae: short, swept back, ember tips
-  if (!hard) { t.line(hx, hy - 3, hx + 1, hy - 5, "z"); t.set(hx + 2, hy - 6, glow > 1 ? "E" : "o") }
-  t = rot(t, cx, base, -tilt)
-  b.over(t)
-  for (let i = 0; i < 3; i++) leg(i, false)
+    // a matte sheen on the crust, a lit top-left edge
+    b.set(gx, gy, "S"); b.set(gx + 1, gy, "S"); b.set(gx + 1, gy - 1, "s")
+    for (let j = Math.round(h * 0.55); j < h; j++) { const [x0] = rowOf(j); if (b.get(x0, GY - j) === "x") b.set(x0, GY - j, "S") }
+    // the cracks: white-hot where they are wide, dull red at their ends
+    for (const line of LSL_CRACKS) {
+      const px = trace(line.map(([u, t]) => at(u, t)))
+      px.forEach(([x, y], i) => {
+        if (b.get(x, y) === ".") return
+        const end = Math.min(i, px.length - 1 - i)
+        b.set(x, y, hot(glow + (seam > 1 ? 2 : 1) - (end < 1 ? 2 : end < 2 ? 1 : 0)))
+        if (seam > 1) for (const ax of [-1, 1]) if ("zXx".includes(b.get(x + ax, y)) && y < GY) b.set(x + ax, y, end < 1 ? "O" : "o")
+      })
+    }
+  } else {
+    // gloss: a slanted white-hot glint on the top-left, and a dot below it
+    b.set(gx, gy, "e"); b.set(gx + 1, gy, "e"); b.set(gx + 1, gy - 1, "e"); b.set(gx + 2, gy - 1, "e")
+    if (h >= 11) { b.set(gx - 1, gy + 2, "e"); b.set(gx - 2, gy + 4, "E") }
+    // two hot spots inside (the slime's bubbles)
+    const hs = (u, t) => { const [x, y] = at(u, t); b.set(x, y, "e"); if (b.get(x + 1, y) === "o") b.set(x + 1, y, "E") }
+    hs(0.24, 0.3)
+    if (h >= 12) hs(0.44, 0.52)
+    // a drip running down the flank
+    if (h >= 12) { const [x, y] = at(-0.5, 0.42 - drip * 0.14); if (b.get(x, y) === "o") { b.set(x, y, "E"); if (b.get(x, y + 1) === "o") b.set(x, y + 1, "E") } }
+    // bits of crust that have not fallen off yet
+    if (patch) for (const [u, t] of [[0.5, 0.3], [0.62, 0.36], [0.56, 0.2], [-0.5, 0.16], [-0.38, 0.1], [0.05, 0.84]]) { const [x, y] = at(u, t); b.set(x, y, "X"); b.set(x + 1, y, "x") }
+  }
+  // the puddle it drips into, at the foot of the dome
+  if (!hard) { const [x0, x1] = rowOf(0); if (drip) { b.set(x1 + 1, GY, "O"); b.set(x1 + 2, GY, "r") } else { b.set(x0 - 1, GY, "O"); b.set(x0 - 2, GY, "O"); b.set(x0 - 3, GY, "r") } }
+  // top of the dome: a blob of lava swelling (the spit charging), or burst open (the spit leaving)
+  const sx = CX + Math.round(skew), y0 = GY - h
+  if (bud) { b.disc(sx, y0 + 1 - bud * 0.5, bud, "E"); b.set(sx - 1, y0 + 1 - bud, "e"); b.set(sx, y0 + 1 - bud, "e"); b.set(sx + Math.round(bud), y0 + 1, "o") }
+  if (vent) { for (const x of [-2, -1, 0, 1]) b.set(sx + x, y0 + 1, "e"); b.set(sx - 1, y0 + 2, "E"); b.set(sx, y0 + 2, "E"); b.set(sx - 3, y0 + 1, "E"); b.set(sx + 2, y0 + 1, "E") }
+  for (const [ddx, ddy] of drops) {
+    const x = CX + ddx, y = GY - Math.round(h / 2) + ddy
+    b.set(x, y, "o"); b.set(x + 1, y, "O"); b.set(x, y - 1, "E")
+  }
+  for (const [ddx, ddy] of shards) { const x = CX + ddx, y = GY - Math.round(h / 2) + ddy; b.set(x, y, "x"); b.set(x + 1, y, "X"); b.set(x, y + 1, "X"); b.set(x + 1, y + 1, "z"); if ((ddx + ddy) & 1) b.set(x - 1, y, "S") }
   b.outline("k")
-  if (fx) fx(b, hx, hy)
+  // smoke: a thin wisp curling up from the top with an ember riding it (where the Plains slime has its sprout)
+  if (!bud && !vent) {
+    const wisp = [
+      [[0, -1, "S"], [0, -2, "s"], [1, -3, "s"], [1, -4, "L"], [0, -5, "L"], [2, -6, "E"]],
+      [[0, -1, "S"], [-1, -2, "s"], [-1, -3, "s"], [0, -4, "L"], [1, -5, "L"], [-2, -5, "E"]],
+      [[0, -1, "S"], [1, -2, "s"], [0, -3, "s"], [-1, -4, "L"], [-1, -5, "L"], [1, -6, "o"]],
+    ][sway]
+    for (const [x, y, k] of hard ? wisp.slice(0, 4) : wisp) if (b.get(sx + x, y0 + y) === ".") b.set(sx + x, y0 + y, k)
+  }
+  if (fx) fx(b, sx, y0)
   return b
 }
-const MITE_POSES = {
-  idle_0: {},
-  idle_1: { by: 1, glow: 2 },
-  // Ember Spit: rears up, the seams blaze, the mouth fills with fire ...
-  spit_0: { tilt: 16, dx: 1, glow: 3, mouth: 1, head: [0, -1], fx: (b) => sparks(b, [[6, 6], [9, 3, "o"], [27, 4, "o"]]) },
-  // ... and snaps down, spitting it out (the ember leaves here)
-  spit_1: { tilt: -7, dx: -1, glow: 1, mouth: 2, head: [-2, 1], fx: (b, hx, hy) => { sparks(b, [[hx - 5, hy - 1, "e"], [hx - 6, hy + 1, "E"], [hx - 5, hy + 3, "o"], [hx - 6, hy - 3, "o"]]) } },
-  // Shell Bash: pulls its legs and head in under the dome ...
-  bash_0: { by: 2, dx: 3, sq: 0.9, legs: "tuck", head: [3, 0], glow: 2 },
-  // ... and rams forward, shell first (the hit)
-  bash_1: { dx: -5, by: -1, tilt: -18, legs: "reach", head: [2, 0], glow: 3, fx: (b) => { for (const [x, y] of [[29, 12], [31, 16], [30, 20]]) { b.set(x, y, "o"); b.set(x + 1, y, "O"); b.set(x + 2, y, "r") } sparks(b, [[2, 14, "e"], [1, 18, "E"], [3, 21, "o"]]) } },
-  hurt: { tilt: 22, by: -2, dx: 2, legs: "splay", eyes: "shut", glow: 0, fx: (b) => ouch(b, [[4, 5], [8, 2], [2, 10]]) },
+const LSL_POSES = {
+  idle_0: { w: 24, h: 16 },
+  idle_1: { w: 25, h: 15, sway: 1, drip: 1 },
+  idle_2: { w: 26, h: 14, sway: 1, drip: 1 },
+  // Ember Spit: squashes down, a blob of lava swelling on top ...
+  spit_0: { w: 30, h: 10, bud: 2.6, glow: 2, fx: (b, sx, y0) => sparks(b, [[sx - 5, y0 - 3], [sx + 5, y0 - 4, "o"]]) },
+  // ... and springs up tall, flinging it from the top (the ember leaves here, point 'mouth')
+  spit_1: { w: 19, h: 21, skew: -3, vent: true, fx: (b, sx, y0) => sparks(b, [[sx - 4, y0 - 1, "e"], [sx - 6, y0 + 1, "E"], [sx + 3, y0 - 1, "o"], [sx - 2, y0 - 3, "o"], [sx + 1, y0 - 3, "E"]]) },
+  // Body Slam: leans back, bunched up ...
+  bash_0: { w: 26, h: 15, skew: 6, dx: 2, sway: 2, glow: 2 },
+  // ... and throws itself forward, flat out, lava splashing (the hit)
+  bash_1: { w: 30, h: 13, skew: -8, dx: -3, sway: 2, glow: 2, drops: [[-15, 2], [-14, -6], [18, 3]] },
+  hurt: { w: 27, h: 12, skew: 5, sway: 1, drops: [[-17, -5], [-13, -10], [16, -8]], fx: (b) => ouch(b, [[5, 12], [9, 8]]) },
 }
-for (const [n, s] of Object.entries(MITE_POSES)) { emit(`cindermite_${n}`, mite(s)); emit(`cindermite_hard_${n}`, mite({ ...s, hard: true, fx: n === "hurt" ? s.fx : null })) }
-// hardening: the seams flare white, then seal · softening (a PERFECT hit): the crust bursts along the seams
-emit("cindermite_harden", mite({ glow: 4, by: 1, sq: 0.95 }))
-emit("cindermite_crack", mite({ burst: true, tilt: 10, by: -1, glow: 4, fx: (b) => { for (const [x, y] of [[7, 3], [12, 1], [25, 2], [30, 6], [4, 9], [31, 12]]) { b.set(x, y, "x"); b.set(x + 1, y, "X") } sparks(b, [[16, 2, "e"], [21, 1, "E"], [28, 9, "o"]]) } }))
+for (const [n, s] of Object.entries(LSL_POSES)) { emit(`cindermite_${n}`, lslime(s)); emit(`cindermite_hard_${n}`, lslime({ ...s, hard: true, drops: n === "hurt" ? [] : s.drops })) }
+// hardening: the skin cools and crusts over, the cracks still wide and bright · softening (a PERFECT hit):
+// the crust cracks off in shards
+emit("cindermite_harden", lslime({ w: 25, h: 15, hard: true, seam: 2, glow: 2, sway: 2 }))
+emit("cindermite_crack", lslime({ w: 27, h: 14, skew: 3, glow: 2, patch: true, sway: 1,
+  shards: [[-18, -8], [-13, -14], [-4, -15], [8, -15], [16, -10], [19, -2], [-20, 1]], fx: (b, sx, y0) => sparks(b, [[sx - 8, y0 - 2, "e"], [sx + 10, y0 + 1, "E"], [sx + 2, y0 - 6, "o"]]) }))
 {
   const set = (p) => ({
-    [`idle${p && "_hard"}`]: A([`${p}idle_0`, `${p}idle_1`], 360, { loop: true }),
+    [`idle${p && "_hard"}`]: A([`${p}idle_0`, `${p}idle_1`, `${p}idle_2`, `${p}idle_1`], [320, 180, 320, 180], { loop: true }),     // the Plains slime's wobble
     [`spit${p && "_hard"}`]: A([`${p}spit_0`, `${p}spit_1`, `${p}idle_0`], [340, 160, 180], { impact: [1] }), // Ember Spit: the ember prop leaves on the impact (point 'mouth')
-    [`bash${p && "_hard"}`]: A([`${p}bash_0`, `${p}bash_1`, `${p}idle_0`], [320, 170, 200], { impact: [1] }),                      // Shell Bash
+    [`bash${p && "_hard"}`]: A([`${p}bash_0`, `${p}bash_1`, `${p}idle_0`], [320, 170, 200], { impact: [1] }),                      // Body Slam
     [`hurt${p && "_hard"}`]: A([`${p}hurt`], [320]),
   })
-  register("cindermite", [MITE.W, MITE.H], [18, foot("cindermite_idle_0")], [18, MITE.GY - 8], {
+  const mouth = [LSL.CX + LSL_POSES.spit_1.skew - 1, LSL.GY - LSL_POSES.spit_1.h - 1] // the top of the stretched dome
+  register("cindermite", [LSL.W, LSL.H], [LSL.CX, foot("cindermite_idle_0")], [LSL.CX, LSL.GY - 5], {
     ...set(""), ...set("hard_"),
-    harden: A(["idle_1", "harden", "hard_idle_0"], [120, 160, 200], { events: { 2: "hard" } }), // +armour: the shell seals
-    soften: A(["hard_hurt", "crack", "hurt"], [140, 180, 220], { events: { 1: "soft" } }),      // PERFECT hit: the crust bursts off
-  }, { points: Object.fromEntries(["spit_1", "hard_spit_1"].map((f) => [f, { mouth: [4, 19] }])) })
+    harden: A(["idle_1", "harden", "hard_idle_0"], [120, 160, 200], { events: { 2: "hard" } }), // +armour: the skin crusts over
+    soften: A(["hard_hurt", "crack", "hurt"], [140, 180, 220], { events: { 1: "soft" } }),      // PERFECT hit: the crust cracks off
+  }, { points: Object.fromEntries(["spit_1", "hard_spit_1"].map((f) => [f, { mouth }])) })
 }
-strip("re_cindermite", [...Object.keys(MITE_POSES).map((n) => `cindermite_${n}`), "cindermite_harden", "cindermite_crack", ...Object.keys(MITE_POSES).map((n) => `cindermite_hard_${n}`)], MITE.W, MITE.H, 9)
+strip("re_cindermite", [...Object.keys(LSL_POSES).map((n) => `cindermite_${n}`), "cindermite_harden", "cindermite_crack", ...Object.keys(LSL_POSES).map((n) => `cindermite_hard_${n}`)], LSL.W, LSL.H, 6)
 
 // the ember (prop): a spat gobbet of fire flying LEFT, its flame trailing right. 2 frames, anchor = the core
 function ember(f) {
@@ -826,7 +856,7 @@ const LY0 = 84
 scene("re_lineup", { w: 470, h: 94, bg: BG },
   rect(0, LY0, 470, 10, "#8f3524"),
   rect(4, LY0 - 32, 3, 32, "k"),
-  stamp("cindermite_idle_0", 10, LY0 - MITE.GY), stamp("cindermite_hard_idle_0", 44, LY0 - MITE.GY), stamp("ember_0", 30, LY0 - 34),
+  stamp("cindermite_idle_0", 4, LY0 - LSL.GY - 1), stamp("cindermite_hard_idle_0", 34, LY0 - LSL.GY - 1), stamp("ember_0", 30, LY0 - 34),
   stamp("hound_idle_0", 72, LY0 - HND.GY),
   stamp("worm_hidden_1", 140, LY0 - WRM.GY + 2), stamp("worm_idle_0", 204, LY0 - WRM.GY + 2), stamp("rock", 196, LY0 - 40),
   stamp("sentinel_idle_0", 276, LY0 - SEN.GY), stamp("sentinel_charge_2", 342, LY0 - SEN.GY), stamp("rubyshard_0", 270, LY0 - 50),

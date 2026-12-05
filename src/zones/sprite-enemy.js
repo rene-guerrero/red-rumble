@@ -32,6 +32,9 @@
 //   await sp.play('bite', { restart, speed, loop, onEvent: (name, i) => {} })
 //                                                // non-looping: resolves true at the end (it then holds the
 //                                                // last frame), false if another play()/show() replaced it
+//                                                // once the monster has fallen (e.alive false) play()/show() are
+//                                                // refused, except play(name, { death: true }) (def.death)
+//   sp.freeze()                                  // stop the running anim, hold the frame on screen
 //   sp.show('crouch')                            // hold one frame
 //   sp.flip = true                               // mirror: look screen-right
 //   sp.rot = 0.4                                 // roll in the screen plane (radians, anticlockwise) about `pivot`
@@ -252,6 +255,9 @@ export class PixelSprite {
     this.sheetName = sheet;
     this.name = name;
     this.owner = opts.owner || null;
+    /** a monster's own body (spriteEnemy / spriteLayer): once its owner has fallen (alive === false) only its
+     *  death animation plays (play(name, { death: true })), never the rest of an attack it was in the middle of */
+    this.deathLock = !!opts.deathLock;
     /** the Object3D the billboard follows; for props: add this to the scene and move it */
     this.object = opts.node || new THREE.Group();
     this.tilt = opts.tilt ?? 0.5;
@@ -352,6 +358,8 @@ export class PixelSprite {
 
   /** Start an animation. Looping ones return a resolved Promise; one-shots resolve when they end. */
   play(name, opts = {}) {
+    // its monster has fallen: only its death animation may play (opts.death), not the rest of an attack
+    if (this._dead() && !opts.death) return Promise.resolve(false);
     if (!this._def) {
       // the sheet is still loading: start as soon as it is in (a later play()/show() replaces this one)
       this._settle(false);
@@ -379,6 +387,7 @@ export class PixelSprite {
 
   /** Hold one frame (stops the running animation). */
   show(frame, flip) {
+    if (this._dead()) return this;
     this._settle(false);
     this._pending = null;
     if (!this._def) { this._pending = () => this.show(frame, flip); return this; }
@@ -388,6 +397,15 @@ export class PixelSprite {
     this.frame = frame;
     this._frameFlip = false;
     if (flip != null) this.flip = flip;
+    return this;
+  }
+
+  /** Stop the running animation and hold the frame on screen (a monster's death). */
+  freeze() {
+    this._settle(false);
+    this._pending = null;
+    this._a = null;
+    this.anim = null;
     return this;
   }
 
@@ -451,6 +469,9 @@ export class PixelSprite {
       if (this.onEvent) this.onEvent(ev, i);
     }
   }
+
+  /** the owner monster has fallen (the engine sets e.alive = false when it dies) */
+  _dead() { return this.deathLock && !!this.owner && this.owner.alive === false; }
 
   _settle(done) {
     const r = this._res;
@@ -598,7 +619,7 @@ function addCastShadow(sp, e) {
 }
 
 export function spriteEnemy(e, sheet, name, opts = {}) {
-  const sp = new PixelSprite(sheet, name, { ...opts, node: e.body, owner: e });
+  const sp = new PixelSprite(sheet, name, { ...opts, node: e.body, owner: e, deathLock: true });
   addCastShadow(sp, e);
   e.sprite = sp;
   if (!e.mats) e.mats = [];
@@ -629,7 +650,7 @@ export function spriteEnemy(e, sheet, name, opts = {}) {
  *       attach { to: sprite, point } to ride on a named point of another sprite's frame, autoHurt = false.
  */
 export function spriteLayer(e, sheet, name, opts = {}) {
-  const sp = new PixelSprite(sheet, name, { autoHurt: false, ...opts, node: e.body, owner: e });
+  const sp = new PixelSprite(sheet, name, { autoHurt: false, ...opts, node: e.body, owner: e, deathLock: true });
   if (opts.castShadow !== false) addCastShadow(sp, e);
   if (!e.mats) e.mats = [];
   e.mats.push({ color: new THREE.Color(opts.burst ?? 0xffffff), emissive: sp.flash, isSpriteFlash: true });

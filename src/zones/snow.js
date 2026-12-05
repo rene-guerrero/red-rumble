@@ -11,7 +11,7 @@
 // e.hideBar, ctx.weather('blizzard'), state.cold (frostbite, handled by the engine for zone id 'snow').
 import * as THREE from 'three';
 import { ease, lerp, squash, settle, front, chest, anim, rootTo, recoil, fire, pick, seeded } from './kit.js';
-import { PX, loadScenery, SpriteBatch, makeGround, makeSky, makeHills } from './scenery.js';
+import { PX, loadScenery, SpriteBatch, makeGround, makeSky, makeHills, makeSilhouette } from './scenery.js';
 import { loadSpriteSheet, spriteEnemy, spriteLayer, spriteProp } from './sprite-enemy.js';
 import { getDaytime, DAY } from '../daytime.js';
 
@@ -110,7 +110,7 @@ const snowpuff = {
 const BAT_Y = 3.4;
 const icebat = {
   entrance: 'fly',
-  name: 'Icicle Bat', hp: 7, atk: 3, radius: 0.5, height: 3.6, boss: false,
+  name: 'Icicle Bat', hp: 7, atk: 3, radius: 0.5, height: 3.6, boss: false, fast: true, // DISTANCE (bow): dashes all the way in and attacks in the same turn
   build(e) {
     spriteEnemy(e, SHEET, 'icebat', { burst: 0xa8dcff, shadow: 0.9 }).play('fly');
     e.high = true;
@@ -123,7 +123,7 @@ const icebat = {
   },
   attacks: [
     {
-      id: 'icicleDrop', name: 'Icicle Drop', weight: 2,
+      id: 'icicleDrop', name: 'Icicle Drop', weight: 2, ranged: true,
       // the shard over your head cracks... 1 to 3 icicles fall. No guard stops ice: DODGE.
       async run(ctx) {
         const e = ctx.e, sp = e.sprite;
@@ -147,7 +147,7 @@ const icebat = {
       },
     },
     {
-      id: 'screech', name: 'Screech', weight: 1,
+      id: 'screech', name: 'Screech', weight: 1, ranged: true,
       // a piercing shriek that frosts your shield. DODGE it – if it hits, you can't block until your turn.
       async run(ctx) {
         const e = ctx.e, sp = e.sprite;
@@ -183,7 +183,7 @@ const yeticub = {
   },
   attacks: [
     {
-      id: 'snowballBarrage', name: 'Snowball Barrage', weight: 2,
+      id: 'snowballBarrage', name: 'Snowball Barrage', weight: 2, ranged: true,
       // 3–4 snowballs with uneven gaps. Block or dodge each – just don't count the rhythm.
       async run(ctx) {
         const e = ctx.e, sp = e.sprite;
@@ -241,7 +241,7 @@ const yeticub = {
 // =================================================================================================
 const gA = (e, k) => (e.iced ? k : k + '_bare');
 const golemReform = {
-  id: 'reform', name: 'Reform', weight: 0,
+  id: 'reform', name: 'Reform', weight: 0, ranged: true,
   async run(ctx) {
     const e = ctx.e, sp = e.sprite;
     ctx.hint('Its ice armour grows back!');
@@ -356,7 +356,7 @@ const golem = {
 // bite, hurt · prop: frostpuff
 // =================================================================================================
 const wolf = {
-  name: 'Whiteout Wolf', hp: 11, atk: 3, radius: 0.8, height: 1.7, boss: false,
+  name: 'Whiteout Wolf', hp: 11, atk: 3, radius: 0.8, height: 1.9, boss: false, fast: true, // DISTANCE (bow): dashes all the way in and attacks in the same turn
   build(e) {
     spriteEnemy(e, SHEET, 'wolf', { burst: 0xdfe9f6 }).play('idle');
     e.data.turn = 0;
@@ -1140,6 +1140,7 @@ function decorate(group) {
         land.ground = makeGround(s.tex.ground, PX * 64 * 56);
         land.ground.onBeforeRender = coldHaze;
         scenery.add(makeSky(null, { radius: 130, bottom: -24 }), makeHills(s.tex.peaks, { radius: 100, repeats: 25 }), land.ground);
+        scenery.add(makeSilhouette('l', { y: 5 })); // the Red Rumble, huge on the horizon (docs/rift-plan.md)
         if (s.tex.aurora) scenery.add(makeAurora(s.tex.aurora));
         scenery.add(makeSnowfall());
         resetLand(Math.random() * 2 ** 32);

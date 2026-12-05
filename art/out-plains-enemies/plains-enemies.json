@@ -584,400 +584,400 @@
    "frame": {
     "x": 14,
     "y": 144,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_idle_1": {
    "frame": {
-    "x": 64,
+    "x": 80,
     "y": 144,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_lean": {
    "frame": {
-    "x": 114,
+    "x": 146,
     "y": 144,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_whipA_up": {
    "frame": {
-    "x": 164,
+    "x": 212,
     "y": 144,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_whipA_down": {
    "frame": {
-    "x": 214,
+    "x": 278,
     "y": 144,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_whipB_up": {
    "frame": {
-    "x": 264,
+    "x": 344,
     "y": 144,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_whipB_down": {
    "frame": {
     "x": 0,
-    "y": 194,
-    "w": 48,
-    "h": 48
+    "y": 218,
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_whirl_0": {
    "frame": {
-    "x": 50,
-    "y": 194,
-    "w": 48,
-    "h": 48
+    "x": 66,
+    "y": 218,
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_whirl_1": {
    "frame": {
-    "x": 100,
-    "y": 194,
-    "w": 48,
-    "h": 48
+    "x": 132,
+    "y": 218,
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_whirl_2": {
    "frame": {
-    "x": 150,
-    "y": 194,
-    "w": 48,
-    "h": 48
+    "x": 198,
+    "y": 218,
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_whirl_3": {
    "frame": {
-    "x": 200,
-    "y": 194,
-    "w": 48,
-    "h": 48
+    "x": 264,
+    "y": 218,
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_hurt": {
    "frame": {
-    "x": 250,
-    "y": 194,
-    "w": 48,
-    "h": 48
+    "x": 330,
+    "y": 218,
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_roll_0": {
    "frame": {
-    "x": 300,
-    "y": 194,
-    "w": 48,
-    "h": 48
+    "x": 396,
+    "y": 218,
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_roll_1": {
    "frame": {
     "x": 0,
-    "y": 244,
-    "w": 48,
-    "h": 48
+    "y": 292,
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_roll_2": {
    "frame": {
-    "x": 50,
-    "y": 244,
-    "w": 48,
-    "h": 48
+    "x": 66,
+    "y": 292,
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_roll_3": {
    "frame": {
-    "x": 100,
-    "y": 244,
-    "w": 48,
-    "h": 48
+    "x": 132,
+    "y": 292,
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_roll_4": {
    "frame": {
-    "x": 150,
-    "y": 244,
-    "w": 48,
-    "h": 48
+    "x": 198,
+    "y": 292,
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_roll_5": {
    "frame": {
-    "x": 200,
-    "y": 244,
-    "w": 48,
-    "h": 48
+    "x": 264,
+    "y": 292,
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_roll_6": {
    "frame": {
-    "x": 250,
-    "y": 244,
-    "w": 48,
-    "h": 48
+    "x": 330,
+    "y": 292,
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   },
   "haystack_roll_7": {
    "frame": {
-    "x": 300,
-    "y": 244,
-    "w": 48,
-    "h": 48
+    "x": 396,
+    "y": 292,
+    "w": 64,
+    "h": 72
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    },
    "sourceSize": {
-    "w": 48,
-    "h": 48
+    "w": 64,
+    "h": 72
    }
   }
  },
@@ -986,8 +986,8 @@
   "image": "plains-enemies.png",
   "format": "RGBA8888",
   "size": {
-   "w": 348,
-   "h": 292
+   "w": 460,
+   "h": 364
   },
   "scale": "1"
  }

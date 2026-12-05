@@ -45,9 +45,9 @@ const FX = {
   claw_a: (b) => smear(b, 12, 19, 10, 245, 150),
   claw_b: (b) => smear(b, 12, 20, 10, 110, 205),
   bite_1: (b) => {
-      const x = OX - 9, y = OY + 22
-      for (const [dx, dy] of [[-1, -3], [-3, 0], [-1, 3], [1, -4], [1, 4]]) { b.set(x + dx, y + dy, "x"); b.set(x + dx * 2 - Math.sign(dx), y + dy * 2 - Math.sign(dy), "s") }
-    },
+    const x = OX - 9, y = OY + 22
+    for (const [dx, dy] of [[-1, -3], [-3, 0], [-1, 3], [1, -4], [1, 4]]) { b.set(x + dx, y + dy, "x"); b.set(x + dx * 2 - Math.sign(dx), y + dy * 2 - Math.sign(dy), "s") }
+  },
   land: (b) => { puff(b, 6, 38); puff(b, 53, 38); b.set(OX + 3, OY + 35, "g"); b.set(OX + 56, OY + 35, "g") },
   howl_1: (b) => { for (const [x, y] of [[6, 1], [4, -2], [8, -3]]) { b.set(OX + x, OY + y, "x"); b.set(OX + x - 1, OY + y - 1, "s") } },
   hurt: (b) => { for (const [x, y] of [[4, 5], [2, 8], [5, 2]]) b.set(OX + x, OY + y, "x") },

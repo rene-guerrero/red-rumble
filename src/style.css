@@ -278,6 +278,10 @@ a { color: inherit; }
 .stat-bar.ep .fill { background: var(--gold); box-shadow: inset 0 2px 0 var(--gold-l), inset 0 -2px 0 var(--gold-d); }
 .stat-bar.ep .ticks { background: repeating-linear-gradient(to right, transparent 0 calc(var(--seg) - 2px), var(--ink) calc(var(--seg) - 2px) var(--seg)); }
 .stat-bar.ep .badge { --pi-s: 1; left: -20px; }
+/* slightly rounded bars (the outline and drop shadow follow the radius) */
+.stat-bar { border-radius: 6px; }
+.stat-bar.ep { border-radius: 4px; }
+.stat-bar .fill, .stat-bar .ticks { border-radius: inherit; }
 .pstats .gold { display: inline-flex; align-items: center; gap: 4px; color: var(--gold-l); text-shadow: var(--ol1);
   font-size: var(--fs-m); line-height: 1; --pi-s: 1; padding-top: 2px; }
 
@@ -1089,6 +1093,8 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
 #title .big-btn, #title .mid-btn { width: 248px; min-width: 0; height: 52px; padding: 4px 12px 2px; font-size: var(--fs-l);
   display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
 #title .mid-btn .pi { --pi-s: 2; }
+#title .big-btn, #title .mid-btn { white-space: nowrap; }
+html[lang="es"] #title .big-btn, html[lang="es"] #title .mid-btn { font-size: var(--fs-m); }
 /* collection detail for a monster: its portrait in a fixed box on the left, the text on the right */
 .col-mon { display: flex; gap: 12px; align-items: flex-start; }
 .col-pic { flex: none; width: 112px; height: 112px; display: flex; align-items: center; justify-content: center;
@@ -1141,3 +1147,12 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
   #collection .col-tip.shop-tip { height: 148px; }
   #collection .col-pic { width: 116px; height: 116px; }
 }
+
+/* THE END (src/battle.js theEnd): over the calm house, after the Red Rumble falls */
+.the-end { position: absolute; inset: 0; z-index: 45; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 18px; padding: 16px; background: rgba(18, 12, 16, 0.55); opacity: 0; transition: opacity 0.6s steps(6); text-align: center; pointer-events: auto; }
+.the-end.show { opacity: 1; }
+.the-end h1 { font-size: var(--fs-l); color: var(--gold-l); text-shadow: var(--ol2); letter-spacing: 2px; margin: 0; }
+.the-end .end-credits { color: #f4e6d0; text-shadow: var(--ol2); line-height: 1.7; white-space: pre-line; }
+.the-end .end-tap { color: var(--gold-l); text-shadow: var(--ol2); opacity: 0; transition: opacity 0.3s steps(3); }
+.the-end.ready .end-tap { opacity: 1; }

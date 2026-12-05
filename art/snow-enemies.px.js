@@ -1,7 +1,7 @@
 // Red Rumble – Snowpeak enemies as pixel-art sprites (docs/snow-plan.md):
 //   Snowpuff (round fluffy snow hare), Icicle Bat (pale blue bat hanging from an ice shard), Yeti Cub
 //   (small white yeti, blue face, violet mittens), Frost Golem (stone golem in a cracked ice shell) and
-//   Whiteout Wolf (white-grey wolf, frosty fur, glowing ice-blue eyes), plus their props (snowballs,
+//   Whiteout Wolf (the Plains wolf's body from wolf-body.px.js in a white winter coat, glowing ice-blue eye), plus their props (snowballs,
 //   icicle, ice-shatter burst, frost puff).
 // Same pixel scale as the hero (32 px = 2.2 world units) and the hero's dark-brown outline.
 // ONE view per enemy: three-quarter front, facing screen-LEFT (towards the hero); the runtime mirrors a

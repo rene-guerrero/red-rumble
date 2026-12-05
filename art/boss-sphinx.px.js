@@ -30,7 +30,7 @@ pal({
   O: "#c8701a", o: "#ffb02a", z: "#fff07a", W: "#ffffff", w: "#c9c6d6", // gold glow: rim, mid, core · white, its shade
   n: "#0f1638", B: "#1b2a6c", b: "#3152b0", u: "#6790e6", // lapis: deepest, deep, base, light
   D: "#74431a", Y: "#b9801f", y: "#efc23c", g: "#fff2a2", // gold: deep, shade, base, glint
-  I: "#3a0f16", i: "#a83232", // mouth
+  I: "#3a0f16", i: "#a83232", r: "#ff4530", // blood: deep, mid, burning (the cobra's eyes, the flaring eyes)
   7: "#f0d8a0", 8: "#cfa466", 9: "#9a6c3c", // sand
   V: "#221830", v: "#3e2c4e", // riddle tablet: backing, inner bevel
 })
@@ -124,11 +124,15 @@ const META = {
 //   haunch: centre · tail: path from the rump to the blade · wing: lift in degrees (- = raised)
 //   hot: the cracks flare gold (hurt)
 // ---------------------------------------------------------------------------------------------
-const BW = 140, BH = 56, GY = 52
-const SHOULDER = [46, 33] // fixed: the paws hang here
+const TP = 8 // head-room above the old 56 px cell: the lifted wing (roar, crouch) needs it
+const BW = 140, BH = 56 + TP, GY = 52 + TP
+const SHOULDER = [46, 33 + TP] // fixed: the paws hang here
+const dn = (pt) => [pt[0], pt[1] + TP] // the pose tables below are written without the head-room
 const B_ANCHOR = [64, GY + 2]
 function body(p) {
-  const { chest = [38, 34], ch = 20, back = [[50, 19], [74, 22], [96, 24]], haunch = [104, 39], hr = [16, 14], tail = [[118, 46], [127, 49], [134, 45], [133, 37]], wing = 0, hot = false, fx } = p
+  const { ch = 20, hr = [16, 14], wing = 0, hot = false, fx } = p
+  const chest = dn(p.chest || [38, 34]), back = (p.back || [[50, 19], [74, 22], [96, 24]]).map(dn), haunch = dn(p.haunch || [104, 39])
+  const tail = (p.tail || [[118, 46], [127, 49], [134, 45], [133, 37]]).map(dn)
   const b = new Buf(BW, BH)
   const [cx, cy] = chest, [hx, hy] = haunch
   // --- the tail: stone, ending in a gold blade
@@ -160,7 +164,7 @@ function body(p) {
       w.over(f, "d")
     })
     // coverts: a row of short scales under the arm, then the gold arm itself
-    for (let i = 0; i < 6; i++) { const c0 = i < 3 ? lerp(arm[2], arm[1], (i + 0.5) / 3) : lerp(arm[1], arm[0], (i - 2.5) / 3); w.over(new Clay(BW, BH).ball(c0[0] + 3, c0[1] + 2.5, 3.2, 2.6, 2).paint(new Buf(BW, BH), STONE), "x") }
+    for (let i = 0; i < 7; i++) { const c0 = i < 3 ? lerp(arm[2], arm[1], (i + 0.5) / 3) : lerp(arm[1], arm[0], (i - 2.5) / 3); w.over(new Clay(BW, BH).ball(c0[0] + 3, c0[1] + 2.5, 3.2, 2.6, 2).paint(new Buf(BW, BH), STONE), "x") }
     const a = new Clay(BW, BH).tube(arm, [2.8, 2.3, 1.7]).paint(new Buf(BW, BH), GOLD)
     w.over(a, "d")
     b.over(w)
@@ -209,7 +213,7 @@ function body(p) {
       remat(t, x, y, GOLD)
       if (i === 3) darken(t, x, y, 1, GOLD)
       if (i === 0) lighten(t, x, y, 1, GOLD)
-      if ((i === 1 || i === 2) && y % 6 < 2) t.set(x, y, i === 1 && y % 6 === 0 ? "u" : "b")
+      if ((i === 1 || i === 2) && (y - TP + 6) % 6 < 2) t.set(x, y, i === 1 && (y - TP + 6) % 6 === 0 ? "u" : "b")
     }
   }
   // --- the register: two ruled lines and a row of glyphs between girdle and haunch
@@ -263,16 +267,23 @@ for (const [n, p] of Object.entries(B_FRAMES)) { const { b, at } = body(p); emit
 //   n / f: near / far leg as [shoulder, elbow, wrist, paw centre] · up: the near paw is raised
 //   (claws are always out; `claws` is kept in the frame table for reference)
 // ---------------------------------------------------------------------------------------------
-const PW = 72, PH = 60, PP = [50, 30] // pivot = the body's shoulder
+const LP = 16 // room in front (left) of the old 72 px cell for the raised foreleg
+const PW = 72 + LP, PH = 60, PP = [50 + LP, 30] // pivot = the body's shoulder
+const fw = (pts) => pts.map(([x, y]) => [x + LP, y]) // the leg tables below are written without that room
 const PGY = PP[1] + (GY - SHOULDER[1]) // the ground line in paw coordinates
 function foreleg(b, [s, e, w, pw], far, { up = false } = {}) {
   const C = new Clay(PW, PH), sh = far ? -1 : 0
   if (far) C.tube([e, w], [4.6, 4]) // the far upper arm is hidden behind the chest
-  else { C.tube([s, e, w], [7.6, 6.2, 4.4]); C.ball(s[0], s[1] - 1, 8.6, 8.2, 8, 2); C.ball(e[0] + 1.5, e[1] - 0.5, 5.6, 5.4, 6, 1.5) }
+  else { C.tube([s, e, w], up ? [7.6, 7, 5.8] : [7.6, 6.2, 4.4]); C.ball(s[0], s[1] - 1, 8.6, 8.2, 8, 2); C.ball(e[0] + 1.5, e[1] - 0.5, 5.6, 5.4, 6, 1.5) }
   const toes = []
+  // the raised paw hangs off a bent wrist: a broad mitt turned down and forward, the toes along its
+  // lower edge. (pu = the way the paw points, pv = across it)
+  const pl = Math.hypot(pw[0] - w[0], pw[1] - w[1]) || 1, pu = [(pw[0] - w[0]) / pl, (pw[1] - w[1]) / pl], pv = [-pu[1], pu[0]]
   if (up) {
-    C.ball(pw[0], pw[1], 6.4, 7, 5, 1)
-    for (const [ox, oy] of [[-2, -6.5], [-5.5, -3], [-6, 1.5], [-4, 5.5]]) { C.ball(pw[0] + ox, pw[1] + oy, 2.5, 2.5, 2.6, 3); toes.push([pw[0] + ox, pw[1] + oy]) }
+    C.ball(w[0], w[1], 6, 6, 5.5, 0.5)                                  // the wrist knuckle, the highest point
+    C.tube([w, pw], [5.8, 7], 0.5)
+    C.ball(pw[0], pw[1], 7.8, 7.2, 6, 1)
+    for (const k of [-5.6, -1.8, 2, 5.6]) { const t0 = [pw[0] + pu[0] * 6 + pv[0] * k, pw[1] + pu[1] * 6 + pv[1] * k - Math.abs(k) * 0.25]; C.ball(t0[0], t0[1], 2.6, 2.6, 2.6, 4); toes.push(t0) }
   } else {
     C.ball(pw[0], pw[1] - 0.8, 8.4, 4.8, 5, 1)
     for (const ox of [-7, -3.2, 0.6]) { C.ball(pw[0] + ox, pw[1] + 1.3, 2.6, 2.7, 2.6, 4); toes.push([pw[0] + ox, pw[1] + 1.3]) }
@@ -304,7 +315,16 @@ function foreleg(b, [s, e, w, pw], far, { up = false } = {}) {
   // claws: bone hooks, a shaded underside
   for (const [tx, ty] of toes) {
     const x = Math.round(tx), y = Math.round(ty), c1 = far ? "S" : "c", c2 = far ? "X" : "S"
-    if (up) { for (const [ax, ay, k] of [[-3, 0, c1], [-4, 0, c1], [-5, 0, c1], [-4, 1, c2], [-5, 1, c1], [-6, 1, c1], [-6, 2, c2], [-7, 2, c1], [-7, 3, c1]]) b.set(x + ax, y + ay, k) }
+    if (up) {
+      // a long hook: leaves the toe the way the paw points, then curls straight down
+      let px = tx + pu[0] * 2.6, py = ty + pu[1] * 2.6
+      for (let i = 0; i < 7; i++) {
+        const q = i / 6, ux = pu[0] * (1 - q) - 0.3 * q, uy = pu[1] * (1 - q) + q, ul = Math.hypot(ux, uy)
+        const cx = Math.round(px), cy = Math.round(py)
+        b.set(cx, cy, c1); if (i < 4) b.set(cx + 1, cy, i < 2 ? c1 : c2)
+        px += ux / ul; py += uy / ul
+      }
+    }
     else { for (const [ax, ay, k] of [[-2, 1, c1], [-3, 1, c1], [-3, 2, c2], [-4, 2, c1], [-5, 3, c1], [-4, 3, c2]]) b.set(x + ax, y + ay, k) }
   }
 }
@@ -317,22 +337,22 @@ function paws(p) {
   b.over(nb, "d")
   b.outline("k")
   // where the legs lie over the body the outline is a soft carved line, not a hard black one
-  fill(b, (x, y) => (b.get(x, y) === "k" && y > 19 && y < PGY - 1 && ((x - 42) / 11) ** 2 + ((y - 32) / 16) ** 2 < 1 ? "d" : null))
-  fill(b, (x, y) => (b.get(x, y) === "k" && y > 22 && y < PGY - 2 && x > 46 && x < PW - 1 ? "d" : null))
+  fill(b, (x, y) => (b.get(x, y) === "k" && y > 19 && y < PGY - 1 && ((x - 42 - LP) / 11) ** 2 + ((y - 32) / 16) ** 2 < 1 ? "d" : null))
+  fill(b, (x, y) => (b.get(x, y) === "k" && y > 22 && y < PGY - 2 && x > 46 + LP && x < PW - 1 ? "d" : null))
   // nothing below the sand
   for (let y = PGY + 2; y < PH; y++) for (let x = 0; x < PW; x++) b.d[y][x] = "."
   if (fx) fx(b)
   return { b, at: { pawN: n[3].map(Math.round), pawF: f[3].map(Math.round) } }
 }
-const FAR_REST = [[54, 27], [48, 43], [34, PGY - 5], [25, PGY - 5]]
+const FAR_REST = fw([[54, 27], [48, 43], [34, PGY - 5], [25, PGY - 5]])
 const L_FRAMES = {
-  rest: { n: [PP, [45, 44], [27, PGY - 4], [16, PGY - 4]], f: FAR_REST },
+  rest: { n: fw([[50, 30], [45, 44], [27, PGY - 4], [16, PGY - 4]]), f: FAR_REST },
   // the near paw lifts high, claws out
-  raise: { n: [PP, [37, 35], [19, 20], [11, 10]], f: FAR_REST, claws: true, up: true },
+  raise: { n: fw([[50, 30], [31, 35], [6, 7], [0, 15]]), f: FAR_REST, claws: true, up: true },
   // ... and slams down: claws in the sand, the ground splits, dust in front
-  slam: { n: [PP, [43, 44], [23, PGY - 4], [12, PGY - 4]], f: FAR_REST, claws: true,
+  slam: { n: fw([[50, 30], [43, 44], [23, PGY - 4], [12, PGY - 4]]), f: FAR_REST, claws: true,
     fx: (b) => {
-      for (const [x, y, k] of [[2, PGY - 1, "8"], [1, PGY - 3, "7"], [3, PGY - 7, "7"], [5, PGY - 10, "8"], [0, PGY - 8, "8"], [2, PGY - 12, "7"], [8, PGY - 12, "9"], [0, PGY - 14, "9"]]) b.set(x, y, k)
+      for (const [x, y, k] of [[2, PGY - 1, "8"], [1, PGY - 3, "7"], [3, PGY - 7, "7"], [5, PGY - 10, "8"], [0, PGY - 8, "8"], [2, PGY - 12, "7"], [8, PGY - 12, "9"], [0, PGY - 14, "9"]]) b.set(x + LP, y, k)
     } },
 }
 META.layers.paws = { cell: [PW, PH], pivot: PP, attach: { to: "body", point: "shoulder" }, frames: {} }
@@ -342,7 +362,9 @@ for (const [n, p] of Object.entries(L_FRAMES)) { const { b, at } = paws(p); emit
 // ---------------------------------------------------------------------------------------------
 // head: a stern pharaoh's face in stone under a striped nemes headdress, the cobra on the brow,
 // a plaited false beard. The eyes are narrow slits that burn.
-//   tilt: shear (+ = leans back) · dy: face drops (bow) · mouth: shut | roar · eyes: open | glow | shut
+//   tilt: shear (+ = leans back) · dy: face drops (bow) · eyes: open | flare | shut
+//   The mouth never opens: the roar and the breath are told by the eyes, which flare white-hot in a
+//   blood-red blaze (flare).
 //   set: normal | glow | storm (phase 2) · flick: 0 | 1 (storm sand flicker)
 // ---------------------------------------------------------------------------------------------
 const HW = 56, HH = 56, HP = [30, 45] // pivot = base of the neck (neck, lappets and beard overlap the chest)
@@ -369,23 +391,9 @@ const FACE = EL.G("face", `
   ..sSSSSssXXxx.....
   ...sSssXXXxx......
   ....XXXXxx........`)
-// the roaring lower face: replaces the rows from the upper lip down (the jaw drops 3 px)
-const FACE_ROAR = EL.G("face_roar", `
-  .xXsssXXXsssXXxxx.
-  ..dWWIWIWWIdXXxxx.
-  ..dWIIIIIWIdXxxx..
-  ..dIIIIIIIIdXxx...
-  ..dIIiiiIIIdXxx...
-  ..dIWiiIWIdXxxx...
-  ..XsSSSSsXXxxx....
-  ..sSSSSSsXXxx.....
-  ..sSSSSssXXxx.....
-  ...sSssXXXxx......
-  ....XXXXxx........`)
-const ROAR_ROW = 11
 function head(p, set, flick = 0) {
-  const { tilt = 0, dy = 0, mouth = "shut", eyes = "open", fx } = p
-  const glow = set !== "normal" && eyes !== "shut", storm = set === "storm", roar = mouth === "roar"
+  const { tilt = 0, dy = 0, eyes = "open", fx } = p
+  const flare = eyes === "flare", glow = set !== "normal" && eyes !== "shut" && !flare, storm = set === "storm"
   let b = new Buf(HW, HH)
   // nemes stripes: 2 px lapis / 2 px gold, bowed round the head; mode: 0 lit · 1 in shade
   const stripes = (bb, mode) => fill(bb, (x, y) => {
@@ -420,7 +428,7 @@ function head(p, set, flick = 0) {
   b.over(neck, "d")
   // the face
   const face = new Buf(HW, HH)
-  const rowsF = roar ? [...FACE.slice(0, ROAR_ROW), ...FACE_ROAR] : FACE
+  const rowsF = FACE
   face.grid(FX, FY, rowsF)
   // ear, set against the hood
   face.grid(28, 21, ["sS.", "SsX", "sxX", "SxX", "sXx", ".Xx"])
@@ -465,6 +473,7 @@ function head(p, set, flick = 0) {
   fill(b, (x, y) => {
     const k = b.get(x, y); if (k !== "E" && k !== "e") return null
     if (eyes === "shut") return "x"
+    if (flare) return k === "E" ? (x === FX + 10 || x === FX + 13 ? "z" : "W") : "W"
     if (glow) return k === "E" ? (x === FX + 10 || x === FX + 13 ? "z" : "W") : x === FX + 3 ? "z" : "W"
     return k === "E" ? (x === FX + 11 ? "z" : x === FX + 12 ? "o" : "O") : x === FX + 3 ? "O" : "o"
   })
@@ -473,7 +482,13 @@ function head(p, set, flick = 0) {
     for (const [x, y] of [[FX + 9, FY + 4], [FX + 14, FY + 4], [FX + 10, FY + 5], [FX + 11, FY + 5], [FX + 12, FY + 5], [FX + 13, FY + 5], [FX + 11, FY + 3], [FX + 12, FY + 3], [FX + 2, FY + 4], [FX + 3, FY + 5], [FX + 4, FY + 5]]) b.set(x, y, "o")
     for (const [x, y] of [[FX + 13, FY + 3], [FX + 10, FY + 3], [FX + 3, FY + 3]]) b.set(x, y, "O")
   }
-  if (roar && storm) fill(b, (x, y) => (b.get(x, y) === "I" ? "O" : b.get(x, y) === "i" ? "z" : null)) // the storm burns in its throat
+  if (flare) {
+    // the blaze: burning red fills the sockets, a darker red halo stains the brow and the cheek
+    const hot = [[FX + 9, FY + 4], [FX + 14, FY + 4], [FX + 10, FY + 5], [FX + 11, FY + 5], [FX + 12, FY + 5], [FX + 13, FY + 5], [FX + 10, FY + 3], [FX + 11, FY + 3], [FX + 12, FY + 3], [FX + 13, FY + 3], [FX + 2, FY + 4], [FX + 5, FY + 4], [FX + 3, FY + 5], [FX + 4, FY + 5], [FX + 3, FY + 3], [FX + 4, FY + 3]]
+    const halo = [[FX + 8, FY + 4], [FX + 15, FY + 4], [FX + 9, FY + 5], [FX + 14, FY + 5], [FX + 11, FY + 6], [FX + 12, FY + 6], [FX + 9, FY + 3], [FX + 14, FY + 3], [FX + 11, FY + 2], [FX + 12, FY + 2], [FX + 1, FY + 4], [FX + 2, FY + 5], [FX + 5, FY + 5], [FX + 3, FY + 6], [FX + 2, FY + 3], [FX + 5, FY + 3], [FX + 3, FY + 2]]
+    for (const [x, y] of halo) if (b.is(x, y, STONE)) b.set(x, y, "i")
+    for (const [x, y] of hot) b.set(x, y, "r")
+  }
   // weathering: a chipped hood and one old fissure in phase 1; in phase 2 the face splits open
   const C1 = [[FX + 15, FY - 1], [FX + 14, FY + 2], [FX + 15, FY + 6], [FX + 13, FY + 9], [FX + 14, FY + 12]]
   if (!storm) {
@@ -503,13 +518,18 @@ function head(p, set, flick = 0) {
     const x = Math.round(27 + dx * R), y = Math.round(24 + DROP + dy + dy2 * R * 0.72)
     if (b.get(x, y) === ".") { b.set(x, y, i % 2 ? "7" : "8"); if (i % 3 === flick && b.get(x + (dy2 > 0 ? -1 : 1), y) === ".") b.set(x + (dy2 > 0 ? -1 : 1), y, "7") }
   }
+  // flare: the blaze licks up off both eyes
+  if (flare) {
+    const [nx, ny] = sh(eyeN), [fx2, fy] = sh(eyeF)
+    for (const [x, y, k] of [[nx + 4, ny - 1, "z"], [nx + 5, ny - 2, "r"], [nx + 6, ny - 3, "r"], [nx + 7, ny - 4, "i"], [nx + 1, ny - 3, "r"], [nx + 1, ny - 4, "i"], [fx2 - 3, fy - 1, "z"], [fx2 - 4, fy - 2, "r"], [fx2 - 5, fy - 3, "i"], [fx2, fy - 3, "r"]]) b.set(x, y, k)
+  }
   if (fx) fx(b)
-  return { b, at: { mouth: sh([FX + 4, FY + (roar ? 14 : 12)]), eyeN: sh(eyeN), eyeF: sh(eyeF), crown: sh([27, 5]), riddle: sh([27, 2]) } }
+  return { b, at: { mouth: sh([FX + 4, FY + 12]), eyeN: sh(eyeN), eyeF: sh(eyeF), crown: sh([27, 5]), riddle: sh([27, 2]) } }
 }
 const H_POSES = {
   idle: {},
-  roar: { tilt: 0.1, dy: -1, mouth: "roar" },
-  hurt: { tilt: 0.18, dy: 1, eyes: "shut", mouth: "roar" },
+  roar: { tilt: 0.1, dy: -1, eyes: "flare" },
+  hurt: { tilt: 0.18, dy: 1, eyes: "shut" },
 }
 const H_LIST = [
   ["head_idle", "idle", "normal"], ["head_roar", "roar", "normal"], ["head_hurt", "hurt", "normal"],
@@ -658,7 +678,7 @@ function breath(f) {
     b.disc(mx - dx, my + dy, i % 3 ? 1 : 1.5, i % 2 ? "x" : "9")
   }
   // the far end puffs out
-  for (let i = 0; i < 5; i++) { const y = my - 14 + i * 7 + (f % 2), x = 3 + (i % 2) * 2 + f; b.disc(x, y, 2.4, "8"); b.disc(x - 0.5, y - 0.5, 1.3, "7") }
+  for (let i = 0; i < 7; i++) { const y = my - 14 + i * 7 + (f % 2), x = 3 + (i % 2) * 2 + f; b.disc(x, y, 2.4, "8"); b.disc(x - 0.5, y - 0.5, 1.3, "7") }
   // a dark, broken rim so the cone reads on sand
   const rim = []
   for (let y = 0; y < BRH; y++) for (let x = 0; x < BRW; x++) if (b.get(x, y) === "." && (x + y) % 2 === 0 && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ax, ay]) => b.get(x + ax, y + ay) !== ".")) rim.push([x, y])
@@ -756,17 +776,15 @@ sprite("sphinx_contact_props", { w: 260, h: 80 }, rect(0, 0, 260, 80, BG),
 // the Sphinx at (x, y) = top-left of the body cell
 function mock(x, y, bodyF, pawsF, headF) {
   const at = META.layers.body.frames[bodyF]
-  return [
-    stamp(bodyF, x, y),
-    stamp(pawsF, x + at.shoulder[0] - PP[0], y + at.shoulder[1] - PP[1]),
-    stamp(headF, x + at.neck[0] - HP[0], y + at.neck[1] - HP[1]),
-  ]
+  const paw = stamp(pawsF, x + at.shoulder[0] - PP[0], y + at.shoulder[1] - PP[1]), hd = stamp(headF, x + at.neck[0] - HP[0], y + at.neck[1] - HP[1])
+  // the raised foreleg crosses the face: the runtime draws paws_raise in front of the head
+  return pawsF === "paws_raise" ? [stamp(bodyF, x, y), hd, paw] : [stamp(bodyF, x, y), paw, hd]
 }
 const riddleAt = (x, y, bodyF, headF) => {
   const at = META.layers.body.frames[bodyF], r = META.layers.head.frames[headF].riddle
   return [x + at.neck[0] - HP[0] + r[0], y + at.neck[1] - HP[1] + r[1]]
 }
-const MH = 120, TOP = 52 // y of the body cell in the mock-ups
+const MH = 120, TOP = 52 - TP // y of the body cell in the mock-ups
 const bar = (x) => rect(x, TOP + GY - 31, 3, 32, "k") // the hero's height
 const ground = rect(0, TOP + GY + 1, 600, MH - TOP - GY - 1, "#cfa466")
 {

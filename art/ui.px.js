@@ -720,6 +720,27 @@ ic("zone-snow", `
 ic("zone-volcano", rect(0, 0, 14, 14, "V"), poly([0, 14, 5, 4, 9, 4, 14, 14], "D"), poly([8, 4, 9, 4, 14, 14, 11, 14], "n"),
   rect(5, 4, 4, 1, "o"), rect(6, 5, 2, 3, "o"), px(7, 8, "o"), px(6, 5, "y"), px(7, 6, "y"),
   rect(6, 1, 2, 2, "y"), px(4, 2, "o"), px(10, 1, "o"), px(8, 0, "r"), px(5, 0, "r"), rect(0, 13, 14, 1, "R"), px(3, 12, "o"))
+// The Red Rift: ash sky, the red titan on the horizon with two faint eyes, basalt pillars, torn red rock and glowing cracks
+ic("zone-rift", (c) => {
+  const K = { a: "#3a2a32", A: "#54404a", s: "#8a4440", h: "#b85a38", T: "#4e141c", e: "l",
+    r: "#b8463a", R: "R", d: "#5e1c22", o: "o", y: "y", P: "#241a20", p: "#4a3c48" }
+  const rows = [
+    "aaaaaaaaaaaaaa",
+    "aAAaaaaaaaAAaa",
+    "AAAAaaTTTaaAAA",
+    "sppssTTTTTssss",
+    "spPssTeTeTssss",
+    "spPsTTTTTTTsss",
+    "hpPTTTTTTTTpPh",
+    "rpPrrrrorrrpPr",
+    "rpPrrroyrrrpPR",
+    "rpPRroyorrrpPR",
+    "rRRrryorrrrRRr",
+    "rroooyrroorrrr",
+    "royRrrrRryoorr",
+    "dddddddddddddd"]
+  rows.forEach((row, y) => [...row].forEach((ch, x) => c.px(x, y, K[ch])))
+})
 
 // ---------------------------------------------------------------- shop (the nomad seller)
 ic("coin", `
@@ -3220,6 +3241,8 @@ scene("contact-build-relics", { w: 6 * 18 + 2, h: 2 * 18 + 2, bg: "c" }, rect(0,
     .map((n, j) => stamp(n, 2 + j * 18, 2 + row * 18))))
 scene("contact-snow-events", { w: 4 * 50 + 2, h: 52, bg: "c" }, rect(102, 0, 100, 52, "D"),
   ...["hotspring", "frozen", "monastery", "icecave"].map((n, j) => stamp("ev-" + n, 2 + j * 50, 2)))
+scene("contact-zones", { w: 6 * 18 + 2, h: 20, bg: "c" },
+  ...["zone-plains", "zone-forest", "zone-desert", "zone-snow", "zone-rift", "zone-volcano"].map((n, j) => stamp(n, 2 + j * 18, 2)))
 
 // ---------------------------------------------------------------- 9-slice frames (12x12; slice 3 3 5 3)
 function frame9(name, f, hi, sh, bev, ol = "k") {

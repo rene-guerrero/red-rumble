@@ -22,7 +22,7 @@ export const ADMIN_DEATH = ADMIN && ['shatter', 'dissolve'].includes(PARAMS.get(
 export const WEAPONS = [
   { id: 'sword', icon: 'sword', name: 'Sword', desc: 'Balanced and quick.', ready: true },
   { id: 'axe', icon: 'axe', name: 'Axe', desc: 'Slow and heavy.', ready: true, unlock: 'Defeat the Plains boss' },
-  { id: 'bow', icon: 'bow', name: 'Bow', desc: 'Strikes from afar.', ready: true, unlock: 'Defeat the Forest boss' },
+  { id: 'bow', icon: 'bow', name: 'Bow', desc: 'Keeps monsters at a distance. No blocking: dodge only.', ready: true, unlock: 'Defeat the Forest boss' },
   { id: 'katana', icon: 'katana', name: 'Katana', desc: 'Fast and precise.', ready: true, unlock: 'Defeat the Desert boss' },
   { id: 'spear', icon: 'spear', name: 'Spear', desc: 'Long reach.', ready: true, unlock: 'Defeat the Snowpeak boss' },
 ];
@@ -32,8 +32,8 @@ export const ZONES = [
   { id: 'forest', name: 'Whisper Forest', icon: 'zone-forest', desc: 'Deep woods where the night bites back.', requires: 'plains' },
   { id: 'desert', name: 'Sunscorch Desert', icon: 'zone-desert', desc: 'Endless dunes, mirages and venom.', requires: 'forest' },
   { id: 'snow', name: 'Snowpeak', icon: 'zone-snow', desc: 'A frozen pass where the cold bites.', requires: 'desert' },
-  // the last zone: the run travels on into it from Snowpeak (src/battle.js zoneCleared). TODO icon: 'zone-rift'
-  { id: 'rift', name: 'The Red Rift', icon: 'zone-volcano', desc: 'Torn red rock and glowing cracks. Something huge is waking.', requires: 'snow' },
+  // the last zone: the run travels on into it from Snowpeak (src/battle.js zoneCleared).
+  { id: 'rift', name: 'The Red Rift', icon: 'zone-rift', desc: 'Torn red rock and glowing cracks. Something huge is waking.', requires: 'snow' },
 ];
 
 // names/descriptions follow the language setting (Spanish lives in i18n.js)

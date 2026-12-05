@@ -123,15 +123,25 @@ const META = {
 const BW = 124, BH = 72, GY = 69
 const B_ANCHOR = [70, GY + 1]
 const TAILPT = [113, 60] // fixed: the tail root
+const HIDE_Y = 50 // below this line the tube (the ground coil) is behind the crag
+// the crag's silhouette: a steep icy tooth; the right side is a sheer face the ground coil comes out from behind
+const CRAG = [[44, GY], [47, 62], [50, 55], [55, 46], [58, 44], [61, 37], [66, 31], [70, 26], [75, 19], [80, 12], [84, 8], [88, 3], [91, 6], [93, 11], [96, 14], [98, 22], [100, 28], [102, 38], [101, 50], [102, 60], [101, GY]]
+const LEDGES = [[51, 57, 66, 55], [80, 56, 97, 58]] // snowy shelves
 function crag(b) {
   const c = new Buf(BW, BH)
   const peak = [88, 3]
-  c.poly([[44, GY], [50, 54], [56, 44], [62, 36], [70, 26], [76, 18], [82, 10], peak, [92, 7], [96, 15], [100, 25], [104, 37], [108, 50], [112, GY]], "S")
-  c.poly([[96, GY], [100, 50], [105, 46], [114, 58], [118, GY]], "S") // a shoulder of rock behind on the right
-  // two faces: lit left of the ridge, shaded right of it
-  fill(c, (x, y) => { if (c.get(x, y) !== "S") return null; const rx = peak[0] + (y - peak[1]) * -0.22; return x < rx ? "s" : x > rx + 12 + (y - peak[1]) * 0.25 ? "x" : null })
-  // strata ledges and cracks
-  for (const [a, d] of [[[62, 36], [74, 33]], [[54, 50], [68, 47]], [[90, 24], [100, 27]], [[92, 44], [104, 46]], [[87, 8], [89, 20]], [[78, 36], [80, 52]]]) c.line(...a, ...d, "X")
+  c.poly(CRAG, "S")
+  // three planes: the lit left face, a narrow facet right of the ridge, the shaded right face
+  fill(c, (x, y) => { if (c.get(x, y) !== "S") return null; const rx = peak[0] - (y - peak[1]) * 0.2; return x < rx ? "s" : x > rx + 6 + (y - peak[1]) * 0.12 ? "x" : null })
+  // rock strata: broken bands, each plane with its own dip
+  fill(c, (x, y) => {
+    const i = "sSx".indexOf(c.get(x, y)); if (i < 0) return null
+    const t = i === 0 ? y - x * 0.18 : i === 1 ? y + x * 0.12 : y + x * 0.5
+    if ((((t % 6) + 6) % 6) >= 1) return null
+    return hash(Math.floor(x / 7), Math.floor(t / 6) + i * 7) > 0.25 ? "SxX"[i] : null
+  })
+  // cracks running down from the shelves
+  for (const pts of [[[76, 50], [78, 55], [77, 60], [79, 66]], [[59, 56], [61, 61], [60, 66]], [[93, 49], [95, 54], [94, 58]], [[87, 8], [88, 14], [87, 20]], [[70, 30], [72, 36]]]) for (let i = 0; i + 1 < pts.length; i++) c.line(...pts[i], ...pts[i + 1], "X")
   // snow caps: on every rock pixel with open sky right above it (2 deep), heavier on the lit face
   const snow = []
   for (let y = 1; y < BH; y++) for (let x = 0; x < BW; x++) {
@@ -140,16 +150,31 @@ function crag(b) {
     else if (c.get(x, y - 2) === "." && c.get(x, y) !== "x") snow.push([x, y, "w"])
   }
   for (const [x, y, k] of snow) c.set(x, y, k)
-  for (const [a, d] of [[[62, 35], [73, 32]], [[90, 23], [99, 26]], [[54, 49], [67, 46]]]) c.line(a[0], a[1] - 1, d[0], d[1] - 1, "w") // snow on the ledges
+  // shelves: an overhang shadow, a drift of snow lying on it, icicles hanging off its edge
+  for (const [x0, y0, x1, y1] of LEDGES) {
+    const ly = (x) => Math.round(y0 + ((y1 - y0) * (x - x0)) / (x1 - x0))
+    for (let x = x0; x <= x1; x++) {
+      const y = ly(x), end = Math.min(x - x0, x1 - x)
+      c.set(x, y + 1, "X"); if (end > 1) c.set(x, y + 2, "X"); if (end > 3 && c.get(x, y + 3) !== "X") c.set(x, y + 3, c.get(x, y + 3) === "s" ? "S" : "x")
+      c.set(x, y, end < 1 ? "v" : "w"); if (end > 0) c.set(x, y - 1, "W"); if (end > 3) c.set(x, y - 2, "W")
+    }
+    for (const [dx, h] of [[2, 3], [7, 2], [x1 - x0 - 3, 4]]) for (let j = 0; j < h; j++) c.set(x0 + dx, ly(x0 + dx) + 1 + j, j === 0 ? "i" : j === h - 1 ? "c" : "I")
+  }
   // a snow cap on the peak, dripping down the lit face
-  c.poly([[81, 12], [88, 3], [93, 8], [94, 12], [91, 11], [89, 14], [86, 12], [84, 15]], "w")
-  c.line(81, 12, 88, 3, "W"); c.line(82, 12, 87, 5, "W"); c.set(93, 9, "v"); c.set(91, 11, "v"); c.set(89, 13, "v")
-  // icicles hanging off the ledges
-  for (const [x, y, h] of [[64, 37, 3], [70, 35, 4], [94, 26, 3], [98, 28, 3], [58, 51, 3], [100, 47, 3]]) { c.line(x, y, x, y + h - 1, "I"); c.set(x, y, "i") }
+  c.poly([[80, 13], [88, 3], [92, 7], [93, 12], [91, 11], [89, 14], [86, 12], [84, 15], [82, 13]], "w")
+  c.line(80, 13, 88, 3, "W"); c.line(81, 13, 87, 5, "W"); c.line(83, 12, 87, 7, "W"); c.set(93, 10, "v"); c.set(92, 11, "v"); c.set(89, 13, "v"); c.set(84, 14, "v")
+  for (const [x, y, h] of [[82, 14, 3], [85, 13, 2], [90, 12, 4]]) for (let j = 0; j < h; j++) c.set(x, y + j, j === h - 1 ? "c" : "I")
+  // a snow drift banked against the foot of the crag
+  fill(c, (x, y) => {
+    if (c.get(x, y) === ".") return null
+    const h = 3 + 1.6 * Math.sin(x * 0.33) + (x < 54 ? (54 - x) * 0.35 : 0) + (x > 94 ? (x - 94) * 0.3 : 0), d = GY - y
+    return d >= h ? null : d >= h - 1 ? "W" : d < 1 ? "v" : "w"
+  })
   c.outline("k")
-  // ice crystals at the foot of the crag
+  // boulders fallen at its foot, and ice crystals growing between them
+  c.over(rock(10, 7, 3), null, 52, 62); c.over(rock(6, 5, 8), null, 87, 64); c.over(rock(5, 4, 11), null, 76, 65)
   const ic = new Buf(BW, BH)
-  for (const [x, y, h, wd] of [[102, GY, 12, 2.5], [107, GY, 8, 2], [48, GY, 9, 2]]) { ic.poly([[x - wd, y], [x - wd * 0.6, y - h * 0.7], [x, y - h], [x + wd * 0.6, y - h * 0.7], [x + wd, y]], "I"); ic.line(x - wd * 0.6, y - h * 0.7, x - 1, y - 1, "i"); ic.line(x, y - h, x + 1, y - 1, "c") }
+  for (const [x, y, h, wd] of [[67, GY, 12, 2.5], [71, GY, 7, 2], [96, GY, 9, 2]]) { ic.poly([[x - wd, y], [x - wd * 0.6, y - h * 0.7], [x, y - h], [x + wd * 0.6, y - h * 0.7], [x + wd, y]], "I"); ic.line(x - wd * 0.6, y - h * 0.7, x - 1, y - 1, "i"); ic.line(x, y - h, x + 1, y - 1, "c") }
   ic.outline("k")
   c.over(ic)
   b.over(c)
@@ -168,6 +193,9 @@ function body(p) {
   const rock = crag(b)
   const gl = plen(ground)
   const f = serpent(BW, BH, front, fr, { pref: [0.3, 1], every: 9, range: [gl + 5, s1 - 4] })
+  // the ground coil passes BEHIND the crag: it comes down in front on the left, is hidden by the rock and
+  // comes out again at the foot of the sheer right face, where the tail grows out of it
+  for (let y = HIDE_Y; y < BH; y++) for (let x = 0; x < BW; x++) if (rock.d[y][x] !== ".") f.d[y][x] = "."
   // inner outline where the tube passes over the rock, none where it runs on into the loop behind
   for (let y = 0; y < BH; y++) for (let x = 0; x < BW; x++) {
     if (f.d[y][x] === ".") continue
@@ -243,69 +271,85 @@ for (const [n, p] of Object.entries(T_FRAMES)) { const { b, at } = tail(p); emit
 // The skull is hand-drawn (closed and open jaws); horns, mane and neck are procedural.
 // ---------------------------------------------------------------------------------------------
 const HW = 100, HH = 72, HP = [84, 50]
-// A slim, tapered muzzle: a low snout (3 px upper jaw, 2 px lower jaw) rising to the brow ridge over the eye.
-const SKULL_SHUT = `
-......................www.......
-....................wwWWWww.....
-..................wwWWwwwwwww...
-...............wwwWnnnnnnwwwww..
-.ww.........wwwWWwwnEeeEnwwwwwv.
-wWWwwwwwwwwwWWWwwwwwnEEnVwwwwwvv
-wnwwwwwwwwwwwwwwwwwwwVVwwwwwwvvv
-vwwwwwwwwwwwwwwwwwwwvwwwwwwwvvvV
-.nWnnWnnWnnWnnWnnnnnnvwwwwvvvVV.
-..vvvvvvvvvvvvvvvvvvvVvvvvvvVV..
-....bbbbbbbbbbbbbbbbbbVVVVVV....
-.........BBBBBBBBBBBBB..........`
-// open: the thin lower jaw swings down from the hinge, a narrow wedge of mouth with fine teeth
-const SKULL_OPEN = `
-......................www.......
-....................wwWWWww.....
-..................wwWWwwwwwww...
-...............wwwWnnnnnnwwwww..
-.ww.........wwwWWwwnEeeEnwwwwwv.
-wWWwwwwwwwwwWWWwwwwwnEEnVwwwwwvv
-wnwwwwwwwwwwwwwwwwwwwVVwwwwwwvvv
-vwwwwwwwwwwwwwwwwwwwvwwwwwwwvvvV
-.WMMWMMWMMWMMWMMWMMMMvwwwwvvvVV.
-..MMMMMMMMMMMMMMMMMMvVvvvvvvVV..
-...MMMMMttttttttMvvvvvVVVVVV....
-....MWMMWMtttMvvvvvbbbbb........
-....vvvvvvvvvvvbbbbBBB..........
-.....vvbbbbbbbbBBB..............
-.......BBBBBBB..................`
-const PW = 50, PH = 34, GO = [2, 12], PA = [30, 20] // head piece size, skull grid offset, the neck joint (piece coords)
+// The skull: a long angular wedge. A low, narrow muzzle (3 px upper jaw, 2 px lower jaw, a hooked tip with
+// one fang) rises in a straight slope to a heavy brow ridge that overhangs a small slanted eye; behind it a
+// plated cranium and a hard jaw angle. Rows are [first column, pixels]; x = 0 is the snout tip.
+const SKULL_TOP = [
+  [22, "wwWWWWwww"],
+  [20, "wWWWwwwwwwwwww"],
+  [19, "wWWwwwwwwwwwvwwww"],
+  [17, "wwWWWWWWWwwwwwwwwwwv"],
+  [15, "wwWWwnKKKKKnvvvvwwwwwvv"],
+  [14, "wWWwwwKnEeEnVwwwwwwwvvvvVV"],
+  [11, "wwWWwwwwKEEnnVvwVwwwwvvvVVVV"],
+  [7, "wwWWwwvwwwwwwnnVvwwwwVwwwvvvVVVV"],
+  [2, "wwwwwWWwwvwwwwvwwwwwvvvwwwwVwvvvvvVVV"],
+  [1, "wnWwwwwwwvwwwwwwwwvwwwwwvwwwVvvvvVVVVn"],
+  [0, "wwwvvvwwwwwwwvvvvvvvvvvvvvvVvvvvVVVVVnn"],
+]
+const SKULL_JAW_SHUT = [
+  [1, "nnnnnnnnnnnnnnnnnnnnnnnnnnnvVVVVVVnn"],
+  [2, "WvvvWvvvWvvvWvvvvvvvvvvvvvnVVVVVn"],
+  [4, "bbbbbbbbbbbbbbbbbbbbvvvvvVVVVn"],
+  [8, "BBPBBPBBPBBPBbbvvvvVVVVn"],
+  [21, "PBBvvVVVn"],
+  [26, "VVn"],
+]
+const PW = 56, PH = 38, GO = [2, 13], PA = [38, 22] // head piece size, skull grid offset, the neck joint (piece coords)
+const EYE = [22, 5], JAW_TOP = (x) => Math.round(16 - ((x - 2) * 4) / 24) // (skull grid coords)
 function headPiece(open, eyes, bz) {
   const p = new Buf(PW, PH)
-  // far horn and the mane behind the skull
-  p.limb(32, 15, 47, 7, 2, 0.7, "c"); p.line(32, 14, 47, 7, "I")
-  const mane = new Buf(PW, PH)
-  for (const [bx, by, tx, ty] of [[33, 17, 45, 12], [33, 20, 46, 19]]) {
-    const L = Math.hypot(tx - bx, ty - by), nx = -(ty - by) / L, ny = (tx - bx) / L
-    mane.poly([[bx + nx * 2.4, by + ny * 2.4], [tx, ty], [bx - nx * 2.4, by - ny * 2.4]], "w")
-    mane.line(bx - nx * 2.4, by - ny * 2.4, tx, ty, "W"); mane.line(bx + nx * 2.4, by + ny * 2.4, tx, ty, "v")
-    mane.set(tx, ty, bz ? "W" : "I")
+  const G = (x, y) => [GO[0] + x, GO[1] + y]
+  // far horn (behind the skull), darker and more upright
+  const fh = new Buf(PW, PH)
+  fh.limb(...G(25, 1), ...G(32, -6), 1.7, 1.1, "c"); fh.limb(...G(32, -6), ...G(40, -11), 1.1, 0.4, "c")
+  fh.line(...G(24, 0), ...G(31, -7), "I"); fh.line(...G(31, -7), ...G(40, -11), "I")
+  p.over(fh)
+  // two ice spikes sweeping back from the cheek
+  const fr = new Buf(PW, PH)
+  for (const [x0, y0, x1, y1] of [[34, 7, 45, 4], [34, 11, 46, 12]]) {
+    fr.poly([G(x0, y0 - 1), G(x1, y1), G(x0, y0 + 2)], "I"); fr.line(...G(x0, y0 - 1), ...G(x1, y1), "i"); fr.line(...G(x0, y0 + 2), ...G(x1, y1), "C"); fr.line(...G(x0, y0 + 1), ...G(x1 - 2, y1), "c"); fr.set(...G(x1, y1), bz ? "W" : "i")
   }
-  p.over(mane)
-  // the skull grid
-  const g = (open ? SKULL_OPEN : SKULL_SHUT).trim().split("\n").map((r) => r.trim())
+  p.over(fr)
+  // the skull
   const sk = new Buf(PW, PH)
-  g.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] !== ".") sk.set(GO[0] + x, GO[1] + y, row[x]) })
-  // a crystal cheek fin at the back of the jaw
-  sk.poly([[GO[0] + 24, GO[1] + 8], [GO[0] + 31, GO[1] + 12], [GO[0] + 26, GO[1] + 11]], "I"); sk.line(GO[0] + 24, GO[1] + 8, GO[0] + 31, GO[1] + 12, "i")
-  if (eyes === "shut") { const [ex, ey] = [GO[0] + 19, GO[1] + 3]; sk.rect(ex + 1, ey + 1, 4, 2, "w"); sk.line(ex + 1, ey + 2, ex + 4, ey + 2, "n") }
+  const S = (x, y, k) => sk.set(GO[0] + x, GO[1] + y, k)
+  const rows = (list, y0) => list.forEach(([x0, row], j) => { for (let i = 0; i < row.length; i++) if (row[i] !== ".") S(x0 + i, y0 + j, row[i]) })
+  rows(SKULL_TOP, 0)
+  if (!open) rows(SKULL_JAW_SHUT, 11)
+  else {
+    // the thin lower jaw swings down from the hinge: a narrow wedge of mouth, small teeth
+    rows([[27, "vVVVVVVnn"], [27, "vvVVVVVn"], [27, "vvVVVVn"], [27, "vvVVVn"], [27, "VVVVn"], [27, "VVn"]], 11)
+    for (let x = 1; x <= 26; x++) {
+      const jt = JAW_TOP(Math.max(2, x))
+      for (let y = 11; y < jt; y++) S(x, y, "M")
+      if (x >= 9 && x <= 23) S(x, jt - 1, "t")
+      if (x >= 3) { const th = x < 9 ? 2 : 3; for (let j = 0; j < th; j++) S(x, jt + j, j === 0 ? (x % 4 === 0 ? "w" : "v") : j === th - 1 ? (x % 3 === 2 ? "P" : "B") : "b") }
+    }
+    S(7, 11, "M"); for (const x of [2, 5, 9, 13, 17, 21]) S(x, 11, "W")
+    S(2, 12, "W"); S(1, 11, "n")
+    for (const x of [4, 8, 12, 16]) S(x, JAW_TOP(x) - 1, "W")
+    S(4, JAW_TOP(4) - 2, "W")
+  }
+  // nose horn, brow spikes, chin spike, cheek fin: ice
+  S(3, 7, "I"); S(4, 6, "I"); S(4, 7, "c"); S(5, 5, "i"); S(9, 6, "I"); S(13, 5, "I")
+  for (const [x, y] of [[24, -1], [28, -1]]) { S(x, y, "I"); S(x + 1, y, "c"); S(x + 1, y - 1, "I"); S(x + 2, y - 2, "i") }
+  { const jy = open ? JAW_TOP(7) + 2 : 14; S(6, jy, "I"); S(7, jy, "c"); S(7, jy + 1, "I") }
+  { const a = open ? [28, 16] : [27, 15]; sk.poly([G(...a), G(a[0] + 8, a[1] + 4), G(a[0] + 3, a[1] - 2)], "I"); sk.line(...G(...a), ...G(a[0] + 8, a[1] + 4), "c"); sk.line(...G(a[0] + 3, a[1] - 2), ...G(a[0] + 8, a[1] + 4), "i") }
+  if (eyes === "shut") { for (const [x, y] of [[22, 5], [23, 5], [24, 5], [20, 6], [21, 6]]) S(x, y, "n"); S(22, 5, "V") }
   if (bz) { // eye flares white; frost crystals on the brow and snout
-    const [ex, ey] = [GO[0] + 20, GO[1] + 4]
-    if (eyes !== "shut") { sk.rect(ex, ey, 4, 1, "e"); sk.set(ex + 1, ey, "W"); sk.set(ex + 2, ey, "W"); sk.rect(ex + 1, ey + 1, 2, 1, "e") }
-    for (const [x, y] of [[GO[0] + 7, GO[1] + 4], [GO[0] + 13, GO[1] + 3], [GO[0] + 17, GO[1] + 2], [GO[0] + 3, GO[1] + 4]]) sk.set(x, y, "i")
+    if (eyes !== "shut") { S(22, 5, "W"); S(23, 5, "W"); S(24, 5, "e"); S(20, 6, "e"); S(21, 6, "W") }
+    for (const [x, y] of [[8, 7], [12, 6], [16, 4], [19, 2], [31, 2]]) S(x, y, "i")
   }
   p.over(sk, "v")
-  // near horn: sweeps back and up
+  // near horn: sweeps back in a long curve
   const h = new Buf(PW, PH)
-  h.limb(31, 14, 43, 1, 2.4, 0.7, "I"); h.line(30, 13, 43, 1, "i"); h.line(33, 15, 43, 2, "c")
-  h.set(36, 7, "c"); h.set(33, 10, "c") // growth rings
-  if (bz) { h.set(42, 1, "W"); h.set(39, 4, "W") }
-  p.over(h, "C")
+  h.limb(...G(33, 1), ...G(42, -3), 1.9, 1.4, "I"); h.limb(...G(42, -3), ...G(52, -4), 1.4, 0.4, "I")
+  h.line(...G(32, 0), ...G(41, -4), "i"); h.line(...G(41, -4), ...G(52, -5), "i")
+  h.line(...G(35, 2), ...G(43, -2), "c"); h.line(...G(43, -2), ...G(51, -3), "c")
+  for (const [x, y] of [[35, 0], [38, -2], [42, -3]]) h.set(...G(x, y), "c") // growth rings
+  if (bz) { h.set(...G(51, -5), "W"); h.set(...G(45, -4), "W"); h.set(...G(38, -3), "W") }
+  p.over(h, "V")
   return p
 }
 // tilt: shift columns vertically around the neck joint (snout up for tilt > 0)
@@ -324,32 +368,32 @@ function head(p, bz = false, flick = 0) {
   const pc = headPiece(open, eyes, bz), ox = H[0] - PA[0], oy = H[1] - PA[1]
   const t = new Buf(HW, HH)
   for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) { const k = pc.d[y][x]; if (k !== ".") t.set(ox + x, oy + y + tiltY(x, tilt), k) }
-  b.over(t, "v")
+  b.over(t, "V")
   // close pin-holes between horn, mane and neck first, so the outline does not leave dark specks inside
   for (let y = 1; y < HH - 1; y++) for (let x = 1; x < HW - 1; x++) if (b.d[y][x] === "." && [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([ax, ay]) => b.d[y + ay][x + ax] !== ".").length >= 3) b.d[y][x] = "v"
   b.outline("k")
   for (let y = 1; y < HH - 1; y++) for (let x = 1; x < HW - 1; x++) if (b.d[y][x] === "k" && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([ax, ay]) => b.d[y + ay][x + ax] !== ".")) b.d[y][x] = "v"
   melt(b, add(HP, N_IN, -14), N_IN, 5.4, 14)
   const P = (x, y) => [ox + x, oy + y + tiltY(x, tilt)]
-  const eye = P(GO[0] + 21, GO[1] + 4)
+  const eye = P(GO[0] + EYE[0], GO[1] + EYE[1])
   if (bz && eyes !== "shut") for (const [dx, dy, k] of [[-3, -1, "e"], [-5, -1, "E"], [4, -2, "e"], [6, -3, "E"], [-1, -3, "E"], [2, -3, "e"]]) if (b.get(eye[0] + dx, eye[1] + dy) === ".") b.set(eye[0] + dx, eye[1] + dy, k)
   if (bz) for (let i = 0; i < 18; i++) {
-    const a = i * 20 + flick * 10, [dx, dy] = dir(a), R = 20 + (i % 3) * 3, [cx, cy] = P(16, 18)
+    const a = i * 20 + flick * 10, [dx, dy] = dir(a), R = 20 + (i % 3) * 3, [cx, cy] = P(20, 20)
     const x = Math.round(cx + dx * R), y = Math.round(cy + dy * R * 0.7)
     if (b.get(x, y) === ".") { b.set(x, y, i % 2 ? "W" : "i"); if (i % 3 === flick) b.set(x + 1, y, "W") }
   }
-  const mouth = open ? P(GO[0] + 1, GO[1] + 10) : P(GO[0], GO[1] + 7)
+  const mouth = open ? P(GO[0] + 1, GO[1] + 13) : P(GO[0], GO[1] + 10)
   return { b, at: { mouth, eye } }
 }
 const H_POSES = {
   idle: { neck: [HP, [78, 53], [71, 52]], H: [64, 47] },
   // Strike: the neck shoots forward and down, jaws open
-  strike: { neck: [HP, [74, 55], [60, 60], [48, 62]], H: [40, 62], open: true, tilt: -0.1 },
+  strike: { neck: [HP, [74, 54], [61, 57], [50, 58]], H: [43, 57], open: true, tilt: -0.1 },
   // Ice Breath: head forward, jaws wide, aimed at the hero
   breath: { neck: [HP, [78, 53], [72, 54]], H: [65, 51], open: true, tilt: -0.06 },
   // Roar: head thrown up, jaws open
   roar: { neck: [HP, [79, 50], [77, 43]], H: [77, 36], open: true, tilt: 0.42 },
-  hurt: { neck: [HP, [81, 48], [81, 42]], H: [82, 38], open: true, tilt: 0.22, eyes: "shut" },
+  hurt: { neck: [HP, [81, 48], [79, 42]], H: [77, 38], open: true, tilt: 0.22, eyes: "shut" },
 }
 const H_LIST = [
   ["head_idle", "idle", "normal"], ["head_strike", "strike", "normal"], ["head_breath", "breath", "normal"], ["head_roar", "roar", "normal"], ["head_hurt", "hurt", "normal"],

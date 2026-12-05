@@ -8,7 +8,7 @@
 //   scenery: art/forest.px.js -> public/sprites/forest*.png
 import * as THREE from 'three';
 import { ease, lerp, squash, settle, front, chest, anim, rootTo, recoil, fire, pick, seeded } from './kit.js';
-import { PX, loadScenery, SpriteBatch, makeGround } from './scenery.js';
+import { PX, loadScenery, SpriteBatch, makeGround, makeSilhouette } from './scenery.js';
 import { loadSpriteSheet, spriteEnemy, spriteLayer, spriteProp } from './sprite-enemy.js';
 import { getDaytime, DAY, tickDaytime } from '../daytime.js';
 
@@ -48,7 +48,7 @@ const underHero = (ctx) => ctx.heroPos().setY(0);
 // frames: idle_0/1, puff_0/1, bonk_0/1, soothe, hurt · prop: spore (anim drift, frame pop)
 // =================================================================================================
 const puffSoothe = {
-  id: 'soothe', name: 'Soothing Spores', weight: 0, // only picked by chooseAttack
+  id: 'soothe', name: 'Soothing Spores', weight: 0, ranged: true, // only picked by chooseAttack
   async run(ctx) {
     const e = ctx.e, sp = e.sprite;
     let target = e, worst = e.hp / e.maxHp;
@@ -97,7 +97,7 @@ const puffcap = {
   },
   attacks: [
     {
-      id: 'sporePuff', name: 'Spore Puff', weight: 2,
+      id: 'sporePuff', name: 'Spore Puff', weight: 2, ranged: true,
       // a cloud drifts over, HOVERS for an unpredictable moment, then swells and pops.
       // Gas: step out of it. Blocking barely helps and it can never be parried.
       async run(ctx) {
@@ -182,7 +182,7 @@ const thornling = {
   },
   attacks: [
     {
-      id: 'spineVolley', name: 'Spine Volley', weight: 2,
+      id: 'spineVolley', name: 'Spine Volley', weight: 2, ranged: true,
       // puffs up, then three quick needles with uneven gaps. They go through a guard: dodge only.
       async run(ctx) {
         const e = ctx.e, sp = e.sprite;
@@ -248,7 +248,7 @@ const thornling = {
 const OWL_Y = 1.9;
 const nightwing = {
   entrance: 'fly',
-  name: 'Nightwing', hp: 8, atk: 3, radius: 0.75, height: 3.0, boss: false,
+  name: 'Nightwing', hp: 8, atk: 3, radius: 0.75, height: 3.0, boss: false, fast: true, // DISTANCE (bow): dashes all the way in and attacks in the same turn
   build(e) {
     spriteEnemy(e, SHEET, 'nightwing', { burst: 0x6a58b0 }).play('fly');
     e.body.position.y = OWL_Y;
@@ -342,7 +342,7 @@ const nightwing = {
 // frames: idle_0/1, snare_0/1, slam_0/1/2, hurt · anim charge · prop: roots (frames glow, 0, 1)
 // =================================================================================================
 const stumpSnare = {
-  id: 'rootSnare', name: 'Root Snare', weight: 2,
+  id: 'rootSnare', name: 'Root Snare', weight: 2, ranged: true,
   // its eyes and fingers glow, a ring lights up under the hero, then roots burst through. Dodge only.
   async run(ctx) {
     const e = ctx.e, sp = e.sprite;
@@ -1342,6 +1342,9 @@ function decorate(group) {
         land.ground.material.color = TINT;
         land.ground.onBeforeRender = underCanopy;
         scenery.add(land.ground);
+        // the Red Rumble, far off down the path: past the last strips, a faint red shape in the haze between the
+        // trunks, its foot under the far ground (docs/rift-plan.md). Drawn see-through, so the haze tints it.
+        scenery.add(makeSilhouette('m', { x: 3, y: -2.5, z: -90, texel: 0.66, opacity: 0.35 }));
         resetLand(Math.random() * 2 ** 32);
         if (land.gladePending) { land.gladePending = false; bossGlade(); }
       })

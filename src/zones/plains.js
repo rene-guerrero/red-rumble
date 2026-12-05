@@ -10,7 +10,7 @@ import {
   ease, lerp, squash, settle,
   front, chest, anim, rootTo, recoil, fire, pick, seeded,
 } from './kit.js';
-import { PX, loadScenery, SpriteBatch, makeGround, makeSky, makeHills } from './scenery.js';
+import { PX, loadScenery, SpriteBatch, makeGround, makeSky, makeHills, makeSilhouette } from './scenery.js';
 import { DAY } from '../daytime.js';
 import { loadSpriteSheet, spriteEnemy, spriteLayer, spriteProp } from './sprite-enemy.js';
 
@@ -197,7 +197,7 @@ async function wolfBound(ctx, to, dur, height) {
 }
 
 const wolf = {
-  name: 'Ragfang', hp: 8, atk: 2, radius: 0.8, height: 1.9, boss: false,
+  name: 'Ragfang', hp: 8, atk: 2, radius: 0.8, height: 1.9, boss: false, fast: true, // DISTANCE (bow): dashes all the way in and attacks in the same turn
   build(e) { spriteEnemy(e, WOLF, 'wolf', { burst: 0x7a6a5e }).play('idle'); },
   idle(e) {
     e.sprite.play('idle');
@@ -290,7 +290,7 @@ const BEE_Y = 1.25; // hover height of the body's centre (the sprite is anchored
 
 const bee = {
   entrance: 'fly',
-  name: 'Buzzlet', hp: 7, atk: 2, radius: 0.5, height: 2.1, boss: false,
+  name: 'Buzzlet', hp: 7, atk: 2, radius: 0.5, height: 2.1, boss: false, fast: true, // DISTANCE (bow): dashes all the way in and attacks in the same turn
   build(e) {
     spriteEnemy(e, SHEET, 'bee', { burst: 0xf0b63a }).play('fly');
     e.body.position.y = BEE_Y;
@@ -304,7 +304,7 @@ const bee = {
   },
   attacks: [
     {
-      id: 'stingerShot', name: 'Stinger Shot', weight: 2,
+      id: 'stingerShot', name: 'Stinger Shot', weight: 2, ranged: true,
       // fast, straight projectile: easy to block, juicy to parry (it flies back). Two shots when hurt.
       async run(ctx) {
         const e = ctx.e, sp = e.sprite;
@@ -398,7 +398,7 @@ const bee = {
 // sprite frames: idle_0/1, lean, whipA_up/down, whipB_up/down, hurt · anims: idle, roll, whirl
 // =================================================================================================
 const haystack = {
-  name: 'Scarecrow', hp: 14, atk: 3, radius: 0.85, height: 2.15, boss: false,
+  name: 'Scarecrow', hp: 14, atk: 3, radius: 0.85, height: 4.6, boss: false,
   build(e) {
     const d = e.data;
     spriteEnemy(e, SHEET, 'haystack', { burst: 0xecc04a }).play('idle');
@@ -1219,6 +1219,7 @@ function buildBackdrop(root, s) {
   land.ground = makeGround(s.tex.ground, PX * 64 * 56);
   land.hills = makeHills(s.tex.hills, { radius: 96, repeats: 28 });
   root.add(makeSky(null, { radius: 130, bottom: -24 }), land.hills, land.ground);
+  root.add(makeSilhouette('s', { y: 1.5 })); // the Red Rumble, tiny on the horizon (docs/rift-plan.md)
 }
 function disposeChunk(g) {
   land.root.remove(g);

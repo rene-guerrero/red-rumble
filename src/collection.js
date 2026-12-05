@@ -7,11 +7,15 @@ import { UPGRADES } from './battle-upgrades.js';
 import { RELICS, NOT_SOLD, relicIcon, relicTags, merchIcon } from './shop-catalog.js';
 import { isOpen, condText } from './unlocks.js';
 import { loadSpriteSheet } from './zones/sprite-enemy.js';
+import { bossPuppet } from './zones/boss-rig.js';
 
-// bestiary portraits: zone:id -> [sheet, sprite]; layered bosses show their head (or tower) layer
-const SHEET_OF = { plains: 'plains-enemies', forest: 'forest-enemies', desert: 'desert-enemies', snow: 'snow-enemies' };
+// bestiary portraits: zone:id -> [sheet, sprite]; layered bosses show whole, assembled like in the game
+// (src/zones/boss-rig.js, keyed by the sheet); the sprite named here is only a fallback
+const SHEET_OF = { plains: 'plains-enemies', forest: 'forest-enemies', desert: 'desert-enemies', snow: 'snow-enemies', rift: 'rift-enemies' };
 const PORTRAIT = { 'plains:wolf': ['wolf', 'wolf'], 'plains:gustmill': ['gustmill', 'tower'], 'forest:warden': ['warden', 'head'],
-  'desert:sphinx': ['sphinx', 'head'], 'snow:wyrm': ['wyrm', 'head'] };
+  'desert:sphinx': ['sphinx', 'head'], 'snow:wyrm': ['wyrm', 'head'], 'rift:rumble': ['rumble', 'head'],
+  'rift:magmahound': ['rift-enemies', 'hound'], 'rift:fissureworm': ['rift-enemies', 'worm'], 'rift:rubysentinel': ['rift-enemies', 'sentinel'],
+  'rift:rumbletotem': ['rift-enemies', 'totem'] };
 const portraitOf = (zone, id) => PORTRAIT[`${zone}:${id}`] || [SHEET_OF[zone], id];
 
 const $ = (id) => document.getElementById(id);
@@ -46,7 +50,7 @@ function entries(save, zones) {
   // monsters: every monster of every zone, bosses last; found = beaten once (a beaten shiny counts too and gets a star)
   const out = [];
   for (const z of ZONES) {
-    const list = Object.entries(zones[z.id]?.enemies || {}).sort(([, a], [, b]) => (a.boss ? 1 : 0) - (b.boss ? 1 : 0));
+    const list = Object.entries(zones[z.id]?.enemies || {}).filter(([, d]) => !d.hidden).sort(([, a], [, b]) => (a.boss ? 1 : 0) - (b.boss ? 1 : 0));
     for (const [id, def] of list) {
       const shiny = (save.shinies || []).includes(`${z.id}:${id}`);
       // beaten once (recorded since the bestiary exists) — older saves: a cleared zone counts for all its monsters,
@@ -113,6 +117,8 @@ async function portrait(cv, e, maxScale, play = false) {
   const token = play ? ++anim : 0;
   const [sheet, name] = e.mon;
   const s = await loadSpriteSheet(sheet);
+  const pup = bossPuppet(s, sheet);
+  if (pup) return bossPortrait(cv, e, pup, maxScale, play, token);
   const sp = s?.meta.sprites[name];
   if (!sp || !cv.isConnected) return;
   // its resting loop: idle, or a boss head's idle, or how flyers rest (bee, nightwing, icicle bat fly); never a hurt frame
@@ -153,4 +159,51 @@ async function portrait(cv, e, maxScale, play = false) {
     setTimeout(step, ms(i));
   };
   setTimeout(step, ms(0));
+}
+
+/** a layered boss's portrait: every layer on its idle, put together like in the game; the crop fits its whole idle */
+function bossPortrait(cv, e, pup, maxScale, play, token) {
+  if (!cv.isConnected) return;
+  const [bx0, by0, bx1, by1] = pup.bounds, w = bx1 - bx0, h = by1 - by0;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const cg = c.getContext('2d', { willReadFrequently: true });
+  const render = () => {
+    cg.clearRect(0, 0, w, h);
+    pup.draw(cg, -bx0, -by0, 1);
+    if (e.state === 'locked') { cg.globalCompositeOperation = 'source-in'; cg.fillStyle = '#000'; cg.fillRect(0, 0, w, h); cg.globalCompositeOperation = 'source-over'; }
+  };
+  // one crop box for the whole idle (so the loop doesn't wobble): a few seconds of it, sampled
+  let x0 = w, y0 = h, x1 = 0, y1 = 0;
+  for (let t = 0; t <= (play ? 4000 : 0); t += 50) {
+    if (t) pup.update(50);
+    render();
+    const px = cg.getImageData(0, 0, w, h).data;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (px[(y * w + x) * 4 + 3] > 128) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1); }
+  }
+  if (x1 <= x0) return;
+  pup.pose(pup.poses[0]);
+  const cw = x1 - x0, ch = y1 - y0, box = cv.parentElement;
+  // whole pixels when it fits; a big boss (the Red Rumble is 216 px across) is shrunk smoothly to fit its box instead
+  const fit = Math.min((box.clientWidth || 64) - 8, (box.clientHeight || 64) - 8) / Math.max(cw, ch);
+  const k = fit >= 1 ? Math.min(maxScale, Math.floor(fit)) : fit;
+  cv.width = Math.round(cw * k); cv.height = Math.round(ch * k);
+  cv.style.width = cv.width + 'px'; cv.style.height = cv.height + 'px';
+  if (k < 1) cv.style.imageRendering = 'auto';
+  const g = cv.getContext('2d');
+  g.imageSmoothingEnabled = k < 1;
+  g.imageSmoothingQuality = 'high';
+  const draw = () => { render(); g.clearRect(0, 0, cv.width, cv.height); g.drawImage(c, x0, y0, cw, ch, 0, 0, cv.width, cv.height); };
+  draw();
+  if (!play) return;
+  let last = performance.now();
+  const step = () => {
+    if (token !== anim || !cv.isConnected) return; // another monster was picked, or the screen closed
+    const now = performance.now();
+    pup.update(Math.min(250, now - last));
+    last = now;
+    draw();
+    setTimeout(step, 50);
+  };
+  setTimeout(step, 50);
 }
