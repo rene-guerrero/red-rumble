@@ -24,7 +24,7 @@ export const WEAPONS = [
   { id: 'axe', icon: 'axe', name: 'Axe', desc: 'Slow and heavy.', ready: true, unlock: 'Defeat the Plains boss' },
   { id: 'bow', icon: 'bow', name: 'Bow', desc: 'Keeps monsters at a distance. No blocking: dodge only.', ready: true, unlock: 'Defeat the Forest boss' },
   { id: 'katana', icon: 'katana', name: 'Katana', desc: 'Fast and precise.', ready: true, unlock: 'Defeat the Desert boss' },
-  { id: 'spear', icon: 'spear', name: 'Spear', desc: 'Long reach.', ready: true, unlock: 'Defeat the Snowpeak boss' },
+  { id: 'spear', icon: 'spear', name: 'Spear', desc: 'Long reach: hits monsters a step away.', ready: true, unlock: 'Defeat the Snowpeak boss' },
 ];
 
 export const ZONES = [

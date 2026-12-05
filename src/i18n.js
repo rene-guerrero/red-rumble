@@ -261,17 +261,18 @@ const EN = {
   'dist.closer': 'closer', 'dist.step': 'step', 'dist.long': 'LONG SHOT!', 'dist.steady': 'STEADY', 'dist.tooFar': 'Too far already', 'dist.noRoom': 'No room to leap',
   'ei.steady': 'Dug in', 'ei.steady.d': "Can't be knocked back again until it strikes",
   'ei.dist': 'Distance {n}', 'ei.dist.far': 'Must walk closer before it can strike (ranged attacks and fast monsters do not wait)',
-  'ei.dist.close': 'Right up close: it strikes this turn, and arrows hit it 30% less',
+  'ei.dist.close': 'Right up close: it strikes this turn',
+  'ei.dist.close.bow': 'Right up close: it strikes this turn, and arrows hit it 30% less',
   'ei.fast': 'Fast', 'ei.fast.d': 'Rushes all the way in and attacks in the same turn',
   // end BOW
   // SPEAR
   'cat.w.spear': 'Spear',
-  'mv.thrust': 'Thrust', 'mv.thrust.d': 'Pokes from a step away · tap each ring · pierces to the one behind',
+  'mv.thrust': 'Thrust', 'mv.thrust.d': 'Reaches a step away · tap each ring · pierces to the one behind',
   'mv.vault': 'Vault Strike', 'mv.vault.d': 'Jump in · reaches flyers and leaps over guards',
-  'mv.spinsweep': 'Spin Sweep', 'mv.spinsweep.d': 'Hits ALL · tap as the ring closes · STAGGERS',
-  'mv.brace': 'Brace', 'mv.brace.d': '+EP · counters the next attacker before it hits',
+  'mv.spinsweep': 'Spin Sweep', 'mv.spinsweep.d': 'Hits ALL · tap as the ring closes · STAGGERS · pushes close ones back',
+  'mv.brace': 'Brace', 'mv.brace.d': '+EP · counters the next attacker before it hits, or one stepping in',
   'mv.skewer': 'Skewer', 'mv.skewer.d': 'Hold, release when full · pierces the whole row · PINS',
-  brace: 'BRACE', braced: 'BRACED!', // PINNED! and the Pinned info come with the BOW (e.pinTurns)
+  brace: 'BRACE', braced: 'BRACED!', bracedIn: 'SET!', // PINNED! and the Pinned info come with the BOW (e.pinTurns)
   // /SPEAR
   // KATANA
   'cat.w.katana': 'Katana',
@@ -584,17 +585,18 @@ const ES = {
   'dist.closer': 'se acerca', 'dist.step': 'paso', 'dist.long': '¡TIRO LARGO!', 'dist.steady': 'FIRME', 'dist.tooFar': 'Ya están lejos', 'dist.noRoom': 'No queda sitio',
   'ei.steady': 'Firme', 'ei.steady.d': 'No se le puede echar atrás otra vez hasta que ataque',
   'ei.dist': 'Distancia {n}', 'ei.dist.far': 'Tiene que acercarse antes de atacar (los ataques a distancia y los monstruos rápidos no esperan)',
-  'ei.dist.close': 'A quemarropa: ataca este turno y las flechas le hacen un 30% menos',
+  'ei.dist.close': 'A quemarropa: ataca este turno',
+  'ei.dist.close.bow': 'A quemarropa: ataca este turno y las flechas le hacen un 30% menos',
   'ei.fast': 'Rápido', 'ei.fast.d': 'Se lanza hasta ti y ataca en el mismo turno',
   // end BOW
   // SPEAR
   'cat.w.spear': 'Lanza',
-  'mv.thrust': 'Pinchazo', 'mv.thrust.d': 'Pincha desde un paso · pulsa en cada aro · atraviesa al de detrás',
+  'mv.thrust': 'Pinchazo', 'mv.thrust.d': 'Alcanza a un paso · pulsa en cada aro · atraviesa al de detrás',
   'mv.vault': 'Salto con pértiga', 'mv.vault.d': 'Salta encima · alcanza voladores y salta guardias',
-  'mv.spinsweep': 'Molinete', 'mv.spinsweep.d': 'Golpea a TODOS · pulsa al cerrarse el aro · ATURDE',
-  'mv.brace': 'Afianzar', 'mv.brace.d': '+EP · contraataca al siguiente que te ataque antes de que golpee',
+  'mv.spinsweep': 'Molinete', 'mv.spinsweep.d': 'Golpea a TODOS · pulsa al cerrarse el aro · ATURDE · echa atrás a los de cerca',
+  'mv.brace': 'Afianzar', 'mv.brace.d': '+EP · contraataca al siguiente que te ataque antes de que golpee, o al que se acerque',
   'mv.skewer': 'Ensartar', 'mv.skewer.d': 'Mantén, suelta al llenar · atraviesa toda la fila · CLAVA',
-  brace: 'AFIANZADO', braced: '¡CONTRA!',
+  brace: 'AFIANZADO', braced: '¡CONTRA!', bracedIn: '¡ALTO AHÍ!',
   // /SPEAR
   // KATANA
   'cat.w.katana': 'Katana',
@@ -730,7 +732,7 @@ const ES_ITEMS = {
     axe: ['Hacha', 'Lenta y pesada.', 'Vence al jefe de las Llanuras'],
     bow: ['Arco', 'Mantén a los monstruos a distancia. Sin bloqueo: solo esquivar.', 'Vence al jefe del Bosque'],
     katana: ['Katana', 'Rápida y precisa.', 'Vence al jefe del Desierto'],
-    spear: ['Lanza', 'Gran alcance.', 'Vence al jefe de Piconevado'],
+    spear: ['Lanza', 'Gran alcance: golpea a los monstruos a un paso de distancia.', 'Vence al jefe de Piconevado'],
   },
   zone: {
     plains: ['Llanuras', 'Campos soleados llenos de limos.'],

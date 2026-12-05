@@ -1458,8 +1458,23 @@ const KATANA_DO = { swift: doSwift, iaido: doIaido, thousand: doThousand, wind: 
 
 // ============================== SPEAR ==============================
 // reach and control: he strikes from a step away (prickly monsters can't prick him), Thrust pierces to the
-// one behind, Vault reaches flyers and leaps the guard, Spin Sweep and Skewer stop wind-ups, Brace punishes attackers
+// one behind, Vault reaches flyers and leaps the guard, Spin Sweep and Skewer stop wind-ups, Brace punishes attackers.
+// DISTANCE: spear runs use the distance system with monsters at most 1 step away. The long shaft hits distance 0
+// and 1 alike (no damage change): he never walks up to a monster a step away, he thrusts from his short step in.
+// Spin Sweep pushes monsters right up close back to 1; Brace also meets a monster as it steps in (stepCloser).
 const SPEAR_GAP = 2.0; // a step further back than the sword
+/** where he stands to strike tgt: a step away from it. A monster a step back (distance 1) gets a short lunge from
+ *  his spot (half way to where he would stand if it were close): the shaft and its reach cover the rest */
+function spearSpot(tgt, gap = SPEAR_GAP) {
+  const at = (isFar(tgt) ? distHome(tgt, 0) : tgt.home).addScaledVector(new THREE.Vector3(-1, 0, 0.45).normalize(), tgt.radius + gap);
+  return isFar(tgt) ? HERO_HOME.clone().lerp(at, 0.5) : at;
+}
+/** a long reach: a quick streak of light from the spear's point out to a monster a step back */
+function reachFx(tgt, hp) {
+  if (!isFar(tgt)) return;
+  const from = hero.root.position.clone().setY(hp.y).lerp(hp, 0.25);
+  tween(0.1, (k) => fx.burst(from.clone().lerp(hp, k), new THREE.Color(1, 1, 0.85), 1, 0.6, true));
+}
 /** the next monster in line behind tgt (seen from the hero): the nearest other ground one in reach */
 function behindOf(tgt) {
   const dir = tgt.home.clone().sub(HERO_HOME).setY(0).normalize();
@@ -1481,7 +1496,7 @@ function shoveBack(e) {
 async function doThrust(tgt) {
   state.curMove = 'thrust';
   showActButtons('attack');
-  await heroWalk(frontOf(tgt, SPEAR_GAP), 0.4);
+  await heroWalk(spearSpot(tgt), 0.4);
   heroFace(tgt.home);
   let hp = hitPointOf(tgt);
   for (let h = 0; h < state.stats.thrustHits; h++) {
@@ -1490,7 +1505,9 @@ async function doThrust(tgt) {
     heroCharge(0.4);
     await wait(0.33);
     heroCharge(0);
-    await heroAttack('spear_thrust', hp); // the poke lands on its impact frame (110 ms in), as the ring closes
+    const poke = heroAttack('spear_thrust', hp); // the poke lands on its impact frame (110 ms in), as the ring closes
+    wait(0.08).then(() => reachFx(tgt, hp));
+    await poke;
     await wait(Math.max(0, open + ring - now)); // judged once the ring has closed
     const r = await judge(open, open + ring);
     rate(r, tgt.root.position, tgt.height + 1.2);
@@ -1507,7 +1524,7 @@ async function doThrust(tgt) {
       tgt = h + 1 < state.stats.thrustHits && !battleWon() && pickable('thrust').sort((a, b) => a.home.distanceTo(dead.home) - b.home.distanceTo(dead.home))[0];
       if (!tgt) break;
       await wait(0.15);
-      await heroWalk(frontOf(tgt, SPEAR_GAP), 0.3);
+      await heroWalk(spearSpot(tgt), 0.3);
       heroFace(tgt.home);
       hp = hitPointOf(tgt);
       continue;
@@ -1525,7 +1542,7 @@ async function doVault(tgt) {
   state.ep -= state.stats.vaultCost;
   updateHud();
   showActButtons('attack');
-  await heroWalk(frontOf(tgt, 1.8), 0.35);
+  await heroWalk(spearSpot(tgt, 1.8), 0.35);
   heroFace(tgt.home);
   const hp = hitPointOf(tgt);
   if (tgt.high) hp.y = tgt.body.position.y - tgt.height * 0.3; // as the target marker (see aimPoint)
@@ -1536,7 +1553,7 @@ async function doVault(tgt) {
   await wait(ring - VAULT_HIT); // started so the blow lands as the ring closes
   heroCharge(0);
   // the jump: the animation lifts him on its own arc; the root carries him over (and higher for flyers)
-  const from = hero.root.position.clone(), to = frontOf(tgt, 0.7), extra = Math.max(0.5, hp.y - 0.9);
+  const from = hero.root.position.clone(), to = frontOf(tgt, 0.7), extra = Math.max(0.5, hp.y - 0.9) + (isFar(tgt) ? 0.6 : 0);
   const blow = heroAttack('spear_vault', hp);
   const jump = wait(VAULT_UP).then(() => tween(VAULT_HIT - VAULT_UP, (k) => {
     hero.root.position.lerpVectors(from, to, k);
@@ -1566,7 +1583,7 @@ async function doSpinSweep() {
   const targets = targetable();
   if (!targets.length) return;
   showActButtons('attack');
-  const center = targets.reduce((a, e) => a.add(e.home), new THREE.Vector3()).multiplyScalar(1 / targets.length);
+  const center = targets.reduce((a, e) => a.add(isFar(e) ? distHome(e, 0) : e.home), new THREE.Vector3()).multiplyScalar(1 / targets.length);
   const spot = HERO_HOME.clone().lerp(center, 0.4); // the long shaft: no need to step in close
   await heroWalk(spot, 0.4);
   const ring = 0.6, open = now;
@@ -1581,11 +1598,22 @@ async function doSpinSweep() {
   fx.ring(spot, 5.5, 0xffffff, 0.35);
   const mult = r === 'perfect' ? 1.8 : r === 'good' ? 1.1 : 0.5;
   const hit = targetable();
+  const pushed = [];
   for (const e of hit) {
     const { dmg, crit } = rollAtk(mult);
     damageEnemy(e, dmg, { crit });
-    if (r !== 'miss') shoveBack(e);
+    if (r === 'miss') continue;
+    // DISTANCE: the sweep drives monsters right up close back a step (once until each strikes again, like the bow's
+    // Knockback Shot: e.braced), so they spend a turn stepping back in
+    if (hasDist(e) && e.dist === 0 && e.alive && !e.braced && e.dist < distMax()) pushed.push(e);
+    else shoveBack(e);
   }
+  for (const e of pushed) {
+    e.braced = true;
+    fx.damageNumber(e.root.position, e.height + 1.6, `+1 ${t('dist.step')}`, 'rating good');
+    setDist(e, 1, 'push');
+  }
+  for (const e of hit) if (r !== 'miss' && e.alive && hasDist(e) && e.dist === 0 && e.braced && !pushed.includes(e)) fx.damageNumber(e.root.position, e.height + 1.6, t('dist.steady'), 'rating miss');
   if (r !== 'miss') for (const e of hit) await staggerCheck(e);
   if (r === 'perfect') shake = Math.max(shake, 0.3);
   hideActButtons();
@@ -1603,11 +1631,11 @@ async function doBrace() {
   await wait(0.9);
 }
 /** called by strike(): the braced spear meets the attacker; true = it fell before it could hit */
-function braceCounter(e) {
+function braceCounter(e, stepIn = false) {
   state.brace = false;
   hero.attack?.('spear_thrust', heroLocal(hitPointOf(e))); // replaces the held brace
   state.lastRating = 'parry'; // a clean counter (shinies judge it as a perfect blow)
-  fx.damageNumber(HERO_HOME, 3.4, t('braced'), 'rating perfect');
+  fx.damageNumber(HERO_HOME, 3.4, t(stepIn ? 'bracedIn' : 'braced'), 'rating perfect');
   playSfx('reflect');
   const { dmg } = rollAtk(state.stats.braceMult);
   damageEnemy(e, dmg, { crit: true, pierce: true });
@@ -1619,7 +1647,7 @@ async function doSkewer(tgt) {
   state.ep -= state.stats.skewerCost;
   updateHud();
   showActButtons('attack');
-  await heroWalk(frontOf(tgt, SPEAR_GAP), 0.4);
+  await heroWalk(spearSpot(tgt), 0.4);
   heroFace(tgt.home);
   hero.setExpression('determined', 10);
   const charge = await holdCharge(1.0);
@@ -1629,7 +1657,10 @@ async function doSkewer(tgt) {
   const hp = hitPointOf(tgt);
   // full: everyone on the ground; partial: the target and the one behind
   const row = perfect ? [tgt, ...spearRow().filter((x) => x !== tgt)] : [tgt, charge > 0.6 && behindOf(tgt)].filter(Boolean);
-  const from = hero.root.position.clone(), to = frontOf(tgt, 0.8);
+  const from = hero.root.position.clone();
+  // a monster a step back: a short lunge, the shaft does the rest
+  const to = isFar(tgt) ? from.clone().add(frontOf(tgt, 0.8).sub(from).setY(0).normalize().multiplyScalar(1.0)) : frontOf(tgt, 0.8);
+  if (isFar(tgt)) wait(0.36).then(() => reachFx(tgt, hp));
   // the hold showed the wind-up (charge frames = spear_skewer_0/1); on release spear_skewer drives through, impact at 400 ms
   heroCharge(0);
   const blow = heroAttack('spear_skewer', hp);
@@ -2074,12 +2105,15 @@ async function enemyMove(e, to, dur) {
 // place pushed back DIST_STEP per step. A far monster spends its turn walking 1 step closer instead of
 // attacking; fast ones (def.fast) dash all the way in and attack in the same turn; ranged attacks
 // (attack.ranged) are used from any distance. The bow also has no guard: NO_BLOCK_WEAPONS.
+// SPEAR: same system, but monsters are never further than distance 1 (DIST_MAX_OF), and it keeps its guard.
 // ---------------------------------------------------------------------------
-const DIST_WEAPONS = ['bow'];
+const DIST_WEAPONS = ['bow', 'spear'];
 const NO_BLOCK_WEAPONS = ['bow'];
 const DIST_MAX = 2, DIST_STEP = 3.6; // world units per step: a real walk from 2 to 0
 const DIST_WALK = 2.6; // closing-in walk speed (units per second)
+const DIST_MAX_OF = { bow: 2, spear: 1 }; // how far back monsters can be, per weapon (never past DIST_MAX)
 function distMode() { return DIST_WEAPONS.includes(state.weapon); }
+function distMax() { return Math.min(DIST_MAX, DIST_MAX_OF[state.weapon] ?? DIST_MAX); }
 function noBlock() { return NO_BLOCK_WEAPONS.includes(state.weapon); }
 const hasDist = (e) => typeof e?.dist === 'number';
 const isFar = (e) => hasDist(e) && e.dist > 0;
@@ -2112,7 +2146,7 @@ function camToHero() {
 }
 /** why Leap Shot can't be used right now (null = it can): a monster is already as far as it gets, or he has no room */
 function leapBlocked() {
-  if (alive().some((e) => hasDist(e) && e.dist >= DIST_MAX)) return 'dist.tooFar';
+  if (alive().some((e) => hasDist(e) && e.dist >= distMax())) return 'dist.tooFar';
   if (state.heroSteps >= HERO_STEPS_MAX) return 'dist.noRoom';
   return null;
 }
@@ -2121,7 +2155,7 @@ function initDist(e, d) {
   if (!e) return e;
   e.slot = e.home.clone();
   if (!distMode() || e.boss || e.def?.rooted || e.proxyOf || e.def?.boss) { e.dist = null; return e; }
-  e.dist = Math.max(0, Math.min(DIST_MAX, d));
+  e.dist = Math.max(0, Math.min(distMax(), d));
   e.home.copy(distHome(e, e.dist));
   e.root.position.copy(e.home);
   return e;
@@ -2129,7 +2163,7 @@ function initDist(e, d) {
 /** move a monster to distance d (0..DIST_MAX). how: 'push' (knocked / left behind), 'step' (walks 1 closer), 'dash' (rushes in) */
 async function setDist(e, d, how = 'push', relocate = false) {
   if (!hasDist(e) || !e.alive) return;
-  d = Math.max(0, Math.min(DIST_MAX, d));
+  d = Math.max(0, Math.min(distMax(), d));
   if (d === e.dist && !relocate) return; // (relocate: same gap, but the hero's spot moved: follow him)
   e.dist = d;
   const r = e.root, from = r.position.clone(), to = distHome(e, d);
@@ -2162,6 +2196,12 @@ async function setDist(e, d, how = 'push', relocate = false) {
 async function stepCloser(e) {
   fx.damageNumber(e.root.position, e.height + 0.7, `${ico('feet')}${t('dist.closer')}`, 'rating good');
   await setDist(e, e.dist - 1, 'step');
+  // SPEAR: set against the charge. A braced spear meets a monster as it steps in (Brace is used up)
+  if (state.brace && e.alive && !e.decoy) {
+    heroFace(e.home);
+    braceCounter(e, true);
+    await wait(0.5);
+  }
   await wait(0.15);
 }
 
@@ -4079,8 +4119,8 @@ function enemyTraits(e) {
   if (e.frozenTurns > 0) out.push(['cold', t('ei.frozen'), t('ei.frozen.d'), 0, true]);
   if (e.weakNext) out.push(['down', t('ei.weak'), t('ei.weak.d'), 0, true]);
   if (e.pinTurns > 0) out.push(['lock', t('ei.pinned'), t('ei.pinned.d'), e.pinTurns, true]); // BOW
-  // DISTANCE (bow runs): how far it is, and whether it rushes in
-  if (hasDist(e)) out.push(['target', t('ei.dist', { n: e.dist }), t(e.dist ? 'ei.dist.far' : 'ei.dist.close'), e.dist, true]);
+  // DISTANCE (bow and spear runs): how far it is, and whether it rushes in
+  if (hasDist(e)) out.push(['target', t('ei.dist', { n: e.dist }), t(e.dist ? 'ei.dist.far' : noBlock() ? 'ei.dist.close.bow' : 'ei.dist.close'), e.dist, true]);
   if (hasDist(e) && e.def?.fast) out.push(['feet', t('ei.fast'), t('ei.fast.d')]);
   if (hasDist(e) && e.braced) out.push(['lock', t('ei.steady'), t('ei.steady.d'), 0, true]);
   return out;
@@ -4469,7 +4509,7 @@ function updateEnemyHud() {
       name: String(tx(e.name)).replace(/<[^>]*>/g, ''),
       frac: shown.hp / shown.maxHp,
       elite: !!e.trait, shiny: !!e.shinyLook,
-      dist: hasDist(e) ? [e.dist, DIST_MAX] : null, // DISTANCE: pips under the bar
+      dist: hasDist(e) ? [e.dist, distMax()] : null, // DISTANCE: pips under the bar
       target: !!targetSet && targetSet.includes(e) && targetSet.length === 1,
     }, camera, t, e.root);
   }
@@ -4614,7 +4654,7 @@ if (ADMIN) {
     ['Gold +100', () => { state.gold = (state.gold || 0) + 100; updateHud(); shopRedraw?.(); }],
     ['Shop', () => { if (inBattle() && !$('shop').classList.contains('show')) visitSeller(); }],
     // DISTANCE (bow runs only): move every monster to a distance, animated; and a free Leap Shot on your turn
-    ...[0, 1, 2].map((d) => [`Dist ${d}`, () => { if (inBattle()) for (const e of alive()) if (hasDist(e) && e.dist !== d) setDist(e, d, d < e.dist ? 'step' : 'push'); }, distMode]),
+    ...[0, 1, 2].map((d) => [`Dist ${d}`, () => { if (inBattle()) for (const e of alive()) if (hasDist(e) && e.dist !== d) setDist(e, d, d < e.dist ? 'step' : 'push'); }, () => distMode() && d <= distMax()]),
     ['Leap Shot', () => adminLeap(), () => state.weapon === 'bow'],
   ];
   const only = []; // [button, shown()] for the weapon-only tools

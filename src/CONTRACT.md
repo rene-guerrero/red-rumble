@@ -69,7 +69,7 @@ export default {
   attacks: [AttackDef, ...],
   chooseAttack(e, ctx),       // optional: return an AttackDef (default: weighted random)
   fast: false,                // DISTANCE (bow runs): true = from afar it dashes all the way in and attacks the same turn
-  rooted: false,              // DISTANCE: true = never at a distance (totems, crack-bound worms, stand-ins)
+  rooted: false,              // DISTANCE (bow: 0-2, spear: 0-1): true = never at a distance (totems, crack-bound worms, stand-ins)
 }
 ```
 Distance (only on bow runs, src/battle.js "DISTANCE"): every normal monster has `e.dist` 0..2 (bosses and
