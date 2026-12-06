@@ -1466,7 +1466,7 @@ const SPEAR_GAP = 2.0; // a step further back than the sword
 /** where he stands to strike tgt: a step away from it. A monster a step back (distance 1) gets a short lunge from
  *  his spot (half way to where he would stand if it were close): the shaft and its reach cover the rest */
 function spearSpot(tgt, gap = SPEAR_GAP) {
-  const at = (isFar(tgt) ? distHome(tgt, 0) : tgt.home).addScaledVector(new THREE.Vector3(-1, 0, 0.45).normalize(), tgt.radius + gap);
+  const at = (isFar(tgt) ? distHome(tgt, 0) : tgt.home.clone()).addScaledVector( // (a copy: never move the monster's own home)new THREE.Vector3(-1, 0, 0.45).normalize(), tgt.radius + gap);
   return isFar(tgt) ? HERO_HOME.clone().lerp(at, 0.5) : at;
 }
 /** a long reach: a quick streak of light from the spear's point out to a monster a step back */
