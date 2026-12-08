@@ -233,7 +233,7 @@ const EN = {
   block: 'BLOCK',
   meter: `HOLD ${P('attack')} · release when FULL`,
   // battle
-  'r.perfect': 'PERFECT!', 'r.good': 'GOOD!', 'r.miss': 'MISS', 'r.parry': 'PARRY!',
+  'r.perfect': 'PERFECT!', 'r.good': 'GOOD!', 'r.miss': 'MISS', 'r.early': 'EARLY', 'r.late': 'LATE', 'r.parry': 'PARRY!',
   'r.perfectDodge': 'PERFECT DODGE!', 'r.dodge': 'DODGE', 'r.block': 'BLOCK',
   'cmd.turn': 'Your turn — choose a move',
   'cmd.pick': '{move} — pick a target',
@@ -557,7 +557,7 @@ const ES = {
   attack: 'ATACA',
   block: 'BLOQUEA',
   meter: `MANTÉN ${P('attack')} · suelta al LLENAR`,
-  'r.perfect': '¡PERFECTO!', 'r.good': '¡BIEN!', 'r.miss': 'FALLO', 'r.parry': '¡PARADA!',
+  'r.perfect': '¡PERFECTO!', 'r.good': '¡BIEN!', 'r.miss': 'FALLO', 'r.early': 'PRONTO', 'r.late': 'TARDE', 'r.parry': '¡PARADA!',
   'r.perfectDodge': '¡ESQUIVA PERFECTA!', 'r.dodge': 'ESQUIVA', 'r.block': 'BLOQUEO',
   'cmd.turn': 'Tu turno — elige',
   'cmd.pick': '{move} — elige objetivo',

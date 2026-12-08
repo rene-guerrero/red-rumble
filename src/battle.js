@@ -223,27 +223,43 @@ function hideActButtons() {
 
 /** judge an offensive timed press against contact time T */
 // timing: base window (s) and the share of it that counts as PERFECT
-const TIMING = 0.12, PERFECT = 0.3;
+const TIMING = 0.12, PERFECT = 0.4, LATE = 0.75; // PERFECT ±48 ms; the late side reaches 90 ms (phone touch delay), the early side 120 ms
 const isNight = () => { try { return !!getDaytime().night; } catch { return false; } };
 /** timing reflex with Owl Eyes (wider at night) */
-const reflexNow = () => state.stats.reflex * (state.stats.owlEyes && isNight() ? 1.25 : 1)
+// a softer start: wider windows in the first zones while new players learn the rings
+const ZONE_EASE = { plains: 1.25, forest: 1.1 };
+const reflexNow = () => state.stats.reflex * (ZONE_EASE[state.zone?.id] || 1) * (state.stats.owlEyes && isNight() ? 1.25 : 1)
   * (1 - Math.min(state.cold || 0, 10) * 0.04); // Snowpeak frostbite: every point of Cold narrows the windows
 async function judge(open, T, mult = 1) {
   const w = TIMING * reflexNow() * mult;
-  await wait(w * 0.5);
-  const list = presses.filter((p) => p.time >= open && p.time <= T + w * 0.5);
-  if (!list.length) return 'miss';
+  await wait(w * LATE);
+  const list = presses.filter((p) => p.time >= open && p.time <= T + w * LATE);
+  missWhy = null;
+  if (!list.length) { missWhy = { late: T + w * LATE }; return 'miss'; } // nothing yet: a press right after counts as LATE
   const p = list[0];
   if (p.type !== 'act') return 'miss';
   const d = p.time - T;
-  if (d < -w) return 'miss';
+  if (d < -w) { missWhy = 'early'; return 'miss'; }
   return Math.abs(d) < w * PERFECT ? 'perfect' : 'good';
 }
 
 const RATING_TEXT = { perfect: 'PERFECT!', good: 'GOOD!', miss: 'MISS', parry: 'PARRY!', perfectDodge: 'PERFECT DODGE!', dodge: 'DODGE', block: 'BLOCK', hit: '' };
+/** why the last timed press missed (judge / strike): 'early', 'late', { late: t } (no press yet), or null */
+let missWhy = null;
+/** no press inside the window: if one comes just after it, it was LATE (shown a moment later, nothing waits on it) */
+function lateCheck(after, pos, height) {
+  wait(0.3).then(() => {
+    if (presses.some((p) => p.time > after && p.time <= after + 0.3)) fx.damageNumber(pos, height, t('r.late'), 'rating miss');
+  });
+}
 function rate(r, pos, height = 2.4) {
   state.lastRating = r;
-  const text = RATING_TEXT[r] && t('r.' + r);
+  let text = RATING_TEXT[r] && t('r.' + r);
+  if (r === 'miss' && missWhy) { // tell new players why: too early or too late
+    if (missWhy === 'early' || missWhy === 'late') text = t('r.' + missWhy);
+    else if (missWhy.late) lateCheck(missWhy.late, pos, height + 0.6);
+  }
+  missWhy = null; // used once: any rating clears it
   if (text) fx.damageNumber(pos, height, text, 'rating ' + (r === 'parry' || r === 'perfectDodge' ? 'perfect' : r === 'dodge' || r === 'block' ? 'good' : r));
   const climb = { step: Math.min(streakCap(), (state.streak || 0) + 1) * 2 - 2 }; // the perfect sound goes up the scale with the streak
   if (r === 'perfect') playSfx(r, climb);
@@ -309,14 +325,21 @@ function showStreak(bump) {
 // timing cue ring that closes onto a point
 const cueRings = [];
 const ringGeo = new THREE.RingGeometry(0.86, 1, 40);
+const fillGeo = new THREE.CircleGeometry(0.86, 40);
+const RING_GOLD = new THREE.Color(0xffd23f), RING_WHITE = new THREE.Color(0xffffff);
 function cueRing(pos, dur, color = 0xffffff) {
   const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false, side: THREE.DoubleSide }));
   const target = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.5, depthTest: false, side: THREE.DoubleSide }));
+  // the target fills up with gold as the ring closes: full = now (easier to read for new players)
+  const fill = new THREE.Mesh(fillGeo, new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.2, depthTest: false, side: THREE.DoubleSide }));
   m.renderOrder = target.renderOrder = 10;
+  fill.renderOrder = 9;
   m.position.copy(pos);
   target.position.copy(pos);
-  scene.add(m, target);
-  cueRings.push({ m, target, t: 0, dur, pos: pos.clone(), wobble: (!!state.tremor || alive().some((x) => x.wobble)) && !state.stats?.steady }); // RED RIFT: tremors (and the raging Red Rumble, e.wobble) shake the rings (Steady Boots: not)
+  fill.position.copy(pos);
+  fill.scale.setScalar(0.001);
+  scene.add(m, target, fill);
+  cueRings.push({ m, target, fill, t: 0, dur, pos: pos.clone(), wobble: (!!state.tremor || alive().some((x) => x.wobble)) && !state.stats?.steady }); // RED RIFT: tremors (and the raging Red Rumble, e.wobble) shake the rings (Steady Boots: not)
   if (import.meta.env.DEV && window.__rr?.onCue) window.__rr.onCue(dur);
 }
 function updateCueRings(dt) {
@@ -326,6 +349,12 @@ function updateCueRings(dt) {
     const k = r.t / r.dur;
     r.m.quaternion.copy(camera.quaternion);
     r.target.quaternion.copy(camera.quaternion);
+    r.fill.quaternion.copy(camera.quaternion);
+    // the gold fill grows with the ring; inside the PERFECT window the target flashes white
+    const perfectNow = Math.abs(r.t - r.dur) < TIMING * reflexNow() * PERFECT;
+    r.fill.scale.setScalar(0.55 * Math.max(0.001, Math.min(1, k)));
+    r.fill.material.opacity = k < 1 ? 0.18 + 0.5 * k : Math.max(0, 0.68 - (k - 1) * 4);
+    r.target.material.color.copy(perfectNow ? RING_WHITE : RING_GOLD);
     r.m.scale.setScalar(Math.max(0.55, 0.55 + 2.2 * (1 - k)));
     if (r.wobble && k < 1) { // a tremor round: the closing ring jitters, so perfects are harder to judge
       r.m.position.set(r.pos.x + Math.sin(r.t * 41) * 0.09, r.pos.y + Math.cos(r.t * 33) * 0.09, r.pos.z);
@@ -333,11 +362,12 @@ function updateCueRings(dt) {
     }
     r.target.scale.setScalar(0.55);
     r.m.material.opacity = k < 1 ? 0.9 : Math.max(0, 1 - (k - 1) * 6);
-    r.target.material.opacity = k < 1 ? 0.5 : Math.max(0, 0.5 - (k - 1) * 3);
+    r.target.material.opacity = perfectNow ? 1 : k < 1 ? 0.5 : Math.max(0, 0.5 - (k - 1) * 3);
     if (k > 1.25) {
-      scene.remove(r.m, r.target);
+      scene.remove(r.m, r.target, r.fill);
       r.m.material.dispose();
       r.target.material.dispose();
+      r.fill.material.dispose();
       cueRings.splice(i, 1);
     }
   }
@@ -659,6 +689,7 @@ function vanish(e) {
 /** a missed attack press leaves you open: the target gets a quick counter-hit */
 function missCounter(e) {
   if (!e || !e.alive || e.decoy || e.burrowed) return;
+  if (ZONE_EASE[state.zone?.id]) return; // a softer start: no counter-hit in the first zones (a miss only hits weaker)
   const dmg = Math.max(1, Math.ceil(e.atk * 0.5));
   fx.damageNumber(e.root.position, e.height + 1.2, t('counter'), 'rating miss');
   e.jolt = 0.3;
@@ -712,17 +743,20 @@ async function strike(e, { damage, dodge = 1, block = 1, parry = true, thorns = 
   const base = TIMING * reflexNow();
   const wD = base * dodge * S.dodgeWin;
   const wB = base * block * S.blockWin * (state.stance ? 1.4 : 1);
-  await wait(Math.max(wD, wB, 0.06) * 0.5);
+  await wait(Math.max(wD, wB, 0.06) * LATE);
   let result = 'hit';
   let pressed = false;
+  missWhy = null;
   if (dodge > 0 || block > 0) {
-    const list = presses.filter((p) => p.time >= open && p.time <= T + Math.max(wD, wB) * 0.5);
+    const list = presses.filter((p) => p.time >= open && p.time <= T + Math.max(wD, wB) * LATE);
+    if (!list.length) missWhy = { late: T + Math.max(wD, wB) * LATE };
     if (list.length) {
       pressed = true;
       const p = list[0];
       const d = p.time - T;
-      if (p.type === 'dodge' && dodge > 0 && d >= -wD && d <= wD * 0.5) result = Math.abs(d) < wD * PERFECT ? 'perfectDodge' : 'dodge';
-      if (p.type === 'act' && block > 0 && d >= -wB && d <= wB * 0.5) result = parry && (Math.abs(d) < wB * PERFECT || state.kStance) ? 'parry' : 'block'; // KATANA Parry Stance: any block is a parry
+      missWhy = d < 0 ? 'early' : 'late';
+      if (p.type === 'dodge' && dodge > 0 && d >= -wD && d <= wD * LATE) result = Math.abs(d) < wD * PERFECT ? 'perfectDodge' : 'dodge';
+      if (p.type === 'act' && block > 0 && d >= -wB && d <= wB * LATE) result = parry && (Math.abs(d) < wB * PERFECT || state.kStance) ? 'parry' : 'block'; // KATANA Parry Stance: any block is a parry
     }
   }
   if (defense) { defense.open = now; defense.used = false; }
@@ -738,7 +772,8 @@ async function strike(e, { damage, dodge = 1, block = 1, parry = true, thorns = 
   }
   if (result === 'hit') {
     if (pressed) rate('miss', HERO_HOME, 3);
-    else breakStreak();
+    else { breakStreak(); if (missWhy?.late) lateCheck(missWhy.late, HERO_HOME, 3.4); }
+    missWhy = null;
     if (S.sap && !state.sapUsed) {
       // Sap Shield: the first hit each battle is soaked up
       state.sapUsed = true;
@@ -4697,7 +4732,7 @@ function abortRun() {
   $('meter').classList.remove('show', 'full');
   $('hint').classList.remove('show');
   stopSfx('charge');
-  for (const r of cueRings) scene.remove(r.m, r.target);
+  for (const r of cueRings) scene.remove(r.m, r.target, r.fill);
   cueRings.length = 0;
   fx.clear();
   // projectiles and props that enemy scripts added to the scene
