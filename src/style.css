@@ -1109,7 +1109,7 @@ html[lang="es"] #title .big-btn, html[lang="es"] #title .mid-btn { font-size: va
 
 /* ---------- player stats: pixel bars (heart / bolt) + the status row under them ----------
    Everything is in whole art pixels of 3 screen px (--u), at the same size on every screen: no surprises. */
-.pstats { border-image: none; border-width: 0; background: none; --u: 3px; width: auto; max-width: none; gap: calc(var(--u) * 2); padding: 2px 0 0 4px; display: flex; flex-direction: column; align-items: flex-start; }
+.pstats { border: 0; border-image-source: none; --frame: none; background: none; --u: 3px; width: auto; max-width: none; gap: calc(var(--u) * 2); padding: 2px 0 0 4px; display: flex; flex-direction: column; align-items: flex-start; }
 .srow { display: flex; align-items: center; gap: calc(var(--u) * 2); }
 .sico { width: calc(var(--u) * 10); height: calc(var(--u) * 10); flex: none; background: center / 100% 100% no-repeat; image-rendering: pixelated; }
 .stat-bar { position: relative; flex: none; width: calc(var(--u) * 72); height: calc(var(--u) * 10); padding: var(--u); background: #000;

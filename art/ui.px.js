@@ -2115,22 +2115,22 @@ ic("m-scroll", `
   bBtttttttttBBb
   .bBBBBBBBBBBb.
   ..............`, circ(11, 11, 2, "r"), px(10, 10, "p"), px(12, 12, "R"), px(10, 13, "r"), px(12, 13, "R"))
-// upright bandage roll (spiral on top, loose end hanging) with a red cross, herb sprig behind
-ic("m-heal", grid(0, 0, `
-  .g.......
-  ghg......
-  gGhg.....
-  .gGg.....
-  ..gG.....
-  ...G.....`), grid(10, 1, `
-  .gg.
-  ghhg
-  .gG.
-  ..G.`),
-  ellipse(7, 11, 4, 2, "C"), rect(3, 4, 9, 7, "w"), vline(11, 4, 8, "C"), vline(10, 5, 7, "e"), vline(3, 5, 6, "w"),
-  ellipse(7, 4, 4, 2, "w"), ellipse(7, 4, 2, 1, "C", true), px(7, 4, "C"), px(8, 4, "e"),
-  rect(11, 9, 2, 5, "w"), vline(12, 9, 5, "C"), px(11, 13, "C"),
-  rect(6, 7, 3, 1, "r"), rect(7, 6, 1, 3, "r"))
+// a shiny red apple with a stem and a leaf
+ic("m-heal", `
+  ......bb.gg...
+  .......bghhg..
+  .......bgGGG..
+  ..rrrr.b.rrr..
+  .rpprrrrrrrrr.
+  rpwprrrrrrrrrR
+  rpwrrrrrrrrrrR
+  rprrrrrrrrrrrR
+  rrrrrrrrrrrrRR
+  rrrrrrrrrrrrRR
+  .rrrrrrrrrrRR.
+  .rrrrrrrrrRRR.
+  ..RRRrrrRRRR..
+  ...RRR.RRR....`)
 // a pair of winged boots
 ic("m-feet", `
   .....w..yyyy..
