@@ -494,7 +494,7 @@ const wispFlicker = {
     await ctx.wait(ctx.rand(0.25, 0.8));
     const side = ctx.rand(0, 1) < 0.7 ? -1 : 1; // mostly from behind (screen-left)
     e.root.position.set(h.x + side * 1.5, 0, h.z - 0.3);
-    sp.flip = side < 0;
+    sp.flip = false; // the battle's facing (sprite faceFlip) turns it towards the hero on either side
     sp.mesh.visible = true;
     if (e.shadow) e.shadow.visible = true;
     ctx.sfx('bounce');
@@ -876,8 +876,8 @@ const warden = {
 //     deep green every frame from whatever src/daytime.js painted), and everything is a little darker.
 //   - A side river that follows the path at a distance and joins up from strip to strip (it comes and goes
 //     in long stretches, ending in ponds), and streams across a strip, behind the fight, with a log bridge
-//     where the path crosses and stepping stones on Miro's line (x = -0.9).
-// Nothing may stand on the fight (hero home -0.9,3.0; enemy slots x 1..6, z -4..0; boss 0.8,-3.2), on Miro's
+//     where the path crosses and stepping stones on Miro's line (x = -1.4).
+// Nothing may stand on the fight (hero home -1.4,3.0; enemy slots x -1.7..3.2, z -4..-2; boss 1.1,-4.2), on Miro's
 // line, or between the fight and the battle camera, which orbits the fight (src/battle.js: yaw up to ~70°,
 // up to ~16 units away at the normal zoom, ~23 zoomed out, at most ~14 units up).
 const CHUNK = 16;            // strip depth

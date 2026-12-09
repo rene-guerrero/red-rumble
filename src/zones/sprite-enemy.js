@@ -37,6 +37,8 @@
 //   sp.freeze()                                  // stop the running anim, hold the frame on screen
 //   sp.show('crouch')                            // hold one frame
 //   sp.flip = true                               // mirror: look screen-right
+//   sp.faceFlip                                  // set by the battle every frame: mirrored on top of flip, so a
+//                                                // monster on the hero's screen-left turns to face him (bosses never)
 //   sp.rot = 0.4                                 // roll in the screen plane (radians, anticlockwise) about `pivot`
 //   sp.scale = 1.2                               // extra uniform scale
 //   sp.tint.setRGB(1, .6, .6); sp.flash.setRGB() // multiply / add colours (the engine drives flash via e.mats)
@@ -171,11 +173,27 @@ uniform float uHue;  // hue rotation in radians (shiny monsters); 0 = off
 uniform float uDissolve; // death: 0 = whole, 1 = gone; eaten away from the top in 2x2 art-pixel blocks
 uniform vec2 uSheet;     // sheet size in pixels
 uniform vec4 uRect;
+uniform float uOutline;
+uniform vec3 uOutlineCol;
 varying vec2 vUv;
 #include <fog_pars_fragment>
+// is the art pixel at offset o (in sheet pixels) solid? (never reads past this frame's cell into its neighbours)
+float solidAt(vec2 o) {
+  vec2 uv = vUv + o / uSheet;
+  vec2 lo = min(uRect.xy, uRect.zw), hi = max(uRect.xy, uRect.zw);
+  if (uv.x < lo.x || uv.y < lo.y || uv.x > hi.x || uv.y > hi.y) return 0.0;
+  return step(0.5, texture2D(map, uv).a);
+}
 void main() {
   vec4 c = texture2D(map, vUv);
-  if (c.a < 0.5) discard;
+  if (c.a < 0.5) {
+    if (uOutline <= 0.0 || uDissolve > 0.0) discard;
+    float n = solidAt(vec2(1.0, 0.0)) + solidAt(vec2(-1.0, 0.0)) + solidAt(vec2(0.0, 1.0)) + solidAt(vec2(0.0, -1.0));
+    if (n < 0.5) discard;
+    gl_FragColor = vec4(uOutlineCol * (0.55 + 0.45 * uOutline), 1.0);
+    #include <colorspace_fragment>
+    return;
+  }
   float edge = 0.0;
   if (uDissolve > 0.0) {
     vec2 b = floor(vUv * uSheet * 0.5 + 0.001);
@@ -213,6 +231,8 @@ export function spriteMaterial(tint = new THREE.Color(1, 1, 1), flash = new THRE
       uHue: { value: 0 },
       uDissolve: { value: 0 },
       uSheet: { value: new THREE.Vector2(1, 1) },
+      uOutline: { value: 0 }, // 0..1: a 1-art-pixel outline round the sprite (the picked target), its strength
+      uOutlineCol: { value: new THREE.Color(1, 0.86, 0.3) },
     },
     vertexShader: VERT, fragmentShader: FRAG,
     fog: true, side: THREE.DoubleSide,
@@ -264,6 +284,8 @@ export class PixelSprite {
     this.autoHurt = opts.autoHurt ?? true;
     this.scale = opts.scale ?? 1;
     this.flip = false;
+    /** the battle's facing (src/battle.js, monsters on the hero's screen-left look right): mirrors on top of flip */
+    this.faceFlip = false;
     this.rot = 0;
     /** shift in art pixels (x right, y DOWN) from the node's origin: where a layer sits on its parent */
     this.offset = new THREE.Vector2(opts.offset ? opts.offset[0] : 0, opts.offset ? opts.offset[1] : 0);
@@ -514,7 +536,7 @@ export class PixelSprite {
     if (!def) return target.setFromMatrixPosition(this.object.matrixWorld);
     if (typeof p === 'string') p = (def.points && def.points[this.shown] && def.points[this.shown][p]) || def.anchor;
     const [cw, ch] = def.cell;
-    const fx = this.flip !== this._frameFlip ? cw - p[0] : p[0];
+    const fx = (this.flip !== this._frameFlip) !== this.faceFlip ? cw - p[0] : p[0];
     return target.set(fx / cw - 0.5, 0.5 - p[1] / ch, 0).applyMatrix4(this.mesh.matrixWorld);
   }
 
@@ -546,7 +568,7 @@ export class PixelSprite {
 
     // frame
     const frame = this.shown;
-    const flip = this.flip !== this._frameFlip;
+    const flip = (this.flip !== this._frameFlip) !== this.faceFlip;
     const key = frame + (flip ? '|f' : '');
     if (key !== this._drawn) {
       const f = def.frames[frame];
@@ -568,7 +590,7 @@ export class PixelSprite {
     e[0] = cw * sx; e[5] = ch * sy;
     const ox = flip ? -this.offset.x : this.offset.x;
     e[12] = (cw / 2 - ax + ox) * sx; e[13] = (def.anchor[1] - ch / 2 - this.offset.y) * sy;
-    let rot = this.rot;
+    let rot = this.faceFlip ? -this.rot : this.rot; // a mirrored monster tilts the mirrored way
     if (this._aim) {
       // screen direction of the aim vector; the art points to screen-left
       const rx = this._aim.x * c[0] + this._aim.y * c[1] + this._aim.z * c[2];

@@ -993,7 +993,7 @@ function openCrack(pos, size = 1) {
 //   - A lava stream across a strip behind the fight, a basalt bridge where the road crosses, stones on Miro's line.
 //   - Far away: the ridges ring, slow magma rivers in front of it, ash cloud banks, and the colossal red mountain.
 // Lava is never tinted (it lights itself); at night the glow masks light up (lava orange, runes red).
-// Nothing may stand on the fight (hero home -0.9,3.0; enemy slots x 1..6, z -4..0; boss 0.8,-3.2), on Miro's
+// Nothing may stand on the fight (hero home -1.4,3.0; enemy slots x -1.7..3.2, z -4..-2; boss 1.1,-4.2), on Miro's
 // line, or between the fight and the battle camera, which orbits the fight.
 const CHUNK = 16;            // strip depth
 const BEHIND = 2, AHEAD = 5; // strips kept behind / ahead of the fight's strip

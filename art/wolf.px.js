@@ -69,6 +69,9 @@ const META = {
     pounce: { frames: ["crouch", "leap", "land", "idle_0"], ms: [420, 380, 200, 160], impact: [2] },
     howl: { frames: ["crouch", "howl_0", "howl_1", "howl_0", "howl_1", "howl_0"], ms: [180, 160, 260, 160, 260, 160] },
     hurt: { frames: ["hurt"], ms: [320] },
+    // locomotion, in place (the game moves the sprite): walk = entrances, closing in; run = fast dashes
+    walk: { frames: ["walk_0", "walk_1", "walk_2", "walk_3", "walk_4", "walk_5"], ms: [100, 100, 100, 100, 100, 100], loop: true },
+    run: { frames: ["run_0", "run_1", "run_2", "run_3"], ms: [80, 80, 80, 80], loop: true },
   },
 }
 
@@ -79,5 +82,10 @@ const COLS = 4, ROWS = Math.ceil(NAMES.length / COLS)
 sprite("wolf_contact", { w: W * COLS, h: H * ROWS },
   rect(0, 0, W * COLS, H * ROWS, "M"),
   ...NAMES.map((n, i) => stamp(n, (i % COLS) * W, Math.floor(i / COLS) * H)))
+
+// the locomotion loops on their own strips
+const WALK = NAMES.filter((n) => n.startsWith("walk_")), RUN = NAMES.filter((n) => n.startsWith("run_"))
+for (const [nm, list] of [["wolf_walk_strip", WALK], ["wolf_run_strip", RUN]])
+  sprite(nm, { w: W * list.length, h: H }, rect(0, 0, W * list.length, H, "M"), ...list.map((n, i) => stamp(n, i * W, 0)))
 
 console.log("@@WOLFMETA" + JSON.stringify(META))

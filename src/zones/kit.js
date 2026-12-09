@@ -79,11 +79,17 @@ export function settle(e) {
 }
 
 // ---- positions ---------------------------------------------------------------------------------
-/** ground point `gap` units from the hero, on the line towards this enemy's home */
+/**
+ * ground point `gap` units from the hero where a monster strikes him: always on his screen-RIGHT and a little
+ * towards the camera (FRONT_DIR), whatever slot it came from, so the attacker is never hidden behind him or pushed
+ * off the left edge of the screen. A negative gap is the same line past him (dashing through, to his left).
+ */
+export const FRONT_DIR = new THREE.Vector3(1, 0, 0.22).normalize();
+const FRONT_BODY = 0.55; // side by side, the gaps count from his flank (half his width), not his centre
 export function front(ctx, gap) {
   const h = ctx.heroHome;
-  const d = ctx.e.home.clone().sub(h).setY(0).normalize();
-  return new THREE.Vector3(h.x + d.x * gap, 0, h.z + d.z * gap);
+  const s = gap < 0 ? gap * 0.85 - FRONT_BODY : gap * 0.85 + FRONT_BODY;
+  return new THREE.Vector3(h.x + FRONT_DIR.x * s, 0, h.z + FRONT_DIR.z * s);
 }
 
 /** hero chest (good cue / projectile target) */
@@ -104,10 +110,15 @@ export function anim(ctx, dur, fn) {
 }
 
 /** move e.root to `to` in `dur` with an easing function */
+const GALLOP = 6.5; // units/s: as GALLOP in src/battle.js (the battle's gait)
 export function rootTo(ctx, to, dur, fn = ease.out, each) {
   const e = ctx.e;
   const from = e.root.position.clone();
   if (e.inPlace) to = from; // a ranged attack from afar (bow distance): it stays on its spot
+  // a monster with a run anim that runs over the ground (its sprite idle: the battle's gait plays its run) goes at a
+  // readable gallop at most; an attack that plays its own anim on the way (a lunge, a rush) keeps its timing
+  const sp = e.sprite;
+  if (sp?.def?.anims?.run && ['idle', 'walk', 'run'].includes(sp.anim) && !e.high && Math.abs(to.y || 0) < 0.01) dur = Math.max(dur, from.distanceTo(to) / GALLOP / (e.tempo || 1));
   return anim(ctx, dur, (k) => {
     e.root.position.lerpVectors(from, to, fn(k));
     if (each) each(k);

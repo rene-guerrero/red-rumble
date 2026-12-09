@@ -188,6 +188,15 @@ async function wolfRecoil(ctx) {
   e.root.position.y = 0;
 }
 
+/** back to its place: it trots home on its run / walk anim (the battle's gait, ctx.goHome) */
+async function wolfHome(ctx) {
+  const e = ctx.e;
+  e.body.position.set(0, 0, 0);
+  e.sprite.rot = 0;
+  e.sprite.play('idle');
+  await ctx.goHome(0.5);
+}
+
 /** bound to a spot: stretched out in the air, crouched on landing */
 async function wolfBound(ctx, to, dur, height) {
   const sp = ctx.e.sprite;
@@ -239,7 +248,7 @@ const wolf = {
         }
         e.body.position.set(0, 0, 0);
         if (res === 'parry') { sp.show('hurt'); await wolfRecoil(ctx); }
-        await wolfBound(ctx, e.home, 0.5, 1.2);
+        await wolfHome(ctx);
         wolfSettle(e);
       },
     },
@@ -276,7 +285,7 @@ const wolf = {
           ctx.shake(0.25);
           await ctx.wait(0.15);
         }
-        await wolfBound(ctx, e.home, 0.5, 1.2);
+        await wolfHome(ctx);
         wolfSettle(e);
       },
     },
@@ -923,7 +932,7 @@ const BOSS_BASIC = [gustSailSaw, gustSacks, gustStomp];
 // =================================================================================================
 // ARENA DECORATION – all pixel art (art/plains.px.js -> public/sprites/plains*.png, npm run plains)
 // =================================================================================================
-// Nothing may stand on the fight (hero home -0.9,3.0; enemy slots; boss 0.8,-3.2) or between it and the
+// Nothing may stand on the fight (hero home -1.4,3.0; enemy slots; boss 1.1,-4.2) or between it and the
 // two cameras (battle 1.6,8.6,15.5; title -0.7,2.2,10.5).
 // The land is a row of strips (CHUNK deep) along the road into the distance (-z), generated from a seed: a new
 // seed every run, so no two runs look alike. Between fights the hero walks FORWARD: every strip slides one
@@ -1035,7 +1044,7 @@ function buildChunk(s, seed, bias, idx) {
   }
   // FENCES are always whole rectangles; where two meet it's a T, never an X.
   // 1) a pasture the road runs through: one big field across the strip, with a wide gate front and back
-  //    where the road (and Miro, who walks at x = -0.9) goes through, and a side gate for the monsters
+  //    where the road (and Miro, who walks at x = -1.4) goes through, and a side gate for the monsters
   let pasture = rnd() < M.pasture;
   let x0 = 0, x1 = 0, z0 = 0, z1 = 0, shared = false;
   if (pasture) {
@@ -1058,7 +1067,7 @@ function buildChunk(s, seed, bias, idx) {
     if (z1 < 5.9 || lines.some(clash)) pasture = false;
   }
   if (pasture) {
-    const gateAt = (z) => { const r = roadX(f.u - z); return [Math.min(r, -0.9) - 1.9, Math.max(r, -0.9) + 1.9]; };
+    const gateAt = (z) => { const r = roadX(f.u - z); return [Math.min(r, -1.4) - 1.9, Math.max(r, -1.4) + 1.9]; };
     const [b0, b1] = gateAt(z0), [c0, c1] = gateAt(z1);
     note(edges(x0, x1, z0, z1));
     fenceLine('x', z0, x0, x1, (x) => x < b0 || x > b1, 1);

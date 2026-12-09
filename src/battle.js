@@ -6,7 +6,7 @@ import { World } from './world.js';
 import { FX } from './fx.js';
 import { addFace } from './battle-enemies.js';
 import { UPGRADES, baseStats } from './battle-upgrades.js';
-import { isBlockItem, RELICS, RELIC_TAGS, relicIcon, relicTags, FORGE, FORGE_UPS, NOT_SOLD, UP_PRICE, CHEST_PRICE, CHEST_ODDS, chestDesc, MOVE_PRICE, MOVE_RARITY, RELIC_PRICE, RELIC_CHANCE, JEWEL, POTION_PRICE, POTION_BATTLES, POTION_CHANCE, PREMIUM_FROM, PREMIUM_MULT, merchIcon, shopFx } from './shop-catalog.js';
+import { isBlockItem, RELICS, RELIC_TAGS, relicIcon, relicTags, FORGE, FORGE_UPS, NOT_SOLD, UP_PRICE, CHEST_PRICE, CHEST_ODDS, chestDesc, MOVE_PRICE, MOVE_RARITY, RELIC_PRICE, RELIC_CHANCE, JEWEL, POTION_PRICE, POTION_BATTLES, POTION_CHANCE, PREMIUM_FROM, PREMIUM_MULT, merchIcon, shopFx, holoFx } from './shop-catalog.js';
 import { WEAPONS, ZONES, loadSave, saveSave, unlockWeapon, bestProgress, ADMIN, ADMIN_ZONE, ADMIN_BATTLE, ADMIN_SHINY, ADMIN_DEATH } from './meta.js';
 import { ensureMeta, isOpen, checkUnlocks, markSeen, itemInfo } from './unlocks.js';
 import { openCollection } from './collection.js';
@@ -61,14 +61,16 @@ const hero = new HeroClass();
 scene.add(hero.root);
 // where the hero stands in a fight. On bow runs Leap Shot moves it back towards the camera (heroSteps, see
 // "DISTANCE"); HERO_HOME is that live spot (everything that aims at the hero uses it), HERO_BASE the normal one
-const HERO_BASE = new THREE.Vector3(-0.9, 0, 3.0);
+// (x -1.4, was -0.9: together with the slot row below moved back and right, a monster in the back-left slot is
+// no longer hidden behind him from the battle camera, on a wide screen or a phone held upright)
+const HERO_BASE = new THREE.Vector3(-1.4, 0, 3.0);
 const HERO_HOME = HERO_BASE.clone();
 
 const CAM_BATTLE = { pos: new THREE.Vector3(1.6, 5.0, 15.2), look: new THREE.Vector3(0.1, 0.0, -0.8) };
 // the normal framing; on bow runs CAM_BATTLE is shifted back with the hero after a Leap Shot (camToHero)
 const CAM_HOME = { pos: CAM_BATTLE.pos.clone(), look: CAM_BATTLE.look.clone() };
 // a run opens close on the hero and pulls back to CAM_BATTLE
-const CAM_INTRO = { pos: new THREE.Vector3(-0.7, 2.2, 10.5), look: new THREE.Vector3(-0.9, -0.4, 3) };
+const CAM_INTRO = { pos: new THREE.Vector3(-1.2, 2.2, 10.5), look: new THREE.Vector3(-1.4, -0.4, 3) }; // (follows HERO_BASE)
 // The title screen is the hero's house (src/house.js), far from the arena. Its camera is written every
 // frame by house.frame() (default framing for the aspect + the player's drag), so CAM_TITLE is live.
 const house = new House(scene);
@@ -271,7 +273,7 @@ function rate(r, pos, height = 2.4) {
     if (state.cold > 0) { state.cold = Math.max(0, state.cold - 1); updateCold(); }
     if (state.tremor) tremorPerfect(); // RED RIFT: keeping your nerve in a tremor round pays
     // Old Hourglass relic: the first PERFECT in a move that cost EP gives 1 back
-    if (hasRelic('hourglass') && state.epMove) { state.epMove = false; state.ep = Math.min(state.stats.maxEp, state.ep + 1); fx.damageNumber(hero.root.position, 3.0, `+1${ico('ep')}`, 'heal'); updateHud(); }
+    if (hasRelic('hourglass') && state.epMove) { state.epMove = false; state.ep = Math.min(state.stats.maxEp, state.ep + 1); fx.damageNumber(hero.root.position, 3.0, `+1${ico('ep')}`, 'ep'); updateHud(); }
     state.perfects = (state.perfects || 0) + 1; // counted for the pay screen (and the Scarab)
     bumpStreak();
     hitStop = Math.max(hitStop, 0.07 + 0.012 * Math.min(state.streak, 6)); // a tiny freeze sells the perfect, a bit longer as the streak climbs
@@ -296,7 +298,7 @@ function bumpStreak() {
   state.perfects = (state.perfects || 0) + 1;
   if (state.stats.streakEp && state.perfects % 3 === 0) { // Hot Streak power-up
     state.ep = Math.min(state.stats.maxEp, state.ep + 1);
-    fx.damageNumber(hero.root.position, 3.4, `+1${ico('ep')}`, 'crit');
+    fx.damageNumber(hero.root.position, 3.4, `+1${ico('ep')}`, 'ep');
     updateHud();
   }
   showStreak(true);
@@ -317,7 +319,7 @@ function showStreak(bump) {
   el.classList.toggle('show', n >= 2);
   if (n < 2) return;
   const max = n >= streakCap();
-  el.innerHTML = `<b>×${n}</b><small>${max ? t('streak.max') : t('streak')}</small>`;
+  el.innerHTML = `${ico('star')}<b>×${n}</b>${max ? `<small>${t('streak.max')}</small>` : ''}`;
   el.classList.toggle('hot', max);
   if (bump) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
 }
@@ -405,12 +407,20 @@ function battleWon() {
   return true;
 }
 const facingAngleTo = (from, to) => Math.atan2(to.x - from.x, to.z - from.z);
+const _faceH = new THREE.Vector3(), _faceE = new THREE.Vector3();
+const FACE_DEAD = 0.04; // monster facing: how far past the hero (screen units) before it turns round
 const heroFace = (p) => { state.heroFacing = p ? p.clone() : null; };
 
+// the run from his spot over to a monster: 1.5x slower and at an even pace (not a dash)
+const HERO_APPROACH_SLOW = 1.5;
 async function heroWalk(to, dur) {
   const from = hero.root.position.clone();
+  const approach = from.distanceTo(HERO_HOME) < 0.3 && to.distanceTo(HERO_HOME) > 0.5;
+  if (approach) dur *= HERO_APPROACH_SLOW;
   state.heroMove = 1;
-  await tween(dur, (k) => hero.root.position.lerpVectors(from, to, easeOut(k)));
+  // approach: even pace, easing only in the last stretch, so the legs match the ground he covers
+  const ease = approach ? (k) => (k < 0.8 ? k * 1.1 : 0.88 + (1 - (1 - (k - 0.8) / 0.2) ** 2) * 0.12) : easeOut;
+  await tween(dur, (k) => hero.root.position.lerpVectors(from, to, ease(k)));
   state.heroMove = 0;
 }
 function frontOf(e, gap = 1.0) {
@@ -525,7 +535,7 @@ const _coinTo = new THREE.Vector3();
 function gainEp(n, pos = HERO_HOME, height = 3.5) {
   if (state.ep >= state.stats.maxEp) return;
   state.ep = Math.min(state.stats.maxEp, state.ep + n);
-  fx.damageNumber(pos, height, `+${n}${ico('ep')}`, 'heal');
+  fx.damageNumber(pos, height, `+${n}${ico('ep')}`, 'ep');
   updateHud();
 }
 function killEnemy(e) {
@@ -820,7 +830,7 @@ async function strike(e, { damage, dodge = 1, block = 1, parry = true, thorns = 
     if (hasRelic('leech')) healHero(2);
     gainEp(state.kStance ? 2 : 1); // a parry is the hardest press: it always pays 1 EP (2 in the katana's Parry Stance)
     // relics: Bark Plate (+1 more EP), Duelist's Glove (the next move crits), Mirror Shield (the counter hits everyone)
-    if (hasRelic('bark')) { state.ep = Math.min(S.maxEp, state.ep + 1); fx.damageNumber(HERO_HOME, 3.5, `+1${ico('ep')}`, 'crit'); updateHud(); }
+    if (hasRelic('bark')) { state.ep = Math.min(S.maxEp, state.ep + 1); fx.damageNumber(HERO_HOME, 3.5, `+1${ico('ep')}`, 'ep'); updateHud(); }
     if (hasRelic('glove')) state.gloveCrit = true;
     const mult = S.counter * (state.stance ? 2 : 1) * (state.kStance ? 2 : 1);
     const counter = (S.atk * mult + (S.thorns ? 2 * S.thorns : 0)) * (S.dmgMult || 1);
@@ -942,9 +952,17 @@ function chooseCommand() {
       for (const e of list) {
         const b = document.createElement('button');
         b.className = 'cmd';
-        b.innerHTML = `<span class="ic">${ico(e.charging ? 'warn' : 'target')}</span><span class="tx"><div class="nm">${e.hideBar || state.weather === 'blizzard' ? '???' : tx(e.name)}</div></span>`; // plain name on the paper button: gold is unreadable there
-        b.onpointerenter = b.onfocus = () => { setTargets(e); camGoal = targetCam([e]); };
-        b.onclick = () => done({ cmd: c, target: e });
+        b.innerHTML = `<span class="ic">${ico(e.charging ? 'warn' : 'target')}</span><span class="tx"><div class="nm">${e.hideBar || state.weather === 'blizzard' ? '???' : tx(e.name)}</div></span><span class="ok">${t('cmd.ok')}</span>`; // plain name on the paper button: gold is unreadable there
+        b.onpointerenter = b.onfocus = () => setTargets(e);
+        // touch screens have no hover: the first tap marks the target (outline in the scene + an OK on the button),
+        // a second tap on the same button confirms. Mouse / keyboard pick straight away.
+        b.onclick = () => {
+          if (!NO_HOVER.matches || b.classList.contains('armed')) return done({ cmd: c, target: e });
+          grid.querySelectorAll('.cmd.armed').forEach((x) => x.classList.remove('armed'));
+          b.classList.add('armed');
+          setTargets(e);
+          playSfx('menu');
+        };
         grid.appendChild(b);
       }
       const back = document.createElement('button');
@@ -954,7 +972,6 @@ function chooseCommand() {
       grid.appendChild(back);
       setTargets(list);
       targetPick = { list, pick: (e) => done({ cmd: c, target: e }) };
-      camGoal = targetCam(list); // cinematic close-up on the enemies while choosing
     };
     const done = (choice) => {
       camGoal = CAM_BATTLE;
@@ -964,7 +981,9 @@ function chooseCommand() {
       cmdMain = false;
       targetPick = null;
       cmdAbort = null;
-      resolve(choice);
+      // coming out of the target close-up: glide back to the battle view first, then the move starts
+      if (choice.cmd && camPos.distanceTo(CAM_BATTLE.pos) > 0.6) camGlide(CAM_BATTLE, CAM_GLIDE, () => resolve(choice));
+      else resolve(choice);
     };
     cmdAbort = () => done({ cmd: null });
     showMain();
@@ -988,11 +1007,11 @@ function ignite(e, dmg = 1) {
 async function doSlash(tgt) {
   state.curMove = 'slash';
   showActButtons('attack');
+  let hp = hitPointOf(tgt);
   await heroWalk(frontOf(tgt), 0.4);
   heroFace(tgt.home);
   // the free move: steady hits (x0.8 each, no ramp-up). The finisher only comes with the Flurry power-up.
   let hits = 0;
-  let hp = hitPointOf(tgt);
   while (tgt.alive) {
     const open = now;
     cueRing(hp, 0.4);
@@ -1039,9 +1058,9 @@ async function doLunge(tgt) {
   state.ep -= state.stats.lungeCost;
   updateHud();
   showActButtons('attack');
+  const hp = hitPointOf(tgt);
   await heroWalk(frontOf(tgt, 2.2), 0.35);
   heroFace(tgt.home);
-  const hp = hitPointOf(tgt);
   const open = now;
   const dur = 0.7;
   cueRing(tgt.high ? aimPoint(tgt) : hp, dur); // a flyer: the ring sits on it, as the target marker
@@ -1113,9 +1132,9 @@ async function staggerCheck(tgt) {
 async function doChop(tgt) {
   state.curMove = 'chop';
   showActButtons('attack');
+  const hp = hitPointOf(tgt);
   await heroWalk(frontOf(tgt), 0.4);
   heroFace(tgt.home);
-  const hp = hitPointOf(tgt);
   const open = now;
   cueRing(hp, 0.55);
   heroCharge(0.5); // the axe goes back...
@@ -1373,9 +1392,9 @@ function katanaPoint(e) {
 async function katanaFlurry(tgt, cuts, ring, mult) {
   const id = state.curMove;
   showActButtons('attack');
+  let hp = hitPointOf(tgt);
   await heroWalk(frontOf(tgt), 0.3);
   heroFace(tgt.home);
-  let hp = hitPointOf(tgt);
   for (let i = 0; i < cuts; i++) {
     const open = now;
     cueRing(hp, ring);
@@ -1419,10 +1438,10 @@ async function doIaido(tgt) {
   state.ep -= state.stats.iaidoCost;
   updateHud();
   showActButtons('attack');
+  const hp = katanaPoint(tgt);
   await heroWalk(frontOf(tgt, 2.4), 0.35);
   heroFace(tgt.home);
   hero.setExpression('determined', 10);
-  const hp = katanaPoint(tgt);
   const open = now, dur = 0.9;
   cueRing(hp, dur);
   heroCharge(0.3);
@@ -1531,9 +1550,9 @@ function shoveBack(e) {
 async function doThrust(tgt) {
   state.curMove = 'thrust';
   showActButtons('attack');
+  let hp = hitPointOf(tgt);
   await heroWalk(spearSpot(tgt), 0.4);
   heroFace(tgt.home);
-  let hp = hitPointOf(tgt);
   for (let h = 0; h < state.stats.thrustHits; h++) {
     const open = now, ring = 0.45;
     cueRing(hp, ring);
@@ -1577,10 +1596,10 @@ async function doVault(tgt) {
   state.ep -= state.stats.vaultCost;
   updateHud();
   showActButtons('attack');
-  await heroWalk(spearSpot(tgt, 1.8), 0.35);
-  heroFace(tgt.home);
   const hp = hitPointOf(tgt);
   if (tgt.high) hp.y = tgt.body.position.y - tgt.height * 0.3; // as the target marker (see aimPoint)
+  await heroWalk(spearSpot(tgt, 1.8), 0.35);
+  heroFace(tgt.home);
   const ring = 0.8, open = now;
   cueRing(hp, ring);
   heroCharge(0.6);
@@ -2133,6 +2152,69 @@ async function enemyMove(e, to, dur) {
   await tween(dur, (k) => { if (!deathOwnsIt(e)) e.root.position.lerpVectors(from, to, easeOut(k)); });
 }
 
+/** GAIT: a walker goes home on foot (its sprite back to idle first, so the walk / run can take over) */
+async function walkHome(e, dur) {
+  if (deathOwnsIt(e)) return;
+  const from = e.root.position.clone(), d = from.distanceTo(e.home);
+  if (e.sprite && e.sprite.anim !== 'run' && e.sprite.anim !== 'walk') e.sprite.play('idle');
+  const t = Math.max(dur, d / (e.def.fast ? GAIT_RUN : GAIT_WALK * 1.3));
+  await tween(t, (k) => {
+    if (deathOwnsIt(e)) return;
+    const m = k < 0.85 ? k / 0.85 * 0.92 : 0.92 + (1 - (1 - (k - 0.85) / 0.15) ** 2) * 0.08; // steady, then slows into place
+    e.root.position.lerpVectors(from, e.home, m);
+    e.root.position.y = from.y * (1 - Math.min(1, k * 4));
+  });
+  if (!deathOwnsIt(e)) e.root.position.copy(e.home);
+}
+// ---------------------------------------------------------------------------
+// GAIT: monsters whose sprite has a `walk` (and maybe `run`) anim play it whenever they travel on the ground,
+// whoever moves them (entrances, closing in, going to the strike spot, going home): the battle loop reads how
+// fast e.root moves (updateGait). It only takes over from `idle` (or its own walk / run), so an attack's own
+// anims during a move (the Magma Hound's dash) are left alone. The cadence follows the speed. Monsters without
+// these anims keep their hops.
+// ---------------------------------------------------------------------------
+// legs never go faster than this: the sheets say walk 100 ms / run 80 ms a frame, played here at x0.8 (walk 125 ms,
+// run 100 ms a frame at the matching speed); a faster move does not speed the legs up much past that (caps below)
+const GAIT_RATE = 0.8;
+const GAIT_WALK = 2.2, GAIT_RUN = 6.5;      // ground speed (units/s) the walk / run art matches (at GAIT_RATE)
+const GAIT_CAP = { walk: 1.2, run: 1.0 };   // most the cadence may follow a faster move (x GAIT_RATE)
+const GALLOP = GAIT_RUN;                    // how fast fast monsters close in (setDist 'dash', walk-ins)
+const GAIT_ON = 0.6, GAIT_OFF = 0.3;        // start / stop moving (units/s)
+const gaitAnims = (e) => e.sprite?.def?.anims || null;
+/** true when its sprite can walk: entrances and steps then skip the little hops */
+const hasGait = (e) => !!gaitAnims(e)?.walk;
+function updateGait(e, dt) {
+  const sp = e.sprite, anims = gaitAnims(e);
+  if (!anims?.walk || !(dt > 0)) return;
+  const p = e.root.position;
+  if (!e._gaitLast) { e._gaitLast = p.clone(); e._gaitV = 0; e._gaitStill = 0; return; }
+  // standing in its place (the idle loop pins it there, a hit's jolt shakes it): not travelling
+  let inst = !e.busy && !e.entering ? 0 : Math.hypot(p.x - e._gaitLast.x, p.z - e._gaitLast.z) / dt;
+  e._gaitLast.copy(p);
+  if (e._rideRel) { // riding the land in (walk-on): only its own way over the ground counts
+    inst = e._rideLast ? e._rideRel.distanceTo(e._rideLast) / dt : 0;
+    (e._rideLast || (e._rideLast = new THREE.Vector2())).copy(e._rideRel);
+  } else e._rideLast = null;
+  e._gaitV = inst < GAIT_OFF * 0.5 ? Math.min(e._gaitV, inst * 2) : e._gaitV + (inst - e._gaitV) * (1 - Math.exp(-20 * dt));
+  const v = e._gaitV;
+  if (e._gait && sp.anim !== e._gait) e._gait = null; // something else took over (an attack's own anim)
+  const free = sp.anim === 'idle' || (e._gait && sp.anim === e._gait);
+  if (!free || !e.alive) return;
+  const moving = p.y < 0.4 && (e._gait ? v > GAIT_OFF : v > GAIT_ON && inst > GAIT_ON);
+  if (moving) {
+    e._gaitStill = 0;
+    const run = !!anims.run && (v > 3.2 || (e.def.fast && v > 1.6));
+    const name = run ? 'run' : 'walk';
+    const speed = GAIT_RATE * Math.min(GAIT_CAP[name], Math.max(0.6, v / (run ? GAIT_RUN : GAIT_WALK)));
+    if (sp.anim !== name) sp.play(name, { speed });
+    else sp.speed = speed;
+    e._gait = name;
+  } else if (e._gait && (e._gaitStill += dt) > 0.08) {
+    e._gait = null;
+    sp.play('idle');
+  }
+}
+
 // ---------------------------------------------------------------------------
 // DISTANCE (the bow; generic, so another weapon could use it later): on a distance run every monster has
 // e.dist = 0, 1 or 2 (DIST_MAX, a hard cap). e.dist null = no distance: bosses, rooted monsters (def.rooted),
@@ -2209,18 +2291,25 @@ async function setDist(e, d, how = 'push', relocate = false) {
   } else if (how === 'dash') {
     fx.burst(from.clone().setY(0.2), DUST, 6, 3);
     playSfx('slimeHop');
-    await tween(0.22 + from.distanceTo(to) * 0.045, (k) => { if (!deathOwnsIt(e)) { r.position.lerpVectors(from, to, k * k); r.position.y = Math.abs(Math.sin(k * Math.PI * 4)) * 0.15; } });
+    // a gallop at GALLOP units/s (a step's dash ~0.6 s): a quick start, steady, then into its spot; the attack
+    // (and its ring) only starts once it has arrived
+    await tween(Math.max(0.45, from.distanceTo(to) / GALLOP), (k) => {
+      if (deathOwnsIt(e)) return;
+      const m = k < 0.15 ? k * k / 0.3 : k > 0.9 ? 0.825 + 0.05 * (1 - (1 - (k - 0.9) / 0.1) ** 2) : k - 0.075; // 0..0.875
+      r.position.lerpVectors(from, to, m / 0.875);
+      r.position.y = hasGait(e) ? 0 : Math.abs(Math.sin(k * Math.PI * 4)) * 0.15;
+    });
   } else {
     // a real walk at walking speed: a trot of little hops (the same bob as the walk-in entrance), a squash on each step
     const dur = Math.max(0.6, from.distanceTo(to) / DIST_WALK), steps = Math.max(3, Math.round(dur * 3.2));
-    const fly = e.high || e.def?.entrance === 'fly';
+    const fly = e.high || e.def?.entrance === 'fly', gait = hasGait(e) && !fly; // walkers: their walk anim instead of hops
     await tween(dur, (k) => {
       if (deathOwnsIt(e)) return;
       const m = (k < 0.12 ? k * k / 0.24 : k > 0.88 ? 0.88 - (1 - k) * (1 - k) / 0.24 : k - 0.06) / 0.88; // ease in / out, steady in between
       r.position.lerpVectors(from, to, m);
       const b = Math.abs(Math.sin(k * Math.PI * steps));
-      r.position.y = fly ? Math.sin(k * Math.PI * steps) * 0.12 : b * 0.22;
-      if (!fly) { const q = 1 - 0.08 * (1 - b); e.body.scale.set(1 / Math.sqrt(q), q, 1 / Math.sqrt(q)); }
+      r.position.y = fly ? Math.sin(k * Math.PI * steps) * 0.12 : gait ? 0 : b * 0.22;
+      if (!fly && !gait) { const q = 1 - 0.08 * (1 - b); e.body.scale.set(1 / Math.sqrt(q), q, 1 / Math.sqrt(q)); }
     });
     e.body.scale.set(1, 1, 1);
   }
@@ -2253,7 +2342,8 @@ function makeCtx(e) {
     // a ranged attack from afar (e.inPlace) never walks up to the hero: the moves keep it on its spot (a hop in place)
     hop: (to, dur, h = 1) => enemyHop(e, e.inPlace ? e.root.position.clone().setY(0) : to, dur, e.inPlace ? Math.min(h, 0.3) : h),
     moveTo: (to, dur = 0.4) => (e.inPlace ? wait(dur) : enemyMove(e, to, dur)),
-    goHome: (dur = 0.5) => (e.inPlace && e.root.position.distanceTo(e.home) < 0.05 ? wait(dur * 0.5) : enemyHop(e, e.home, dur, 1.2)),
+    goHome: (dur = 0.5) => (e.inPlace && e.root.position.distanceTo(e.home) < 0.05 ? wait(dur * 0.5)
+      : hasGait(e) ? walkHome(e, dur) : enemyHop(e, e.home, dur, 1.2)),
     hint,
     // from the Forest on, some attacks show no ring: read the animation instead
     cue: (pos, dur, col) => (e.noRing
@@ -2341,12 +2431,14 @@ function spawnEnemy(typeId, home, lvl = battleLevel()) {
   return e;
 }
 
+// the arena row (and the boss's spot) sits 1 back and 0.3 right of where it was, with the same gaps, so that from
+// the battle camera the back-left slot is not hidden behind the hero (HERO_BASE); keep the gaps when moving it
 const SLOTS = {
-  1: [new THREE.Vector3(0.9, 0, -2.2)],
-  2: [new THREE.Vector3(-0.9, 0, -2.6), new THREE.Vector3(2.3, 0, -1.4)],
-  3: [new THREE.Vector3(-2.0, 0, -2.6), new THREE.Vector3(0.7, 0, -2.9), new THREE.Vector3(2.9, 0, -1.0)],
+  1: [new THREE.Vector3(1.2, 0, -3.2)],
+  2: [new THREE.Vector3(-0.6, 0, -3.6), new THREE.Vector3(2.6, 0, -2.4)],
+  3: [new THREE.Vector3(-1.7, 0, -3.6), new THREE.Vector3(1.0, 0, -3.9), new THREE.Vector3(3.2, 0, -2.0)],
 };
-const BOSS_SLOT = new THREE.Vector3(0.8, 0, -3.2);
+const BOSS_SLOT = new THREE.Vector3(1.1, 0, -4.2);
 
 function summon(typeId, lvl = battleLevel()) {
   const free = SLOTS[3].filter((s) => !alive().some((x) => (x.slot || x.home).distanceTo(s) < (x.boss ? 2.2 : 1.2)));
@@ -2676,8 +2768,11 @@ async function walkOn(zone, withEnemies = false) {
       e.entering = true;
       // where they come from: out of the woods on the right, on the left, or straight down the road ahead
       const from = ['right', 'left', 'ahead'][Math.floor(Math.random() * 3)];
-      const side = from === 'right' ? 34 + i * 5 : from === 'left' ? -(34 + i * 5) : (i - 1) * 2;
-      const back = from === 'ahead' ? 30 + i * 4 : 22;
+      // walkers with legs (GAIT) come from nearer, so their own walk / run over the moving land stays a readable pace
+      const g = kind === 'walk' && hasGait(e);
+      const far = g ? 12 + i * 3 : 34 + i * 5;
+      const side = from === 'right' ? far : from === 'left' ? -far : (i - 1) * 2;
+      const back = from === 'ahead' ? (g ? 10 + i * 2 : 30 + i * 4) : g ? 8 : 22;
       if (kind === 'walk' || kind === 'fly') riders.push({ e, side, back, up: kind === 'fly' ? 8 : 0, lag: i * 0.06 }); // deep in the haze
       else { later.push(e); e.root.position.set(e.home.x, -50, e.home.z); } // out of sight until its turn
     });
@@ -2692,12 +2787,14 @@ async function walkOn(zone, withEnemies = false) {
       const across = smooth01(Math.min(1, Math.max(0, (k - r.lag) / 0.8)));
       const h = r.e.home, root = r.e.root;
       root.position.set(h.x + r.side * (1 - across), h.y + r.up * (1 - across), h.z - DIST * (1 - m) - r.back * (1 - across));
-      if (!r.up) root.position.y = Math.abs(Math.sin(k * 30 + r.lag * 9)) * 0.2 * (1 - across); // a trot
+      // GAIT: its legs follow its own way over the land, not the land's ride towards the camera
+      (r.e._rideRel || (r.e._rideRel = new THREE.Vector2())).set(r.side * (1 - across), r.back * (1 - across));
+      if (!r.up) root.position.y = hasGait(r.e) ? 0 : Math.abs(Math.sin(k * 30 + r.lag * 9)) * 0.2 * (1 - across); // a trot (walkers: their walk)
     }
   });
   tr.end();
   daytimeWalk(null); // ...and blink in again around the new spot
-  for (const r of riders) { r.e.root.position.copy(r.e.home); r.e.entering = false; }
+  for (const r of riders) { r.e.root.position.copy(r.e.home); r.e.entering = false; r.e._rideRel = null; }
   state.heroMove = 0;
   state.heroFacing = null;
   if (later.length) await Promise.all(later.map((e, i) => enemyEntrance(e, i * 0.22)));
@@ -2722,15 +2819,21 @@ async function enemyEntrance(e, delay) {
   const home = e.home.clone(), r = e.root;
   // walkers start well outside the view (right side, any screen shape) and walk in; flyers come from high up
   const ahead = Math.random() < 0.4; // some walk in from far up ahead, the rest from the right
-  const from = kind === 'walk' ? home.clone().add(ahead ? new THREE.Vector3(0, 0, -26 - delay * 8) : new THREE.Vector3(22 + delay * 6, 0, -3))
+  const gait = kind === 'walk' && hasGait(e); // walkers / runners: their own legs, at their own pace (no hops)
+  const from = gait ? home.clone().add(ahead ? new THREE.Vector3(0, 0, -16 - delay * 5) : new THREE.Vector3(13 + delay * 4, 0, -2))
+    : kind === 'walk' ? home.clone().add(ahead ? new THREE.Vector3(0, 0, -26 - delay * 8) : new THREE.Vector3(22 + delay * 6, 0, -3))
     : kind === 'fly' ? home.clone().add(new THREE.Vector3(8, 15, -4))
     : kind === 'rise' || kind === 'dig' || kind === 'crack' ? home.clone().add(new THREE.Vector3(0, -(e.height + 0.6), 0))
     : home.clone().add(new THREE.Vector3(0, 14, 0));
   e.entering = true; // the idle loop leaves its position alone until it has arrived
   r.position.copy(from); // set before the first frame: nobody pops in at home
   if (delay) await wait(delay);
-  if (kind === 'walk') {
-    await tween(1.6, (k) => { r.position.lerpVectors(from, home, 1 - (1 - k) ** 2); r.position.y = Math.abs(Math.sin(k * Math.PI * 6)) * 0.25 * (1 - k * k); });
+  if (gait) {
+    const d = from.distanceTo(home), sp = e.def.fast ? GALLOP : GAIT_WALK * 1.2;
+    e.sprite?.play('idle'); // the gait takes it from idle
+    await tween(d / sp * 1.06, (k) => r.position.lerpVectors(from, home, k < 0.88 ? k / 0.88 * 0.94 : 0.94 + (1 - (1 - (k - 0.88) / 0.12) ** 2) * 0.06));
+  } else if (kind === 'walk') {
+    await tween(1.6, (k) => { r.position.lerpVectors(from, home, 1 - (1 - k) ** 2); r.position.y = hasGait(e) ? 0 : Math.abs(Math.sin(k * Math.PI * 6)) * 0.25 * (1 - k * k); });
   } else if (kind === 'fly') {
     await tween(1.2, (k) => { r.position.lerpVectors(from, home, 1 - (1 - k) ** 3); });
   } else if (kind === 'dig') {
@@ -3681,7 +3784,7 @@ async function visitSeller(saved = null) {
         const cost = itemPrice(d);
         const cls = `${i === sel ? ' sel' : ''}${d.sold ? ' sold' : state.gold < cost ? ' poor' : ''}${d.k === 'chest' || d.chestSlot ? ' chest' : ''}${d.k === 'chest' ? ' chesttile' : ''}${d.ticket ? ' ticket' : ''}${d.premium ? ' premium' : ''}${HOLO.includes(v.rar) ? ' r-' + v.rar : ''}`; // rare+ items (chests too) get a holographic shine
         // coupons (weapon upgrades): a plain half-width card with the price on top like the others; details in the tooltip
-        return `<div class="shop-slot${cls}"><button class="shop-item" data-i="${i}">${d.ticket ? `<i class="pi pi-w-${state.weapon || 'sword'} tk-wpn"></i>` : ''}${d.ticket && v.badge ? `<span class="tk-scroll">${ico(v.icon)}<i class="pi pi-${v.badge} mbadge"></i></span>` : ico(v.icon)}${v.badge && !d.ticket ? `<i class="pi pi-${v.badge} mbadge"></i>` : ''}<span class="price">${ico('coin')}${cost}</span></button>${d.sold ? '' : shopFx(v.icon, d.k === 'chest' ? d.rar : '', i)}`
+        return `<div class="shop-slot${cls}"><button class="shop-item" data-i="${i}">${d.ticket ? `<i class="pi pi-w-${state.weapon || 'sword'} tk-wpn"></i>` : ''}${d.ticket && v.badge ? `<span class="tk-scroll">${ico(v.icon)}<i class="pi pi-${v.badge} mbadge"></i></span>` : ico(v.icon)}${v.badge && !d.ticket ? `<i class="pi pi-${v.badge} mbadge"></i>` : ''}<span class="price">${ico('coin')}${cost}</span>${HOLO.includes(v.rar) && !d.sold ? holoFx(i) : ''}</button>${d.sold ? '' : shopFx(v.icon, d.k === 'chest' ? d.rar : '', i)}`
           + (i === sel ? `<button class="shop-buy" data-buy="${i}">${t('shop.buy')}</button>` : '') + '</div>';
       }).map((html, i, all) => {
         // the coupons go together, side by side, under the first card
@@ -3788,6 +3891,39 @@ function updateCold() {
   const n = state.cold || 0;
   el.classList.toggle('show', state.zone?.id === 'snow' && n > 0);
   el.innerHTML = `${ico('cold')}${n}`;
+}
+/** what's on Miro, after gold and streak in the status row: poison and burn with their turns left */
+function renderHeroStatus() {
+  const el = $('hstatus');
+  if (!el) return;
+  let html = '';
+  if (state.heroPoison > 0) html += `<span class="poison">${ico('poison')}${state.heroPoison}</span>`;
+  if (state.heroBurn > 0) html += `<span class="burn">${ico('burn')}${state.heroBurn}</span>`;
+  if (el.innerHTML !== html) el.innerHTML = html;
+}
+/** the heart and bolt next to the bars: 10x10 pixel art, drawn once into the icons' backgrounds */
+const STAT_ICONS = {
+  'hp-ico': { rows: ['.###..###.', '#hhr##rrr#', '#hrrrrrrr#', '#rrrrrrrr#', '#rrrrrrrr#', '#rrrrrrrr#', '.#rrrrrr#.', '..#rrrr#..', '...#rr#...', '....##....'],
+    cols: { '#': '#000', r: '#c8463a', h: '#f08a6e' } },
+  'ep-ico': { rows: ['..........', '......hbb.', '.....hbb..', '....hbb...', '...hbbbbb.', '......bb..', '.....bb...', '....bb....', '....b.....', '..........'],
+    cols: { '#': '#000', b: '#4f8fd0', h: '#a6d8f5' }, outline: true },
+};
+function statIcons() {
+  if (statIcons.done) return;
+  statIcons.done = true;
+  for (const [id, { rows, cols, outline }] of Object.entries(STAT_ICONS)) {
+    const c = document.createElement('canvas'); c.width = c.height = 10;
+    const g = c.getContext('2d');
+    const at = (x, y) => (rows[y] || '')[x] || '.';
+    rows.forEach((r, y) => [...r].forEach((ch, x) => {
+      let col = ch !== '.' ? cols[ch] : null;
+      // outline: an empty pixel next to a filled one turns black
+      if (!col && outline && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx, y + dy) !== '.')) col = '#000';
+      if (col) { g.fillStyle = col; g.fillRect(x, y, 1, 1); }
+    }));
+    const el = $(id);
+    if (el) el.style.backgroundImage = `url(${c.toDataURL()})`;
+  }
 }
 function setWeather(kind) {
   state.weather = kind || null;
@@ -4483,8 +4619,10 @@ function updateHud() {
   $('hp-text').textContent = `${state.hp}/${s.maxHp}`;
   // energy: a smaller bar split into one segment per point
   $('ep-fill').style.width = (state.ep / s.maxEp) * 100 + '%';
-  $('ep-ticks').style.setProperty('--seg', 100 / s.maxEp + '%');
+  $('ep-text').textContent = `${state.ep}/${s.maxEp}`;
   $('gold').innerHTML = `${ico('coin')}${state.gold || 0}`;
+  statIcons();
+  renderHeroStatus();
   if (state.mode !== 'title' && state.gold > save.stats.gold) save.stats.gold = state.gold; // milestone: gold held at once
   renderPotions();
   const z = state.zone;
@@ -4504,15 +4642,25 @@ function renderPotions() {
   });
 }
 let targetSet = null;
+/** a timed, eased camera move (used after picking a target, so the view doesn't snap back) */
+const CAM_GLIDE = 0.55;
+let camTween = null;
+function camGlide(to, dur, cb) {
+  camGoal = to;
+  camTween = { fromPos: camPos.clone(), fromLook: camLook.clone(), to, dur, t0: performance.now(), cb };
+}
 /** low, close camera framing the given enemies (picking a target) */
+const NO_HOVER = matchMedia('(hover: none)');
 function targetCam(list) {
   if (!list.length) return CAM_BATTLE;
   const c = new THREE.Vector3();
   for (const e of list) c.add(e.root.position);
   c.divideScalar(list.length);
   const one = list.length === 1;
+  // portrait screens are narrow: back the close-up off so the monster doesn't fill the whole phone
+  const f = camera.aspect < 1 ? Math.min(2, 1 + (1 - camera.aspect) * 2) : 1;
   return {
-    pos: c.clone().add(new THREE.Vector3(one ? 1.6 : 2.0, one ? 2.0 : 2.6, one ? 5.2 : 7.0)),
+    pos: c.clone().add(new THREE.Vector3((one ? 1.6 : 2.0) * f, (one ? 2.0 : 2.6) * f, (one ? 5.2 : 7.0) * f)),
     look: c.clone().add(new THREE.Vector3(0, one ? 1.0 : 0.8, 0)),
   };
 }
@@ -4547,6 +4695,9 @@ function updateEnemyHud() {
       dist: hasDist(e) ? [e.dist, distMax()] : null, // DISTANCE: pips under the bar
       target: !!targetSet && targetSet.includes(e) && targetSet.length === 1,
     }, camera, t, e.root);
+    // the highlighted target gets a pulsing gold outline round its sprite (the camera stays where it is)
+    const u = e.sprite?.material?.uniforms?.uOutline;
+    if (u) u.value = targetSet && targetSet.length === 1 && targetSet[0] === e ? 0.5 + 0.5 * Math.sin(t * 7) : 0;
   }
   enemyHud.end();
 }
@@ -4812,6 +4963,31 @@ renderer.setAnimationLoop(() => {
   hero.update(dt, state.heroMove);
   if (seller) seller.update(dt);
 
+  // FACING: every monster looks at the hero on screen. The art faces screen-left; one standing (or moving) to his
+  // screen-left is mirrored (sprite faceFlip). A small dead zone stops it flicking while it passes him. Bosses
+  // (layered, and always on his right) keep their art as drawn.
+  if (state.mode === 'battle') {
+    _faceH.copy(hero.root.position).project(camera);
+    for (const e of state.enemies) {
+      const sp = e.sprite;
+      if (!sp || e.boss || e.layers || !e.alive) continue;
+      _faceE.copy(e.root.position).project(camera);
+      // its screen motion, smoothed (a walker that travels sideways looks where it goes)
+      const k = 1 - Math.exp(-10 * dt);
+      e._svx = (e._svx || 0) + ((_faceE.x - (e._faceX ?? _faceE.x)) * camera.aspect / Math.max(dt, 1e-3) - (e._svx || 0)) * k;
+      e._svy = (e._svy || 0) + ((_faceE.y - (e._faceY ?? _faceE.y)) / Math.max(dt, 1e-3) - (e._svy || 0)) * k;
+      e._faceX = _faceE.x; e._faceY = _faceE.y;
+      if (e._gait) {
+        // walking / running: sideways on screen it looks where it goes (home to the right = facing right);
+        // straight down the road or straight back it keeps the way it was looking
+        if (Math.abs(e._svx) > 0.05 && Math.abs(e._svx) > Math.abs(e._svy) * 0.5) sp.faceFlip = e._svx > 0;
+        continue;
+      }
+      const dx = (_faceE.x - _faceH.x) * camera.aspect; // screen units, the same left-right scale on a phone
+      if (dx < -FACE_DEAD) sp.faceFlip = true;
+      else if (dx > FACE_DEAD) sp.faceFlip = false;
+    }
+  }
   for (const e of state.enemies) {
     e.t += dt;
     // shiny monsters: a light, steady trickle of pixel sparkles (about 8 a second)
@@ -4823,8 +4999,9 @@ renderer.setAnimationLoop(() => {
       if (e.burnTurns > 0) m.emissive.setRGB(0.3 + f, 0.08 + f, f);
       else m.emissive.setRGB(f, f, f);
     }
+    updateGait(e, dt);
     if (!e.busy && e.alive) {
-      try { e.def.idle && e.def.idle(e, dt); } catch (err) { console.error(err); e.def.idle = null; }
+      if (!e._gait) try { e.def.idle && e.def.idle(e, dt); } catch (err) { console.error(err); e.def.idle = null; } // (walking: the walk owns the sprite)
       e.jolt = Math.max(0, e.jolt - dt);
       if (!e.entering) e.root.position.set(e.home.x + Math.sin(now * 80) * e.jolt * 0.4, 0, e.home.z); // (entrances move it themselves)
       const wantE = facingAngleTo(e.root.position, hero.root.position);
@@ -4840,6 +5017,12 @@ renderer.setAnimationLoop(() => {
     camGoal = titleCam();
     camPos.copy(camGoal.pos);
     camLook.copy(camGoal.look);
+  } else if (camTween) {
+    const k = Math.min(1, (performance.now() - camTween.t0) / (camTween.dur * 1000));
+    const e = k * k * (3 - 2 * k); // smooth start and stop
+    camPos.lerpVectors(camTween.fromPos, camTween.to.pos, e);
+    camLook.lerpVectors(camTween.fromLook, camTween.to.look, e);
+    if (k >= 1) { const cb = camTween.cb; camTween = null; cb?.(); }
   } else {
     camPos.lerp(camGoal.pos, 1 - Math.exp(-3 * dt));
     camLook.lerp(camGoal.look, 1 - Math.exp(-3 * dt));
@@ -4890,6 +5073,7 @@ renderer.setAnimationLoop(() => {
   }
   fx.update(dt);
   updateEnemyHud();
+  renderHeroStatus(); // poison / burn turns in the status row (only rewrites when they change)
   if (toastTimer > 0) {
     toastTimer -= dt;
     if (toastTimer <= 0) $('toast').classList.remove('show');

@@ -326,7 +326,7 @@ const BOLT = `
   ...yyYY.......
   ..yyY.........
   ..yY..........`
-ic("ep", BOLT)
+ic("ep", BOLT, O({ swap: { y: "u", Y: "U", l: "i" } }))
 ic("ep-off", BOLT, O({ swap: { y: "q", l: "x", Y: "Q" } }))
 ic("adrenaline", BOLT, hline(0, 1, 4, "w"), hline(0, 8, 3, "w"), hline(9, 11, 4, "w"), hline(11, 8, 3, "w"),
   O({ swap: { y: "i", l: "w", Y: "u" } }))

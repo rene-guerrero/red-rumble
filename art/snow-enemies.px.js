@@ -786,6 +786,11 @@ const W_POSES = {
   // sinking into the drift: the crouch, the legs already under the snow
   sink: { pose: WP.crouch, sink: 6, mnd: 1.15, mrx: 30 },
 }
+// locomotion, in place (the game moves the sprite): the shared 6-frame walk and 4-frame gallop;
+// a puff of breath once per walk cycle, snow off the hind paws as they drive the gallop
+const W_WALK = [0, 1, 2, 3, 4, 5].map((i) => `walk_${i}`), W_RUN = [0, 1, 2, 3].map((i) => `run_${i}`)
+W_WALK.forEach((n, i) => { W_POSES[n] = { pose: WP[n], breath: i === 3 } })
+W_RUN.forEach((n, i) => { W_POSES[n] = { pose: WP[n], fx: i === 3 ? (b, g) => kick(b, g.paws.hn[0] + 6, WOLF.GY - 2, 4, 5) : null } })
 for (const [n, s] of Object.entries(W_POSES)) emit(`wolf_${n}`, wolf(s))
 emit("wolf_hidden_0", lurk(false))
 emit("wolf_hidden_1", lurk(true))
@@ -799,7 +804,11 @@ register("wolf", [WOLF.W, WOLF.H], [...WB.ANCHOR], [WB.ANCHOR[0], WOLF.GY - 17],
   pounce_hidden: A(["hidden_1", "leap", "land", "idle_0"], [300, 180, 240, 200], { impact: [2], events: { 1: "shown" } }), // straight out of the drift
   bite: A(["bite_0", "bite_1", "idle_0"], [360, 180, 200], { impact: [1] }),                 // Frost Fang (frostpuff on the impact)
   hurt: A(["hurt"], [320]),
+  walk: A(W_WALK, 100, { loop: true }),                                                     // entrances, closing in
+  run: A(W_RUN, 80, { loop: true }),                                                        // fast dashes
 })
+strip("se_wolf_walk", W_WALK.map((n) => `wolf_${n}`), WOLF.W, WOLF.H, 6)
+strip("se_wolf_run", W_RUN.map((n) => `wolf_${n}`), WOLF.W, WOLF.H, 4)
 strip("se_wolf", [...Object.keys(W_POSES), "hidden_0", "hidden_1"].map((n) => `wolf_${n}`), WOLF.W, WOLF.H, 4)
 
 // the frost puff (prop): a little cloud of cold breath, 2 frames, anchor = centre

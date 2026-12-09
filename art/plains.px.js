@@ -10,6 +10,9 @@ pal({
   F: "#2a6a48", f: "#43984a", l: "#7cc653", L: "#b6e06c", // foliage: shadow, base, light, glint
   a: "#7cc45a", A: "#66b050", b: "#98d568", B: "#72bb55", // ground grass: base, dark, light, patch
   S: "#58a04a", // ground shadow under props
+  C: "#88cc5e", N: "#9ccf60", V: "#b3c964", // ground: soft light patch, dry grass, drier
+  U: "#9a8a54", X: "#b3a166", // ground: soil specks
+  J: "#5aa658", j: "#6cba62", // ground: clover
   T: "#5a3324", t: "#7d4a30", u: "#a2683f", // trunk
   R: "#6f6a72", r: "#9c98a0", q: "#c6c5cc", Q: "#ebeaf0", // rock
   W: "#8a5a36", w: "#b9824e", v: "#dba86a", // fence wood
@@ -322,32 +325,118 @@ sprite("path", { w: 64, h: 26 }, (c) => {
 // ---------------------------------------------------------------------------------------------
 // repeating textures
 // ---------------------------------------------------------------------------------------------
-// 64x64 grass: flat base, a few soft patches and blade marks, everything wraps
-sprite("ground", { w: 64, h: 64 }, (c) => {
-  const N = 64, rnd = c.rng(21)
-  const P = (x, y, k) => c.px(((x % N) + N) % N, ((y % N) + N) % N, k)
-  c.rect(0, 0, N, N, "a")
-  // tone-on-tone patches
-  for (const [bx, by, rx, ry] of [[14, 12, 9, 5], [44, 22, 11, 6], [26, 46, 12, 6], [58, 52, 8, 5], [4, 34, 6, 4]]) {
-    for (let y = -ry; y <= ry; y++) {
-      const half = Math.round(rx * Math.sqrt(1 - (y * y) / (ry * ry + 0.5))) + ((y & 1) ? 1 : 0)
-      for (let x = -half; x <= half; x++) P(bx + x, by + y, "B")
+// 128x128 grass seen from above: soft tone patches, wind streaks, flat blade tufts, clover, a few dry
+// spots with soil specks and tiny flowers. Everything wraps; the mean colour stays close to "a".
+sprite("ground", { w: 128, h: 128 }, (c) => {
+  const N = 128, rnd = c.rng(21)
+  const W = (v) => ((v % N) + N) % N
+  const P = (x, y, k) => c.px(W(x), W(y), k)
+  const at = (x, y) => c.key(W(x), W(y))
+  const ri = (n) => Math.floor(rnd() * n)
+  // periodic value noise (cols x rows lattice, smooth), so patches cross the edges
+  const lattice = (cols, rows) => {
+    const g = Array.from({ length: cols * rows }, () => rnd())
+    const s = (t) => t * t * (3 - 2 * t)
+    return (x, y) => {
+      const fx = (x / N) * cols, fy = (y / N) * rows
+      const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = s(fx - x0), ty = s(fy - y0)
+      const G = (i, j) => g[(j % rows) * cols + (i % cols)]
+      return (G(x0, y0) * (1 - tx) + G(x0 + 1, y0) * tx) * (1 - ty) + (G(x0, y0 + 1) * (1 - tx) + G(x0 + 1, y0 + 1) * tx) * ty
     }
   }
-  // blade marks: a light blade with a dark root, or a dark "v"
-  const used = []
-  let tries = 0
-  while (used.length < 26 && tries++ < 400) {
-    const x = Math.floor(rnd() * N), y = Math.floor(rnd() * N)
-    if (used.some(([ux, uy]) => {
-      const dx = Math.min(Math.abs(ux - x), N - Math.abs(ux - x)), dy = Math.min(Math.abs(uy - y), N - Math.abs(uy - y))
-      return dx < 7 && dy < 6
-    })) continue
-    used.push([x, y])
-    const kind = used.length % 3
-    if (kind === 0) { P(x, y, "b"); P(x, y + 1, "b"); P(x + 1, y + 2, "A"); P(x + 2, y + 1, "b") }
-    else if (kind === 1) { P(x, y, "A"); P(x + 1, y + 1, "A"); P(x + 2, y, "A") }
-    else { P(x, y, "b"); P(x + 1, y + 1, "A"); P(x - 1, y + 1, "A") }
+  const field = (parts) => {
+    const v = new Float32Array(N * N)
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const sx = x + ((y & 1) ? 1 : 0) // toothed, grassy patch edges
+      let t = 0
+      for (const [fn, wgt] of parts) t += fn(sx % N, y) * wgt
+      v[y * N + x] = t
+    }
+    const sorted = Float32Array.from(v).sort()
+    return { v, q: (p) => sorted[Math.min(N * N - 1, Math.floor(p * N * N))] }
+  }
+  // patches are wider than tall (the camera looks down at an angle)
+  const tone = field([[lattice(4, 6), 1], [lattice(8, 13), 0.4]])
+  const dry = field([[lattice(5, 11), 1], [lattice(9, 19), 0.35]])
+  const tA = tone.q(0.04), tB = tone.q(0.21), tC = tone.q(0.8)
+  const dN = dry.q(0.972), dV = dry.q(0.992)
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const t = tone.v[y * N + x], d = dry.v[y * N + x]
+    let k = t < tA ? "A" : t < tB ? "B" : t > tC ? "C" : "a"
+    if (d > dV) k = "V"; else if (d > dN) k = "N"
+    c.px(x, y, k)
+  }
+  const lighter = { A: "B", B: "a", a: "C", C: "b", N: "b", V: "V", b: "b" }
+  const darker = { A: "S", B: "A", a: "B", C: "B", N: "B", V: "U", b: "a" }
+  // soil showing through the driest spots
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    if (at(x, y) === "V" && at(x + 1, y) === "V" && rnd() < 0.1) { P(x, y, "U"); if (rnd() < 0.5) P(x + 1, y, "X") }
+  }
+  // wind-swept streaks: loose groups of short strokes, one tone lighter than the grass under them
+  for (let g = 0; g < 22; g++) {
+    let x = ri(N), y = ri(N)
+    const n = 2 + ri(3)
+    for (let i = 0; i < n; i++) {
+      const len = 4 + ri(6)
+      for (let j = 0; j < len; j++) { const k = at(x + j, y); if (lighter[k]) P(x + j, y, lighter[k]) }
+      x += 3 + ri(5); y += 2 + ri(2)
+    }
+  }
+  // spaced-out placement (wrapped distance), so nothing lines up in a grid
+  const taken = []
+  const spot = (rx, ry, ok) => {
+    for (let tries = 0; tries < 300; tries++) {
+      const x = ri(N), y = ri(N)
+      if (ok && !ok(x, y)) continue
+      if (taken.some(([ux, uy, ur, uv]) => {
+        const dx = Math.min(Math.abs(ux - x), N - Math.abs(ux - x)), dy = Math.min(Math.abs(uy - y), N - Math.abs(uy - y))
+        return dx < rx + ur && dy < ry + uv
+      })) continue
+      taken.push([x, y, rx, ry])
+      return [x, y]
+    }
+    return null
+  }
+  const notDry = (x, y) => at(x, y) !== "V" && at(x, y) !== "U"
+  // clover: three or four round leaves, a touch bluer than the grass
+  for (let i = 0; i < 13; i++) {
+    const s = spot(5, 4, notDry); if (!s) continue
+    const [x, y] = s, leaves = [[0, 0], [3, 1], [1, 3], [-2, 2], [4, 4]].slice(0, 3 + ri(3))
+    for (const [lx, ly] of leaves) {
+      P(x + lx, y + ly, "j"); P(x + lx + 1, y + ly, "j"); P(x + lx, y + ly + 1, "J"); P(x + lx + 1, y + ly + 1, "J")
+    }
+  }
+  // tiny flowers: a petal speck (some with a second one) and a dark leaf under it
+  const flowers = ["p", "p", "z", "p", "z", "p", "z", "p", "p", "z", "p"]
+  for (const k of flowers) {
+    const s = spot(5, 4, notDry); if (!s) continue
+    const [x, y] = s
+    P(x, y, k); P(x, y + 1, darker[at(x, y + 1)] || "B")
+    if (rnd() < 0.45) { P(x + 3, y + 2, k); P(x + 3, y + 3, darker[at(x + 3, y + 3)] || "B") }
+    if (k === "p" && rnd() < 0.4) P(x + 1, y, "z")
+  }
+  // blade tufts lying flat: light tips ("l") over dark roots ("d"), tones relative to the grass below
+  const tufts = [
+    ["l..l.", "l.l..", ".dd.."],
+    ["..l..", "l.l.l", ".ddd."],
+    ["l....", "ll.l.", ".dd.."],
+    [".l.", ".l.", "d.d"],
+    ["l.l", ".d."],
+    ["d.d", ".d."],
+    ["..l.l..", "l.l.l.l", ".dd.dd."],
+    ["l..", "l.l", ".d."],
+  ]
+  const tip = { A: "C", B: "b", a: "b", C: "b", N: "L", j: "b", J: "b" }
+  const root = { A: "S", B: "S", a: "A", C: "A", N: "A", b: "A" }
+  for (let i = 0; i < 95; i++) {
+    const s = spot(3, 3, notDry); if (!s) continue
+    const [x, y] = s, t = tufts[ri(tufts.length)], flip = rnd() < 0.5
+    t.forEach((row, ry) => [...row].forEach((ch, rx) => {
+      if (ch === ".") return
+      const px = x + (flip ? row.length - 1 - rx : rx), py = y + ry, k = at(px, py)
+      const to = ch === "l" ? tip[k] : root[k]
+      if (to) P(px, py, to)
+    }))
   }
 })
 

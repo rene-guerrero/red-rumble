@@ -623,7 +623,7 @@ const wyrm = {
 //     stream across a strip behind the fight, with an ice bridge or planks where the trail crosses and
 //     snow-capped stepping stones on Miro's line (x = -0.9).
 //   - The aurora (night) and the snowfall stay with the camera; the fog is pulled towards a cold blue.
-// Nothing may stand on the fight (hero home -0.9,3.0; enemy slots x 1..6, z -4..0; boss 0.8,-3.2), on Miro's
+// Nothing may stand on the fight (hero home -1.4,3.0; enemy slots x -1.7..3.2, z -4..-2; boss 1.1,-4.2), on Miro's
 // line, or between the fight and the battle camera, which orbits the fight (yaw up to ~70°, up to ~16 units
 // away at the normal zoom, ~23 zoomed out).
 const CHUNK = 16;            // strip depth

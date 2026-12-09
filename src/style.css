@@ -16,6 +16,7 @@
   --cream: #f4e3c1; --cream-d: #d2b48c; --white: #fffaf0;
   --red: #c8463a; --red-d: #8e2a2a; --red-l: #f08a6e;
   --gold: #f2b63d; --gold-d: #b8791f; --gold-l: #ffe08a;
+  --ep: #4f8fd0; --ep-d: #2f5a96; --ep-l: #a6d8f5; /* energy: blue everywhere (bar, bolt icon, costs, pop-ups) */
   --green: #6fae4a; --green-d: #3e7a3a; --green-l: #a8d86a;
   --blue: #4f8fd0; --blue-d: #2f5a96; --blue-l: #a6d8f5;
   --purple: #8a5fc8; --purple-d: #5a3a8e;
@@ -159,6 +160,7 @@ a { color: inherit; }
 .dmg.player { color: var(--red-l); }
 .dmg.heal { color: var(--green-l); }
 .dmg.gold { color: var(--gold-l); font-size: var(--fs-m); }
+.dmg.ep { color: var(--ep-l); }
 .dmg.rating { font-size: var(--fs-l); color: var(--gold); text-shadow: var(--ol3); }
 .dmg.rating.perfect { color: #8ef0ff; font-size: var(--fs-xl); text-shadow: 4px 0 0 var(--ink), -4px 0 0 var(--ink), 0 4px 0 var(--ink), 0 -4px 0 var(--ink), 4px 4px 0 var(--ink), -4px 4px 0 var(--ink), 4px -4px 0 var(--ink), -4px -4px 0 var(--ink), 0 8px 0 var(--ink); }
 .dmg.rating.miss { color: var(--red-l); font-size: var(--fs-m); text-shadow: var(--ol2); }
@@ -258,32 +260,6 @@ a { color: inherit; }
   --frame: url(/ui/frame-dark.png);
   display: flex; flex-direction: column; gap: 6px; width: 58%; padding: 4px 4px 2px; color: var(--cream);
 }
-/* HP bar with a big heart badge on its left end; energy is the same bar, smaller */
-.pstats { gap: 8px; padding: 6px 8px 4px 6px; }
-.stat-bar { position: relative; margin-left: 18px; background: var(--ink2); box-shadow: 0 0 0 2px var(--ink), 0 4px 0 var(--ink); }
-.pstats { border-image: none; border-width: 0; background: none; padding: 2px 0 0 4px; width: calc(100% - 60px); max-width: 420px; }
-.stat-bar.hp .ticks { display: none; } /* one clean HP bar, no segments */
-.pstats .gold { text-shadow: var(--ol2); filter: drop-shadow(0 2px 0 var(--ink)); }
-.stat-bar.hp { height: 26px; }
-.stat-bar .fill { height: 100%; width: 100%; transition: width 0.25s steps(5); }
-.stat-bar.hp .fill { background: var(--red); box-shadow: inset 0 3px 0 var(--red-l), inset 0 -3px 0 var(--red-d); }
-.stat-bar .ticks { position: absolute; inset: 0; pointer-events: none;
-  background: repeating-linear-gradient(to right, transparent 0 calc(var(--seg, 10%) - 2px), rgba(43, 29, 26, 0.5) calc(var(--seg, 10%) - 2px) var(--seg, 10%)); }
-.stat-bar .num { position: absolute; right: 6px; top: 0; bottom: 0; display: flex; align-items: center; padding-top: 2px;
-  font-size: var(--fs-m); line-height: 1; color: var(--white); text-shadow: var(--ol1); letter-spacing: 1px; }
-.stat-bar .badge { position: absolute; left: -26px; top: 50%; transform: translateY(-50%); --pi-s: 2; z-index: 1;
-  filter: drop-shadow(2px 0 0 var(--ink)) drop-shadow(-2px 0 0 var(--ink)) drop-shadow(0 2px 0 var(--ink)) drop-shadow(0 -2px 0 var(--ink)); }
-.ep-row { display: flex; align-items: center; gap: 12px; }
-.stat-bar.ep { flex: 1; height: 12px; }
-.stat-bar.ep .fill { background: var(--gold); box-shadow: inset 0 2px 0 var(--gold-l), inset 0 -2px 0 var(--gold-d); }
-.stat-bar.ep .ticks { background: repeating-linear-gradient(to right, transparent 0 calc(var(--seg) - 2px), var(--ink) calc(var(--seg) - 2px) var(--seg)); }
-.stat-bar.ep .badge { --pi-s: 1; left: -20px; }
-/* slightly rounded bars (the outline and drop shadow follow the radius) */
-.stat-bar { border-radius: 6px; }
-.stat-bar.ep { border-radius: 4px; }
-.stat-bar .fill, .stat-bar .ticks { border-radius: inherit; }
-.pstats .gold { display: inline-flex; align-items: center; gap: 4px; color: var(--gold-l); text-shadow: var(--ol1);
-  font-size: var(--fs-m); line-height: 1; --pi-s: 1; padding-top: 2px; }
 
 /* enemy name + HP bar: drawn in the 3D scene by src/enemy-hud.js */
 @keyframes blink { 50% { opacity: 0.25; } }
@@ -323,7 +299,7 @@ a { color: inherit; }
 }
 .cmd .cost {
   position: absolute; top: -8px; right: -6px; display: flex; align-items: center; gap: 1px;
-  background: var(--ink); color: var(--gold-l); font-size: var(--fs-m); line-height: 1; padding: 2px 2px 1px 5px; --pi-s: 1;
+  background: var(--ink); color: var(--ep-l); font-size: var(--fs-m); line-height: 1; padding: 2px 2px 1px 5px; --pi-s: 1;
   box-shadow: 0 2px 0 var(--ink2);
 }
 .cmd.disabled { --frame: url(/ui/frame-gray.png); pointer-events: none; }
@@ -459,24 +435,11 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
   outline: 3px solid var(--gold-l); outline-offset: 2px; box-shadow: 0 0 0 7px var(--ink);
 }
 
-/* perfect streak counter, left side under the stats */
-.streak { position: absolute; left: 12px; top: calc(104px + env(safe-area-inset-top)); z-index: 2; display: none; flex-direction: column; align-items: flex-start;
-  pointer-events: none; line-height: 1; color: var(--gold-l); text-shadow: var(--ol2); }
-.streak.show { display: flex; }
-.streak b { font-size: var(--fs-xl); }
-.streak small { font-size: var(--fs-s); color: var(--cream); margin-top: 4px; text-shadow: var(--ol1); }
-.streak.hot b { color: #ff9a3c; animation: blink 0.5s steps(1) infinite; }
-.streak.pop b { animation: streakPop 0.25s steps(3); }
-.streak.broke { display: flex; opacity: 0; transition: opacity 0.4s steps(4); }
-@keyframes streakPop { 0% { transform: scale(1.6); } 100% { transform: scale(1); } }
 
 .admin-badge { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); z-index: 30; pointer-events: none;
   font-size: var(--fs-s); color: var(--white); background: var(--red-d); padding: 3px 6px 2px; box-shadow: 0 0 0 2px var(--ink); }
 
-/* Snowpeak: the Cold counter (under the streak) and whiteout health bars */
-.cold { position: absolute; left: 12px; top: calc(158px + env(safe-area-inset-top)); z-index: 2; display: none; align-items: center; gap: 4px;
-  pointer-events: none; color: #bfe8ff; font-size: var(--fs-l); text-shadow: var(--ol2); --pi-s: 2; }
-.cold.show { display: flex; }
+/* Snowpeak: whiteout health bars */
 .weather.blizzard { display: block; z-index: 0;
   background:
     repeating-linear-gradient(170deg, rgba(255, 255, 255, 0.5) 0 2px, transparent 2px 19px),
@@ -572,7 +535,7 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
 .relic-chip { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; padding: 0;
   background: var(--ink2); box-shadow: 0 0 0 2px var(--ink); pointer-events: auto; touch-action: manipulation; }
 /* active potions under the HP / EP bars: a small bottle with the battles left */
-.potions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: 18px; --pi-s: 1; }
+.potions { display: flex; flex-wrap: wrap; gap: 6px; --pi-s: 1; }
 .potions:empty { display: none; }
 .potion-chip { position: relative; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; padding: 0;
   background: var(--ink2); box-shadow: 0 0 0 2px var(--ink); pointer-events: auto; touch-action: manipulation; }
@@ -685,7 +648,7 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
 /* relic build tags: relics that share a colour work together */
 .rar-chip.tag { margin-left: 2px; }
 .tag-perfect { background: #c99a1c; } .tag-parry { background: #3f7fbf; } .tag-fire { background: #d8562a; } .tag-blood { background: #a8243c; }
-.tag-gold { background: #a87a10; } .tag-ep { background: #2f9a8a; } .tag-crit { background: #7a4ab0; }
+.tag-gold { background: #a87a10; } .tag-ep { background: var(--ep-d); } .tag-crit { background: #7a4ab0; }
 .rar.common { color: var(--cream-d); } .rar.rare { color: #7cc8ff; } .rar.epic { color: #d9a2ff; } .rar.legendary { color: #ffb347; }
 /* the BUY tab hangs from the lifted card like a folder tab */
 .shop-buy { position: absolute; left: 50%; top: calc(100% - 10px); transform: translateX(-50%); z-index: 6; padding: 3px 14px 2px;
@@ -728,7 +691,6 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
 /* ---------- landscape / PC: the 3D scene fills the screen, UI stays in readable columns ---------- */
 @media (min-aspect-ratio: 1/1) {
   #app { width: 100vw; }
-  .pstats { width: 300px; }
 
   .act-btns { padding: 0 max(18px, calc(50% - 520px)); }
   .meter { left: max(12%, calc(50% - 260px)); right: max(12%, calc(50% - 260px)); }
@@ -736,7 +698,6 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
   /* power-up picks side by side */
   .cards { flex-direction: row; max-width: 880px; align-items: stretch; }
   .card { flex: 1 1 0; flex-direction: column; justify-content: flex-start; text-align: center; padding: 18px 10px 8px; height: 196px; }
-  .pstats { max-width: 380px; }
   .title-overlay {
     background: linear-gradient(to right, transparent 0 46%, rgba(43, 29, 26, 0.2) 46% 52%, rgba(43, 29, 26, 0.4) 52% 58%, rgba(43, 29, 26, 0.6) 58% 100%);
     justify-content: center; padding: 24px 24px 24px 50%;
@@ -766,8 +727,6 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
   .cmd { min-height: 40px; }
   .cmd .ic { width: 24px; height: 24px; --pi-s: 1; }
   .cmd-title { font-size: var(--fs-s); }
-  .stat-bar.hp { height: 20px; }
-  .pstats { width: 240px; gap: 6px; }
 }
 
 /* zone to zone: black screen, two paintings, the hero walking from one into the other */
@@ -815,8 +774,6 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
 /* ---- panels are flat; only buttons keep the raised bottom edge (frame-*-flat.png = the same frame minus its shadow band) ---- */
 .hint, .cmd-panel, .loadout span, .runinfo-box, .shop-panel, .shop-sellbar, .pay-box { --frame: url(/ui/frame-dark-flat.png); }
 .reward { --frame: url(/ui/frame-paper-flat.png); }
-/* the energy bar: one clean bar, no segment lines (like the HP bar) */
-.stat-bar.ep .ticks { display: none; }
 /* reroll: the new cards are dealt in, spinning down from above and landing with a bounce */
 .shop-slot.deal { animation: shopDeal 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.25) both; transform-origin: 50% 100%; }
 @keyframes shopDeal {
@@ -1012,23 +969,16 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
 .shop-slot.r-legendary { --h1: rgba(255, 215, 140, 0.6); --h2: rgba(255, 160, 60, 0.6); --h3: rgba(255, 248, 210, 0.8); --h4: rgba(255, 120, 90, 0.45); }
 .shop-slot[class*=" r-"]:not(.ticket) .shop-item {
   background:
-    linear-gradient(115deg, transparent 38%, var(--h4) 42%, var(--h1) 46%, var(--h3) 50%, var(--h2) 54%, var(--h4) 58%, transparent 62%) 0 0 / 300% 100% no-repeat,
     url(/ui/paper.png) 0 0 / calc(32px * var(--pi-s)) calc(32px * var(--pi-s)),
     #f4e3c1;
-  animation: holoCard 3.6s steps(18) infinite;
 }
-/* the shine sweeps across in the first half, then the card rests on its plain cream */
-@keyframes holoCard { 0% { background-position: 110% 0, 0 0, 0 0; } 50%, 100% { background-position: -10% 0, 0 0, 0 0; } }
 /* coupons: the shine rides on their paper layer (::after keeps the torn edge and the dashed tear line) */
 .shop-slot.ticket[class*=" r-"] .shop-item::after {
   background:
     repeating-linear-gradient(to right, #b9996a 0 4px, transparent 4px 8px) left 3px bottom 16px / calc(100% - 6px) 2px no-repeat,
-    linear-gradient(115deg, transparent 38%, var(--h4) 42%, var(--h1) 46%, var(--h3) 50%, var(--h2) 54%, var(--h4) 58%, transparent 62%) 0 0 / 300% 100% no-repeat,
     url(/ui/paper.png) 0 0 / calc(32px * var(--pi-s)) calc(32px * var(--pi-s)),
     #f4e3c1;
-  animation: holoTicket 3.6s steps(18) infinite;
 }
-@keyframes holoTicket { 0% { background-position: left 3px bottom 16px, 110% 0, 0 0, 0 0; } 50%, 100% { background-position: left 3px bottom 16px, -10% 0, 0 0, 0 0; } }
 /* each card shines at its own time */
 .shop-slot:nth-child(2n) .shop-item, .shop-slot:nth-child(2n) .shop-item::after { animation-delay: -1.2s; }
 .shop-slot:nth-child(3n) .shop-item, .shop-slot:nth-child(3n) .shop-item::after { animation-delay: -2.4s; }
@@ -1036,11 +986,10 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
 /* chests (rare / epic) shine too, over their wooden tile */
 .shop-slot.chesttile[class*=" r-"] .shop-item {
   background:
-    linear-gradient(115deg, transparent 38%, var(--h4) 42%, var(--h1) 46%, var(--h3) 50%, var(--h2) 54%, var(--h4) 58%, transparent 62%) 0 0 / 300% 100% no-repeat,
     linear-gradient(#7a4a32, #7a4a32),
     #7a4a32;
 }
-/* holo border: a light band in the rarity tones travels round the edge of rare+ cards */
+/* holo border: two hard-edged blocks of light in the rarity tones chase round the edge of rare+ cards (no blur: pixel look) */
 @property --hb { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 .shop-slot.r-rare { --b1: #3d8cff; --b2: #bfe3ff; --b3: #1b3f8a; }
 .shop-slot.r-epic { --b1: #a24dff; --b2: #ecd0ff; --b3: #4b1d8a; }
@@ -1049,12 +998,12 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
 .shop-slot[class*=" r-"]:not(.ticket) .shop-item::before { content: ''; position: absolute; inset: -5px; padding: 5px; border-radius: 8px; pointer-events: none;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
           mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  background: conic-gradient(from var(--hb), var(--b3), var(--b1), var(--b2), #fff, var(--b2), var(--b1), var(--b3) 50%, var(--b3) 100%);
-  animation: holoBorder 2.4s steps(24) infinite; }
+  background: conic-gradient(from var(--hb), var(--b1) 0 3%, var(--b2) 3% 5%, #fff 5% 7%, var(--b2) 7% 9%, var(--b1) 9% 12%, var(--b3) 12% 50%, var(--b1) 50% 53%, var(--b2) 53% 55%, #fff 55% 57%, var(--b2) 57% 59%, var(--b1) 59% 62%, var(--b3) 62% 100%);
+  animation: holoBorder 3.2s steps(48) infinite; }
 /* coupons: their outline layer (already cut to the ticket shape) becomes the holo border */
 .shop-slot.ticket[class*=" r-"]:not(.sel) .shop-item:not(:focus-visible)::before { inset: -4px; --mx: 4px; border-radius: 8px 8px 0 0;
-  background: conic-gradient(from var(--hb), var(--b3), var(--b1), var(--b2), #fff, var(--b2), var(--b1), var(--b3) 50%, var(--b3) 100%);
-  animation: holoBorder 2.4s steps(24) infinite; }
+  background: conic-gradient(from var(--hb), var(--b1) 0 3%, var(--b2) 3% 5%, #fff 5% 7%, var(--b2) 7% 9%, var(--b1) 9% 12%, var(--b3) 12% 50%, var(--b1) 50% 53%, var(--b2) 53% 55%, #fff 55% 57%, var(--b2) 57% 59%, var(--b1) 59% 62%, var(--b3) 62% 100%);
+  animation: holoBorder 3.2s steps(48) infinite; }
 @keyframes holoBorder { to { --hb: 360deg; } }
 .shop-slot.sold .shop-item::before { animation: none; }
 .shop-slot.sold:not(.ticket) .shop-item::before,
@@ -1156,3 +1105,61 @@ html[lang="es"] #title .big-btn, html[lang="es"] #title .mid-btn { font-size: va
 .the-end .end-credits { color: #f4e6d0; text-shadow: var(--ol2); line-height: 1.7; white-space: pre-line; }
 .the-end .end-tap { color: var(--gold-l); text-shadow: var(--ol2); opacity: 0; transition: opacity 0.3s steps(3); }
 .the-end.ready .end-tap { opacity: 1; }
+
+
+/* ---------- player stats: pixel bars (heart / bolt) + the status row under them ----------
+   Everything is in whole art pixels of 3 screen px (--u), at the same size on every screen: no surprises. */
+.pstats { border-image: none; border-width: 0; background: none; --u: 3px; width: auto; max-width: none; gap: calc(var(--u) * 2); padding: 2px 0 0 4px; display: flex; flex-direction: column; align-items: flex-start; }
+.srow { display: flex; align-items: center; gap: calc(var(--u) * 2); }
+.sico { width: calc(var(--u) * 10); height: calc(var(--u) * 10); flex: none; background: center / 100% 100% no-repeat; image-rendering: pixelated; }
+.stat-bar { position: relative; flex: none; width: calc(var(--u) * 72); height: calc(var(--u) * 10); padding: var(--u); background: #000;
+  /* corners cut by one art pixel */
+  clip-path: polygon(var(--u) 0, calc(100% - var(--u)) 0, calc(100% - var(--u)) var(--u), 100% var(--u), 100% calc(100% - var(--u)),
+    calc(100% - var(--u)) calc(100% - var(--u)), calc(100% - var(--u)) 100%, var(--u) 100%, var(--u) calc(100% - var(--u)),
+    0 calc(100% - var(--u)), 0 var(--u), var(--u) var(--u)); }
+.stat-bar .in { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.stat-bar .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transition: width 0.25s steps(5); }
+.stat-bar.hp .in { background: #4a1c1e; box-shadow: inset 0 var(--u) 0 #3a1416; }
+.stat-bar.hp .fill { background: #c8463a; box-shadow: inset 0 var(--u) 0 #f08a6e, inset 0 calc(var(--u) * -1) 0 #8e2a2a; }
+.stat-bar.ep .in { background: #15233f; box-shadow: inset 0 var(--u) 0 #0e1a30; }
+.stat-bar.ep .fill { background: var(--ep); box-shadow: inset 0 var(--u) 0 var(--ep-l), inset 0 calc(var(--u) * -1) 0 var(--ep-d); }
+.stat-bar .num { position: absolute; right: calc(var(--u) * 2); top: 0; bottom: 0; display: flex; align-items: center; padding-top: 2px;
+  font-size: 16px; line-height: 1; color: var(--white); text-shadow: var(--ol1); letter-spacing: 1px; }
+/* gold first, then the streak (while it runs), then what's on Miro (poison, burn, cold): icon + number, no boxes */
+.status-row { display: flex; align-items: center; gap: 10px; min-height: 18px; margin-top: 2px; --pi-s: 1; pointer-events: none; }
+.status-row .st, .hstatus > span { display: inline-flex; align-items: center; gap: 4px; font-size: 16px; line-height: 1; padding-top: 2px;
+  color: var(--white); text-shadow: var(--ol1); }
+.status-row .pi { filter: drop-shadow(2px 0 0 var(--ink)) drop-shadow(-2px 0 0 var(--ink)) drop-shadow(0 2px 0 var(--ink)) drop-shadow(0 -2px 0 var(--ink)); margin-top: -2px; }
+.hstatus { display: inline-flex; gap: 10px; }
+.hstatus:empty { display: none; }
+.status-row .gold { color: var(--gold-l); }
+.status-row .streak { display: none; color: var(--gold-l); }
+.status-row .streak.show { display: inline-flex; }
+.status-row .streak small { font-size: 12px; color: var(--cream); }
+.status-row .streak.hot b, .status-row .streak.hot small { color: #ff9a3c; }
+.status-row .streak.hot b { animation: blink 0.5s steps(1) infinite; }
+.status-row .streak.pop b { display: inline-block; animation: streakPop 0.25s steps(3); }
+.status-row .streak.broke { display: inline-flex; opacity: 0; transition: opacity 0.4s steps(4); }
+@keyframes streakPop { 0% { transform: scale(1.6); } 100% { transform: scale(1); } }
+.status-row .cold { display: none; color: #bfe8ff; }
+.status-row .cold.show { display: inline-flex; }
+.hstatus .poison { color: #b8f59a; }
+.hstatus .burn { color: #ffb070; }
+
+/* holo sparkles on rare+ cards: 4-point pixel stars (public/ui/holo-*.png: 40 frames of 7x7 art px, the first 8 show a star
+   growing and shrinking, the rest are empty), drawn at 3 screen px per art px, each at its own spot and time */
+.holo { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.holo i { position: absolute; width: 21px; height: 21px; margin: -10px 0 0 -10px; background: var(--hs) 0 0 / 840px 21px no-repeat;
+  image-rendering: pixelated; animation: holoSp 3.3s steps(40) infinite; }
+@keyframes holoSp { to { background-position: -840px 0; } }
+.shop-slot.r-rare { --hs: url(/ui/holo-rare.png); }
+.shop-slot.r-epic { --hs: url(/ui/holo-epic.png); }
+.shop-slot.r-legendary { --hs: url(/ui/holo-legendary.png); }
+.shop-slot.sold .holo { display: none; }
+
+/* touch screens: a tapped target button is marked (gold ring + OK); tap it again to confirm */
+.cmd .ok { display: none; }
+.cmd.armed { box-shadow: 0 0 0 3px var(--gold-l), 0 0 0 6px var(--ink); }
+.cmd.armed .ok { display: inline-block; margin-left: auto; padding: 4px 8px 2px; background: var(--red); color: var(--white); font-size: var(--fs-m); line-height: 1;
+  text-shadow: var(--ol1); box-shadow: 0 0 0 2px var(--ink), 0 3px 0 var(--ink); }
+.cmd.armed .ic { display: none; } /* room for the name next to OK */

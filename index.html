@@ -17,16 +17,15 @@
     <div class="hud" id="hud">
       <div class="hud-top">
         <div class="pstats" id="pstats" style="display:none">
-          <div class="stat-bar hp"><i class="pi pi-heart badge"></i><div class="fill" id="hp-fill"></div><div class="ticks"></div><span class="num" id="hp-text"></span></div>
-          <div class="ep-row"><div class="stat-bar ep" id="ep"><i class="pi pi-ep badge"></i><div class="fill" id="ep-fill"></div><div class="ticks" id="ep-ticks"></div></div><span class="gold" id="gold"></span></div>
+          <div class="srow"><i class="sico" id="hp-ico"></i><div class="stat-bar hp"><div class="in"><div class="fill" id="hp-fill"></div></div><span class="num" id="hp-text"></span></div></div>
+          <div class="srow"><i class="sico" id="ep-ico"></i><div class="stat-bar ep" id="ep"><div class="in"><div class="fill" id="ep-fill"></div></div><span class="num" id="ep-text"></span></div></div>
+          <div class="status-row"><span class="st gold" id="gold"></span><span class="st streak" id="streak"></span><span class="st cold" id="cold"></span><span id="hstatus" class="hstatus"></span></div>
           <div class="potions" id="potions"></div>
         </div>
         <div class="room-label" id="room-label"></div>
         <button class="mute-btn" id="settings-btn" aria-label="Settings" data-i18n-aria="aria.settings"><i class="pi pi-gear"></i></button>
         <button class="mute-btn menu-btn" id="menu-btn" aria-label="Pause menu" data-i18n-aria="aria.pause" style="display:none"><i class="pi pi-pause"></i></button>
       </div>
-      <div class="streak" id="streak"></div>
-      <div class="cold" id="cold"></div>
       <div class="riddle" id="riddle"></div>
       <div class="weather" id="weather"></div>
       <div class="toast" id="toast"></div>

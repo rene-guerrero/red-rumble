@@ -28,7 +28,7 @@ const decor = new THREE.Group();
 scene.add(decor);
 zone.decorate?.(decor, kit);
 
-const heroHome = new THREE.Vector3(-0.9, 0, 3);
+const heroHome = new THREE.Vector3(-1.4, 0, 3); // as HERO_BASE in src/battle.js
 const tweens = [];
 let time = 0;
 const tween = (dur, fn) => new Promise((res) => tweens.push({ t: 0, dur, fn, res }));
@@ -59,7 +59,7 @@ if (one) {
   const hero = new THREE.Mesh(new THREE.CapsuleGeometry(0.5, 1.1, 4, 10), toonMat(0xe5484d));
   hero.position.copy(heroHome).setY(1.05);
   scene.add(hero);
-  const e = spawn(one, zone.enemies[one].boss ? new THREE.Vector3(0.8, 0, -3.2) : new THREE.Vector3(1.2, 0, -1.6));
+  const e = spawn(one, zone.enemies[one].boss ? new THREE.Vector3(1.1, 0, -4.2) : new THREE.Vector3(1.2, 0, -1.6));
   all.push(e);
   const result = q.get('r') || 'hit';
   const ringGeo = new THREE.RingGeometry(0.9, 1, 32);

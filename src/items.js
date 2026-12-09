@@ -2,7 +2,7 @@
 // Data comes from the same modules the game uses (src/shop-catalog.js, src/battle-upgrades.js, src/i18n.js).
 import './pixel-fonts.js';
 import { UPGRADES } from './battle-upgrades.js';
-import { RELICS, RELIC_TAGS, relicIcon, relicTags, FORGE, FORGE_UPS, NOT_SOLD, UP_PRICE, CHEST_PRICE, chestDesc, MOVE_PRICE, MOVE_RARITY, RELIC_PRICE, HEAL_PRICE, WEAPON_MOVES, JEWEL, POTION_PRICE, POTION_BATTLES, merchIcon, shopFx } from './shop-catalog.js';
+import { RELICS, RELIC_TAGS, relicIcon, relicTags, FORGE, FORGE_UPS, NOT_SOLD, UP_PRICE, CHEST_PRICE, chestDesc, MOVE_PRICE, MOVE_RARITY, RELIC_PRICE, HEAL_PRICE, WEAPON_MOVES, JEWEL, POTION_PRICE, POTION_BATTLES, merchIcon, shopFx, holoFx } from './shop-catalog.js';
 import { t, setLang, getLang } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -58,7 +58,7 @@ function render() {
   all = [];
   $('groups').innerHTML = groups().map((g) => `<div class="group"><h2>${g.title}</h2><div class="gnote">${g.note}</div><div class="tray">${
     g.items.map((it) => { all.push(it); const i = all.length - 1;
-      return `<div class="shop-slot${it.chest ? ' chesttile' : ''}${['rare', 'epic', 'legendary'].includes(it.rar) ? ' r-' + it.rar : ''}"><button class="shop-item" data-i="${i}">${ico(it.icon)}${it.badge ? `<i class="pi pi-${it.badge} mbadge"></i>` : ''}<span class="price">${ico('coin')}${it.price}</span></button>${shopFx(it.icon, it.chest ? it.rar : '', i)}${it.tag ? `<span class="tag">${it.tag}</span>` : ''}</div>`; }).join('')
+      return `<div class="shop-slot${it.chest ? ' chesttile' : ''}${['rare', 'epic', 'legendary'].includes(it.rar) ? ' r-' + it.rar : ''}"><button class="shop-item" data-i="${i}">${ico(it.icon)}${it.badge ? `<i class="pi pi-${it.badge} mbadge"></i>` : ''}<span class="price">${ico('coin')}${it.price}</span>${['rare', 'epic', 'legendary'].includes(it.rar) ? holoFx(i) : ''}</button>${shopFx(it.icon, it.chest ? it.rar : '', i)}${it.tag ? `<span class="tag">${it.tag}</span>` : ''}</div>`; }).join('')
   }</div></div>`).join('');
   document.querySelectorAll('.tray .shop-item').forEach((b) => {
     const it = all[+b.dataset.i];

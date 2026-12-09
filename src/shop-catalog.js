@@ -124,6 +124,12 @@ const FX_FAMILY = {
 };
 const FX_COUNT = { bubble: 3, ember: 4, steam: 3, mote: 3, snow: 3, spark: 4, glint: 3, sparkle: 2 };
 const FX_CHEST = { common: 3, rare: 5, epic: 7 };
+/** rare+ cards: little 4-point pixel sparkles popping at their own spots and times (motion in src/style.css, ".holo") */
+const HOLO_SPOTS = [[18, 20, 0], [78, 14, 0.8], [84, 70, 1.6], [16, 78, 2.4], [52, 48, 1.2]];
+export function holoFx(i = 0) {
+  const d = (i * 0.61) % 3.3;
+  return `<span class="holo">${HOLO_SPOTS.map(([x, y, t]) => `<i style="left:${x}%;top:${y}%;animation-delay:-${(d + t).toFixed(2)}s"></i>`).join('')}</span>`;
+}
 /** the particle layer for a shop card: icon = its .pi name, rar = the chest's rarity, i = the card's index (staggers the cards) */
 export function shopFx(icon, rar, i = 0) {
   let fam = FX_LIQUID[icon] ? 'bubble' : Object.keys(FX_FAMILY).find((f) => FX_FAMILY[f].includes(icon));

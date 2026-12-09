@@ -342,6 +342,11 @@ const H_POSES = {
     fx: (b, g) => { const [fx, fy] = g.paws.fn, [hx] = g.paws.hn; sparks(b, [[fx - 6, fy - 1, "e"], [fx - 4, fy - 3, "E"], [fx - 8, fy - 4, "o"], [fx - 9, fy, "o"], [hx + 7, fy - 1, "o"], [hx + 9, fy - 3, "E"]]) } },
   hurt: { pose: HP.hurt, glow: 0, fx: (b, g) => ouch(b, [[g.head[0] - 4, g.head[1] + 2], [g.head[0] - 1, g.head[1] - 2], [g.head[0] - 6, g.head[1] + 6]]) },
 }
+// locomotion, in place (the game moves the sprite): the shared 6-frame walk and 4-frame gallop, the
+// tail flame flickering every frame. (dash_* stays the blazing Flame Rush; run is the plain gallop.)
+const H_WALK = [0, 1, 2, 3, 4, 5].map((i) => `walk_${i}`), H_RUN = [0, 1, 2, 3].map((i) => `run_${i}`)
+H_WALK.forEach((n, i) => { H_POSES[n] = { pose: HP[n], tf: i % 2 } })
+H_RUN.forEach((n, i) => { H_POSES[n] = { pose: HP[n], glow: 2, tf: i % 2 } })
 for (const [n, s] of Object.entries(H_POSES)) emit(`hound_${n}`, hound(s))
 register("hound", [HND.W, HND.H], [...WB.ANCHOR], [WB.ANCHOR[0], HND.GY - 17], {
   idle: A(["idle_0", "idle_1"], 300, { loop: true }),
@@ -351,7 +356,11 @@ register("hound", [HND.W, HND.H], [...WB.ANCHOR], [WB.ANCHOR[0], HND.GY - 17], {
   rush: A(["crouch", "dash_0", "dash_1", "dash_0", "skid", "idle_0"], [300, 60, 60, 60, 220, 180], { impact: [4], events: { 1: "go" } }), // the whole rush in place
   skid: A(["skid", "idle_0"], [220, 180], { impact: [0] }),                                               // the end of a travelled dash
   hurt: A(["hurt"], [320]),
+  walk: A(H_WALK, 100, { loop: true }),                                                                   // entrances, closing in
+  run: A(H_RUN, 80, { loop: true }),                                                                      // fast moves without the Flame Rush trails
 })
+strip("re_hound_walk", H_WALK.map((n) => `hound_${n}`), HND.W, HND.H, 6)
+strip("re_hound_run", H_RUN.map((n) => `hound_${n}`), HND.W, HND.H, 4)
 strip("re_hound", Object.keys(H_POSES).map((n) => `hound_${n}`), HND.W, HND.H, 3)
 
 // loose rock chunks thrown up (drawn before the outline so each gets its own)

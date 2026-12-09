@@ -1,6 +1,6 @@
 // Builds the Plains environment art: art/plains.px.js ->
 //   public/sprites/plains.png + plains.json   atlas of props (frames: name -> [x, y, w, h])
-//   public/sprites/plains-ground.png          64x64 repeating grass
+//   public/sprites/plains-ground.png          128x128 repeating grass
 //   public/sprites/plains-sky.png             16x160 banded sky (repeats sideways)
 //   public/sprites/plains-hills.png           128x24 far hills (repeats sideways)
 // Run: node art/build-plains.mjs   (or: npm run plains)
