@@ -4,7 +4,7 @@
   display: inline-block; flex: none; vertical-align: middle;
   width: calc(16px * var(--pi-s, 2)); height: calc(16px * var(--pi-s, 2));
   background: url(/ui/icons.png) no-repeat;
-  background-size: calc(128px * var(--pi-s, 2)) calc(432px * var(--pi-s, 2));
+  background-size: calc(128px * var(--pi-s, 2)) calc(464px * var(--pi-s, 2));
   background-position: calc(var(--x) * -16px * var(--pi-s, 2)) calc(var(--y) * -16px * var(--pi-s, 2));
   image-rendering: crisp-edges; image-rendering: pixelated;
   font-size: 0; line-height: 0;
@@ -221,3 +221,20 @@
 .pi-arrowstorm { --x: 1; --y: 26; }
 .pi-barbed { --x: 2; --y: 26; }
 .pi-marked { --x: 3; --y: 26; }
+.pi-sig-sword { --x: 4; --y: 26; }
+.pi-sig-axe { --x: 5; --y: 26; }
+.pi-sig-bow { --x: 6; --y: 26; }
+.pi-sig-spear { --x: 7; --y: 26; }
+.pi-sig-katana { --x: 0; --y: 27; }
+.pi-focuscharm { --x: 1; --y: 27; }
+.pi-battlehymn { --x: 2; --y: 27; }
+.pi-stormedge { --x: 3; --y: 27; }
+.pi-aftershock { --x: 4; --y: 27; }
+.pi-barbedrain { --x: 5; --y: 27; }
+.pi-impaler { --x: 6; --y: 27; }
+.pi-seconddraw { --x: 7; --y: 27; }
+.pi-relic-echo { --x: 0; --y: 28; }
+.pi-relic-crown { --x: 1; --y: 28; }
+.pi-relic-hunger { --x: 2; --y: 28; }
+.pi-relic-goldedge { --x: 3; --y: 28; }
+.pi-relic-sigil { --x: 4; --y: 28; }

@@ -196,8 +196,11 @@ export async function fire(ctx, mesh, from, to, opts) {
   return res;
 }
 
-/** weighted random pick from a list of AttackDefs */
+/** weighted random pick from a list of AttackDefs (one with minBattle waits for the zone's battle n: ctx.battle()) */
 export function pick(ctx, list) {
+  const n = ctx.battle ? ctx.battle() : Infinity;
+  list = list.filter((a) => !(a.minBattle > n));
+  if (!list.length) return null;
   let total = 0;
   for (const a of list) total += a.weight ?? 1;
   let r = ctx.rand(0, total);

@@ -2,7 +2,7 @@
 // Data comes from the same modules the game uses (src/shop-catalog.js, src/battle-upgrades.js, src/i18n.js).
 import './pixel-fonts.js';
 import { UPGRADES } from './battle-upgrades.js';
-import { RELICS, RELIC_TAGS, relicIcon, relicTags, FORGE, FORGE_UPS, NOT_SOLD, UP_PRICE, CHEST_PRICE, chestDesc, MOVE_PRICE, MOVE_RARITY, RELIC_PRICE, HEAL_PRICE, WEAPON_MOVES, JEWEL, POTION_PRICE, POTION_BATTLES, merchIcon, shopFx, holoFx } from './shop-catalog.js';
+import { RELICS, RELIC_TAGS, relicIcon, relicTags, FORGE, FORGE_UPS, NOT_SOLD, UP_PRICE, CHEST_PRICE, chestDesc, MOVE_PRICE, MOVE_RARITY, RELIC_PRICE, HEAL_PRICE, WEAPON_MOVES, SUPPORT_MOVES, JEWEL, POTION_PRICE, POTION_BATTLES, merchIcon, shopFx, holoFx } from './shop-catalog.js';
 import { t, setLang, getLang } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -25,13 +25,16 @@ function groups() {
   const forge = Object.entries(FORGE).map(([id, f]) => ({ icon: merchIcon('forge', id, f.icon).icon, price: f.base, name: t('forge.' + id), rar: f.rarity, desc: t('forge.' + id + '.d'), tag: `Lv 1–${f.max}` }));
   for (const id of FORGE_UPS) {
     const u = up(id);
-    if (u) forge.push({ icon: merchIcon('forge', id, u.icon).icon, price: UP_PRICE[u.rarity] + 2, name: u.name, rar: u.rarity, desc: u.desc(0), tag: u.needs ? t('mv.' + u.needs) : '' });
+    if (u) forge.push({ icon: merchIcon('forge', id, u.icon).icon, price: UP_PRICE[u.rarity] + 2, name: u.name, rar: u.rarity, desc: u.desc(0), tag: u.needs ? t('mv.' + u.needs) : u.weapon ? t('cat.w.' + u.weapon) : '' });
   }
   G.push({ title: t('cat.forge'), note: t('cat.forge.n'), items: forge });
   for (const [w, ids] of Object.entries(WEAPON_MOVES)) {
     G.push({ title: `${t('cat.moves')} · ${t('cat.w.' + w)}`, note: t('cat.moves.n'),
       items: ids.slice(2).map((id) => ({ icon: 'm-scroll', badge: id, price: MOVE_PRICE, name: t('mv.' + id), rar: MOVE_RARITY, desc: t('mv.' + id + '.d', { n: 3 }) })) });
   }
+  // SUPPORT: the set-up moves every weapon can find
+  G.push({ title: `${t('cat.moves')} · ${t('cat.w.any')}`, note: t('cat.support.n'),
+    items: Object.entries(SUPPORT_MOVES).map(([id, [icon, n]]) => ({ icon: 'm-scroll', badge: icon, price: MOVE_PRICE, name: t('mv.' + id), rar: MOVE_RARITY, desc: t('mv.' + id + '.d', { n }) })) });
   const sold = UPGRADES.filter((u) => !FORGE_UPS.includes(u.id) && !NOT_SOLD.includes(u.id));
   const card = (u) => ({ icon: merchIcon('up', u.id, u.icon).icon, price: UP_PRICE[u.rarity], name: u.name, rar: u.rarity, desc: u.desc(0), tag: u.max > 1 ? `Lv 1–${u.max}` : '' });
   G.push({ title: t('cat.ups'), note: t('cat.ups.n'), items: sold.filter((u) => !u.zone).map(card) });

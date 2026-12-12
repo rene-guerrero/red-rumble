@@ -3,26 +3,27 @@
 // Zone-agnostic: a zone loads its own atlas (built by art/build-<zone>.mjs) and places sprites.
 import * as THREE from 'three';
 import { DAY, DAY_SKY_SIZE, daySkyMaterial, tickDaytime } from '../daytime.js';
+import { assetImage, assetJson } from '../preload.js';
 
 const BASE = (import.meta.env && import.meta.env.BASE_URL) || '/';
 /** world units per sprite pixel: the hero's scale (32 px = 2.2 units) */
 export const PX = 2.2 / 32;
 
 function pixelTexture(url, repeat) {
-  return new Promise((res, rej) => {
-    new THREE.TextureLoader().load(url, (t) => {
-      t.magFilter = t.minFilter = THREE.NearestFilter;
-      t.generateMipmaps = false;
-      t.colorSpace = THREE.SRGBColorSpace;
-      if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      res(t);
-    }, undefined, rej);
+  return assetImage(url).then((img) => {
+    const t = new THREE.Texture(img);
+    t.magFilter = t.minFilter = THREE.NearestFilter;
+    t.generateMipmaps = false;
+    t.colorSpace = THREE.SRGBColorSpace;
+    if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.needsUpdate = true;
+    return t;
   });
 }
 
 /** loads public/sprites/<name>.json + .png and any repeating extras (<name>-<extra>.png) */
 export async function loadScenery(name, extras = []) {
-  const meta = await (await fetch(`${BASE}sprites/${name}.json`)).json();
+  const meta = await assetJson(`${BASE}sprites/${name}.json`);
   const [atlas, ...rest] = await Promise.all([
     pixelTexture(`${BASE}sprites/${meta.image}`),
     ...extras.map((e) => pixelTexture(`${BASE}sprites/${name}-${e}.png`, true)),

@@ -55,7 +55,13 @@ const RUMBLE = [ // k: strength 0..1; wait: seconds between two rumbles (min, ma
 let RUMBLE_TEST = null;
 try { const q = new URLSearchParams(location.search); if (q.has('rumble')) RUMBLE_TEST = q.get('rumble'); } catch { /* no location */ }
 const GRIT = ['dust_0', 'dust_1', 'puff_0', 'puff_1', 'puff_2', 'pebble_0', 'pebble_1', 'pebble_2'];
-const BEAM_Y = H - 7; // the underside of the ceiling beams
+const BEAM_Y = H - 7; // the underside of the tie beams (they span the room at the eaves)
+// the roof: an A-frame seen from inside. The side walls stop at the eaves (y = H); two sloped planes climb
+// at 1:2 to the ridge over the middle of the room, and the back wall ends in a triangular gable.
+const RISE = HW / 2, RIDGE = H + RISE;
+const RAFTERS = [0.9, 20, 40, 60, D - 0.3];  // z of each pair (40 and the front one sit on a tie beam: trusses)
+const ATTIC = { x: 0, y: H + 18 };          // the round window in the gable (its centre)
+const roofY = (x) => H + RISE * (1 - Math.abs(x) / HW);
 const smooth = (a, b, v) => { const k = clamp((v - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
 
 const wx = (x) => ORIGIN.x + x * PX, wy = (y) => ORIGIN.y + y * PX, wz = (z) => ORIGIN.z + z * PX;
@@ -81,7 +87,8 @@ uniform vec3 uAmbient;
 uniform vec4 uLPos[${LIGHTS}];  // xyz, radius
 uniform vec3 uLCol[${LIGHTS}];
 uniform float uPx;
-uniform vec4 uRoom;   // room: centre x, half width, height, depth (world)
+uniform vec4 uRoom;   // room: centre x, half width, height (the eaves), depth (world)
+uniform float uRoof;  // how far the ridge rises above the eaves (world)
 uniform float uAlpha; // the floor lets the mirrored room show through
 varying vec2 vUv;
 varying vec3 vW;
@@ -108,7 +115,9 @@ void main() {
     light += uLCol[i] * f * f;
   }
   // corners: where two of the room's faces meet it gets darker (the median of the three distances)
-  vec3 r = vec3(uRoom.y - abs(P.x - uRoom.x), min(P.y, uRoom.z - P.y), P.z);
+  // (the ceiling is the pitched roof: the distance to the slope above this point)
+  float roof = uRoom.z + uRoof * (1.0 - abs(P.x - uRoom.x) / uRoom.y);
+  vec3 r = vec3(max(uRoom.y - abs(P.x - uRoom.x), 0.0), min(P.y, max(roof - P.y, 0.0) * 0.894), P.z);
   float a = max(min(r.x, r.y), min(max(r.x, r.y), r.z));
   float ao = clamp(1.0 - a / (11.0 * uPx), 0.0, 1.0);
   light *= 1.0 - 0.62 * ao * ao;
@@ -139,6 +148,14 @@ class Quads {
     this.uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
     this.mul.push(mul, mul, mul, mul);
     this.idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
+  }
+  /** a triangle: three corners (world), each with its own uv */
+  tri(a, b, c, ua, ub, uc, mul = 1) {
+    const n = this.pos.length / 3;
+    this.pos.push(...a, ...b, ...c);
+    this.uv.push(...ua, ...ub, ...uc);
+    this.mul.push(mul, mul, mul);
+    this.idx.push(n, n + 1, n + 2);
   }
   /** frame -> [w, h, u0, v0, u1, v1]; o.cw / o.ch keep only the left cw px / the bottom ch px; o.flip mirrors */
   rect(name, o = {}) {
@@ -301,6 +318,7 @@ export class House {
       uLCol: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] },
       uPx: { value: PX },
       uRoom: { value: new THREE.Vector4(wx(0), HW * PX, H * PX, D * PX) },
+      uRoof: { value: RISE * PX },
     };
     this.lamp = 0;        // 0..1: lantern and candles are lit (the hearth fire always burns)
     this.pan = new THREE.Vector2();    // the player's look-around offset (world units), eased
@@ -357,8 +375,15 @@ export class House {
       const x = wx(sd * HW);
       walls.quad([x, wy(0), wz(sd < 0 ? D : 0)], [x, wy(0), wz(sd < 0 ? 0 : D)], [x, wy(H), wz(sd < 0 ? 0 : D)], [x, wy(H), wz(sd < 0 ? D : 0)], sd < 0 ? D / T : 0, 0, sd < 0 ? 0 : D / T, H / T, 0.84);
     }
-    // ceiling (the same planks, in shadow) and the cut edge of the floor at the open front
-    walls.quad([wx(-HW), wy(H), wz(0)], [wx(HW), wy(H), wz(0)], [wx(HW), wy(H), wz(D)], [wx(-HW), wy(H), wz(D)], 0, 0, W / T, D / T, 0.6);
+    // the gable: the back wall goes on up to the ridge as a triangle, its boards upright (uv turned a quarter)
+    walls.tri([wx(-HW), wy(H), wz(0)], [wx(HW), wy(H), wz(0)], [wx(0), wy(RIDGE), wz(0)], [H / T, 0], [H / T, W / T], [RIDGE / T, HW / T], 0.86);
+    // the two roof slopes, eave to ridge: the same planks running along the ridge, in shadow
+    const SL = Math.hypot(HW, RISE);
+    for (const sd of [-1, 1]) {
+      const x = wx(sd * HW), u0 = sd < 0 ? D / T : 0, u1 = sd < 0 ? 0 : D / T;
+      walls.quad([x, wy(H), wz(sd < 0 ? D : 0)], [x, wy(H), wz(sd < 0 ? 0 : D)], [wx(0), wy(RIDGE), wz(sd < 0 ? 0 : D)], [wx(0), wy(RIDGE), wz(sd < 0 ? D : 0)], u0, 0, u1, SL / T, sd < 0 ? 0.78 : 0.68);
+    }
+    // the cut edge of the floor at the open front
     walls.quad([wx(-HW - 6), wy(-8), wz(D)], [wx(HW + 6), wy(-8), wz(D)], [wx(HW + 6), wy(0), wz(D)], [wx(-HW - 6), wy(0), wz(D)], 0, 0, (W + 12) / T, 0.25, 0.45);
     const wallMat = this._mat(s.tex.wall), wallMesh = walls.mesh(wallMat);
     g.add(wallMesh);
@@ -375,6 +400,25 @@ export class House {
     for (let x = -HW; x < HW; x += 32) b.up('skirting', x, 0, 0.3, { left: true, cw: Math.min(32, HW - x) });
     for (const z of [40, D - 0.3]) for (let x = -HW; x < HW; x += 32) b.up('beam', x, H - 7, z, { left: true, cw: Math.min(32, HW - x), mul: z < D - 1 ? 0.8 : 1 });
     for (const sd of [-1, 1]) for (const z of [0.5, D - 0.2]) for (let y = 0; y < H; y += 32) b.up('post', sd * (HW - 3), y, z, { ch: Math.min(32, H - y) });
+    // the roof timbers: a tie beam along the foot of the gable, pairs of rafters climbing the slopes (the
+    // further back, the more in shadow), and the ridge beam they meet under (its underside, two cheeks, cut end)
+    for (let x = -HW; x < HW; x += 32) b.up('beam', x, H - 7, 0.45, { left: true, cw: Math.min(32, HW - x), mul: 0.72 });
+    RAFTERS.forEach((z, i) => {
+      const mul = 0.66 + 0.085 * i;
+      b.up('rafter', -HW, H - 6, z, { left: true, mul }).up('rafter', 0, H - 6, z, { left: true, flip: true, mul });
+    });
+    const RB = { w: 3, y0: RIDGE - 9, y1: RIDGE - 1 }; // half width, underside, top
+    for (let z = 0; z < D; z += 32) {
+      const n = Math.min(32, D - z), r = b.rect('beam', { cw: n });
+      if (!r) break;
+      const [, , u0, v0, u1, v1] = r, za = wz(z), zb = wz(z + n);
+      b.quad([wx(-RB.w), wy(RB.y0), za], [wx(-RB.w), wy(RB.y0), zb], [wx(RB.w), wy(RB.y0), zb], [wx(RB.w), wy(RB.y0), za], u0, v0, u1, v1, 0.8);
+      for (const sd of [-1, 1]) b.quad([wx(sd * RB.w), wy(RB.y0), za], [wx(sd * RB.w), wy(RB.y0), zb], [wx(sd * RB.w), wy(RB.y1), zb], [wx(sd * RB.w), wy(RB.y1), za], u0, v0, u1, v1, 0.66);
+    }
+    b.up('ridge_end', 0, RB.y0 - 0.5, D - 0.1);
+    // the chimney breast goes on up through the gable to the roof; the round attic window looks at the sky
+    b.up('chimney', -70, H, 0.6, { left: true });
+    b.up('attic', ATTIC.x, ATTIC.y - 10, 0.4);
     // back wall, left to right: hearth (stew pot, tapers on the mantel), clock, window, rack and shelf
     b.up('fireplace', -56, 0, 0.6);
     b.up('pot', -68, 2, 1.6);
@@ -394,7 +438,7 @@ export class House {
     b.flat('shadow_s', -66, 67).up('fern', -66, 0, 66);
     b.flat('shadow_s', 68, 59).up('barrel', 68, 0, 58);
     b.flat('shadow_s', -64, 41).up('logs', -64, 0, 40);
-    b.up('vine', 60, H - 24, 30);
+    b.up('vine', 60, Math.round(roofY(60)) - 6 - 22, 20.3); // from the second rafter
     // hanging from the middle beam: dried herbs over the hearth
     b.up('herbs_1', -66, H - 7 - 14, 40.4).up('herbs_0', -59, H - 7 - 14, 40.4).up('herbs_2', -52, H - 7 - 16, 40.4).up('herbs_0', -46, H - 7 - 14, 40.4, { flip: true });
     // cobwebs in the front corners, under the front beam
@@ -462,6 +506,13 @@ export class House {
     bd.position.set(wx(WIN.x), wy(WIN.y + WIN.h / 2), wz(-8));
     bd.frustumCulled = false;
     g.add(bd);
+    // the attic window shows a patch of the same sky, higher up (stars at night, a cloud drifting past by day)
+    const ag = new THREE.PlaneGeometry(13 * PX, 13 * PX), au = (HOLE.x0 + 21) / SKY_W, av = 1 - (HOLE.y0 + 1) / SKY_H;
+    ag.setAttribute('uv', new THREE.Float32BufferAttribute([au, av, au + 13 / SKY_W, av, au, av - 13 / SKY_H, au + 13 / SKY_W, av - 13 / SKY_H], 2));
+    const attic = new THREE.Mesh(ag, bd.material);
+    attic.position.set(wx(ATTIC.x), wy(ATTIC.y), wz(0.2));
+    attic.frustumCulled = false;
+    g.add(attic);
     this._cinema({ wallMesh, floorMesh, floorMat, staticMesh, glowMesh });
 
     this.loaded = true;
@@ -984,24 +1035,24 @@ export class House {
 
   /** portrait: the menu covers the lower half, so the picture slides up by this fraction of the height */
   viewShift(aspect) {
-    return aspect < 1 ? 0.28 : 0;
+    return aspect < 1 ? 0.21 : 0; // (less than the menu would allow: the roof's peak needs the room above)
   }
 
   /** the title camera: the whole room in landscape, a slice round the hero in portrait, plus the pan */
   frame(camera, pos, look) {
     const aspect = camera.aspect, tv = Math.tan((camera.fov * Math.PI) / 360), th = tv * aspect;
-    const room = W * PX, tall = H * PX;
+    const room = W * PX, tall = RIDGE * PX; // (up to the ridge: the peak of the roof stays in the picture)
     let x, y, lookY, dist, span;
     if (aspect >= 1) {
       // the menu sits on the right half: the room fills the left ~70 % of the width
-      dist = Math.min(26, Math.max(room / 0.7 / (2 * th), (tall * 1.3) / (2 * tv)));
+      dist = Math.min(30, Math.max(room / 0.7 / (2 * th), (tall * 1.2) / (2 * tv)));
       x = 0.1 * 2 * dist * th;
-      y = 3.0; lookY = 2.25;
+      y = 3.0; lookY = 3.3;
       span = 0.7;
     } else {
-      dist = clamp(7 / (2 * th), 9, 24);
-      x = (SEAT.x + 9) * PX; // the hero left of centre, the window still in the picture
-      y = 3.0; lookY = 2.45;
+      dist = clamp(8.6 / (2 * th), 9, 28);
+      x = (SEAT.x + 13) * PX; // the hero left of centre, the window and the ridge still in the picture
+      y = 3.0; lookY = 2.6;
       span = room / 2 - dist * th + 0.6; // how far the view can slide before it leaves the room
     }
     const front = D * PX;

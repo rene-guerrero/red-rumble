@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import './pixel-fonts.js';
+import { preloadAll } from './preload.js';
+preloadAll(); // loading screen: every sprite and UI image up front
 import './keynav.js';
 import * as CH from './character.js';
 import { World } from './world.js';
@@ -18,6 +20,9 @@ import { SHADOW, updateShadowLook } from './shadows.js';
 import stubZone from './zone-stub.js';
 import { House, fadeThrough, fadeIn } from './house.js';
 import { EnemyHud } from './enemy-hud.js';
+import { SIG, sigOf, sigTitle, SIG_MIN_NEED, SIG_ECHO, SIG_HUNGER, SIG_GOLD, SIG_SIGIL_EP, SIG_STORM_BURN, SIG_POISON } from './signature.js'; // SIGNATURE
+import { Spotlight } from './spotlight.js'; // SPOTLIGHT
+import { LowHp } from './lowhp.js'; // LOW HP
 
 const { toonMat, blobShadow } = CH;
 const HeroClass = CH.Hero || CH.RedBall;
@@ -83,6 +88,15 @@ const camLook = camGoal.look.clone();
 let shake = 0;
 let emberT = 0; const _ember = new THREE.Vector3(), _emberV = new THREE.Vector3(), EMBER = new THREE.Color(1, 0.45, 0.12), EMBER_HOT = new THREE.Color(1, 0.9, 0.4); // max-streak embers
 let hitStop = 0, slowMo = 0, camPunch = 0; // juice: freeze frames, slow motion, camera push-in
+// ---- SPOTLIGHT / LOW HP (src/spotlight.js, src/lowhp.js): the cinematic beat on big moments, the low-health HUD.
+// Admin: ?admin&lowhp starts every fight at 25% HP; the spotlight is tuned (or switched off) in SPOTLIGHT.
+const spot = new Spotlight($('hud'));
+const lowHp = new LowHp($('hud'));
+const ADMIN_LOWHP = ADMIN && new URLSearchParams(location.search).has('lowhp');
+let luckyCrit = false; // the last rollAtk crit came from the dice (not a relic or a katana PERFECT): spotlight-worthy
+/** spotlight on Miro + these monsters (signature: hold = Infinity, released when the move ends) */
+const spotOn = (list, opts) => spot.start(list, hero.root.position, opts);
+// ---- /SPOTLIGHT / LOW HP
 let paused = false;
 
 // ---------------------------------------------------------------------------
@@ -151,7 +165,9 @@ function press(type) {
   if (presses.length > 30) presses.shift();
   if (defense && !defense.used) {
     defense.used = true;
-    if (type === 'dodge') heroDodge();
+    // HERO STATUS: stuck in goo, the dodge goes nowhere (the press still counts, as a miss)
+    if (type === 'dodge' && state.heroSticky > 0 && !noBlock()) { fx.damageNumber(HERO_HOME, 3.2, `${ico('gel')}${t('st.stuck')}`, 'rating miss'); }
+    else if (type === 'dodge') heroDodge();
     else {
       heroGuard(true);
       setTimeout(() => { if (!state.stance && !state.kStance) heroGuard(false); }, 380);
@@ -233,7 +249,7 @@ const ZONE_EASE = { plains: 1.25, forest: 1.1 };
 const reflexNow = () => state.stats.reflex * (ZONE_EASE[state.zone?.id] || 1) * (state.stats.owlEyes && isNight() ? 1.25 : 1)
   * (1 - Math.min(state.cold || 0, 10) * 0.04); // Snowpeak frostbite: every point of Cold narrows the windows
 async function judge(open, T, mult = 1) {
-  const w = TIMING * reflexNow() * mult;
+  const w = TIMING * reflexNow() * mult * (state.heroSlow > 0 ? SLOW_WIN : 1) * focusWin(); // (HERO STATUS: slowed; SUPPORT: Focus)
   await wait(w * LATE);
   const list = presses.filter((p) => p.time >= open && p.time <= T + w * LATE);
   missWhy = null;
@@ -278,6 +294,7 @@ function rate(r, pos, height = 2.4) {
     bumpStreak();
     hitStop = Math.max(hitStop, 0.07 + 0.012 * Math.min(state.streak, 6)); // a tiny freeze sells the perfect, a bit longer as the streak climbs
   } else if (r === 'miss') breakStreak();
+  sigRate(r); // SIGNATURE: the meter
 }
 
 // ---------------------------------------------------------------------------
@@ -458,7 +475,8 @@ function damageEnemy(e, amount, { crit = false, label = null, pierce = false } =
   if (e.iced) {
     if (state.curMove === 'cleave' || state.curMove === 'overhead' || (state.streak || 0) >= 3
       || state.curMove === 'skewer' // SPEAR: Skewer drives through ice
-      || (state.curMove === 'iaido' && state.lastRating === 'perfect')) { // KATANA: a perfect Iaido cuts through ice
+      || (state.curMove === 'iaido' && state.lastRating === 'perfect') // KATANA: a perfect Iaido cuts through ice
+      || state.curMove === 'sig') { // SIGNATURE: the big move breaks it
       e.iced = false;
       fx.damageNumber(e.root.position, e.height + 1.2, t('shatter'), 'rating perfect');
       fx.burst(e.root.position.clone().setY(e.height * 0.6), new THREE.Color(0.75, 0.92, 1), 18, 6);
@@ -507,26 +525,34 @@ function damageEnemy(e, amount, { crit = false, label = null, pierce = false } =
   }
   // Wisp Lantern relic: perfect presses set enemies on fire
   if (hasRelic('lantern') && state.lastRating === 'perfect' && label == null) ignite(e);
-  amount = Math.max(1, Math.round(amount - (pierce ? 0 : e.armor || 0)));
+  amount = Math.max(1, Math.round(amount - (pierce ? 0 : (e.armor || 0) + hideCut(e)))); // (ENEMY PASSIVES: Thick Hide; pierce goes through both)
+  if (label == null) spikyHit(e); // ENEMY PASSIVES: Spiky
   e.hp -= amount;
   e.flash = 0.15;
   e.jolt = 0.2;
   const st = label == null && (state.streak || 0) >= 2 ? ` st${Math.min(5, state.streak)}` : ''; // the hero's own blows grow with the streak
-  fx.damageNumber(e.root.position, e.height + 0.4, label ?? amount, (crit ? 'crit' : '') + st);
+  const pf = label == null && (state.lastRating === 'perfect' || state.lastRating === 'parry' || state.lastRating === 'perfectDodge') ? ' pf' : ''; // a perfect-timed blow flashes gold
+  fx.damageNumber(e.root.position, e.height + 0.4, label ?? amount, (crit ? 'crit' : '') + st + pf);
+  if (crit && label == null) hitStop = Math.max(hitStop, 0.05); // crits land with a short freeze
   fx.burst(e.root.position.clone().setY(e.height * 0.5), new THREE.Color(1, 1, 0.7), crit ? 10 : 6, 5);
   shake = Math.max(shake, crit ? 0.25 : 0.12);
   if (crit) camPunch = Math.max(camPunch, 0.6);
+  if (crit && luckyCrit && label == null && state.lastRating === 'perfect' && state.curMove !== 'sig' && !supportNow()) spotOn([e]); // SPOTLIGHT: a PERFECT crit
+  luckyCrit = false;
   playSfx(crit ? 'crit' : 'enemyHit');
   if (e.hp <= 0) killEnemy(e);
+  else rageCheck(e); // LOW-HP RAGE
 }
 function rollAtk(mult = 1) {
   const low = state.hp < state.stats.maxHp / 2;
   // relics: Duelist's Glove (the move after a parry crits), Blood Rose (below half HP everything crits)
-  const crit = Math.random() < state.stats.crit || !!state.gloveCrit || (low && hasRelic('rose'));
+  luckyCrit = Math.random() < state.stats.crit; // SPOTLIGHT: only a rolled crit counts as a big moment
+  const crit = luckyCrit || !!state.gloveCrit || (low && hasRelic('rose'));
   const critMult = 2;
   const wild = state.stats.wildHeart && low ? 1.5 : 1;
   const atk = state.stats.atk + (state.stats.sunblade && !isNight() ? 2 : 0)
-    + (hasRelic('midas') ? Math.floor((state.gold || 0) / 20) : 0); // Midas Knuckles relic: gold is damage
+    + (hasRelic('midas') ? Math.floor((state.gold || 0) / 20) : 0) // Midas Knuckles relic: gold is damage
+    + (state.buff?.sharpen > 0 ? SHARPEN_ATK : 0); // SUPPORT: Sharpen
   const cry = state.warcry ? 2 : 1; // War Cry: the next attack hits twice as hard
   return { dmg: atk * mult * streakMult() * wild * cry * (state.stats.dmgMult || 1) * (crit ? critMult : 1), crit };
 }
@@ -544,6 +570,8 @@ function killEnemy(e) {
   e.alive = false;
   e.hp = 0;
   e.charging = null;
+  if (!e.decoy) { hitStop = Math.max(hitStop, e.boss ? 0.16 : 0.06); shake = Math.max(shake, e.boss ? 0.45 : 0.18); } // a kill lands heavier
+  if (!e.decoy && !e.summoned && (e.boss || e.trait)) spotOn([e], { force: e.boss }); // SPOTLIGHT: the elite / boss falls
   state.kills++;
   save.stats.kills++;
   state.fightKills = (state.fightKills || 0) + 1;
@@ -569,9 +597,11 @@ function killEnemy(e) {
     const n = e.boss ? 14 : (e.trait || state.eliteBattle === state.battle ? 7 : 4) + (state.lastRating === 'perfect' ? 2 : 0) + (e.shiny ? 8 : 0);
     fx.coins(e.root.position.clone().setY(Math.min(1.4, e.height * 0.5)), n, () => _coinTo.copy(hero.root.position).setY(1.1), (i) => playSfx('coin', { step: Math.min(i, 9) }));
   }
+  for (const o of alive()) if (o.hiding === e) unhide(o); // HIDE: its cover is gone
   // beating the boss clears the zone: whatever he summoned poofs away with him
   if (e.boss) for (const o of alive()) vanish(o);
   else groupDeath(e); // group hooks: a fallen guard opens its wards, a vengeful one enrages the rest
+  if (!e.boss) splitOnDeath(e); // ENEMY PASSIVES: a big slime falls apart into two small ones
   if (!realAlive().length) { slowMo = 0.7; camPunch = 1; } // last kill of the battle
 }
 
@@ -708,6 +738,7 @@ function missCounter(e) {
 function damageHero(amount) {
   amount = Math.max(1, amount - state.stats.guard - (state.stats.glacier ? 1 : 0));
   state.hp = Math.max(0, state.hp - amount);
+  sigHurt(amount); // SIGNATURE: the axe feeds on it, the bow's run of hits breaks
   if (state.hp <= 0 && hasRelic('phoenix') && !state.phoenixUsed) {
     state.phoenixUsed = true;
     state.hp = 1;
@@ -736,12 +767,44 @@ function healHero(n) {
 }
 
 // ---------------------------------------------------------------------------
+// HERO STATUS: what a monster's blow leaves on Miro, with an icon and its turns left in the status row
+// (renderHeroStatus). Poison and burn tick 1 damage at the start of his turn (state.heroPoison / heroBurn, set by
+// strike { poison, burn }); these two last through the next monsters' round (2 = the rest of this round, his turn,
+// and the next round; they wear off when his turn after that starts):
+//   sticky (strike { sticky }, Dewdrop Slime's Sticky Glob): stuck in goo, he can't dodge, only block
+//   slow   (strike { slow }, Snowpeak's Yeti Cub): numb with cold, every timing window is tighter (SLOW_WIN)
+//   blind  (strike { blind }, Scarecrow's straw dust, Puffcap's spores): no timing rings for his defence (ctx.cue,
+//          like e.noRing) and a dark vignette: read the monster instead. Once per monster a battle, not in battle 1
+// ---------------------------------------------------------------------------
+const SLOW_WIN = 0.7;
+const HERO_STATUS = { sticky: ['heroSticky', 'gel', 'st.sticky'], slow: ['heroSlow', 'cold', 'st.slow'], blind: ['heroBlind', 'owl-eyes', 'st.blind'] };
+function heroStatus(kind) {
+  const [key, icon, text] = HERO_STATUS[kind];
+  state[key] = 2;
+  fx.damageNumber(HERO_HOME, 3.6, `${ico(icon)}${t(text)}`, 'player');
+  hint(t(text + '.hint'));
+}
+/** start of his turn: one step off each of them */
+function heroStatusTick() {
+  for (const [key] of Object.values(HERO_STATUS)) if (state[key] > 0) state[key]--;
+}
+function heroStatusClear() {
+  for (const [key] of Object.values(HERO_STATUS)) state[key] = 0;
+}
+
+// ---------------------------------------------------------------------------
 // Enemy strike resolution (DODGE / BLOCK / PARRY)
 // ---------------------------------------------------------------------------
-async function strike(e, { damage, dodge = 1, block = 1, parry = true, thorns = 0, burn = 0, burnBlock = false, poison = 0, scorched = false, freezeGuard = false, cold = 0 } = {}) {
+async function strike(e, { damage, dodge = 1, block = 1, parry = true, thorns = 0, burn = 0, burnBlock = false, poison = 0, scorched = false, freezeGuard = false, cold = 0, sticky = false, slow = false, blind = false } = {}) {
   if (state.frozenGuard) { block = 0; parry = false; } // guard frozen: only dodging works until your turn
   // BOW: no block and no parry. What could only be blocked can be dodged instead, with the block's window
   if (noBlock()) { dodge = Math.max(dodge, block); block = 0; parry = false; }
+  // HERO STATUS: stuck in goo, no dodging (the bow, which can only dodge, gets a tighter dodge instead); slowed by
+  // the cold, every window is tighter
+  if (state.heroSticky > 0) dodge = noBlock() ? dodge * 0.6 : 0;
+  if (state.heroSlow > 0) { dodge *= SLOW_WIN; block *= SLOW_WIN; }
+  dodge *= focusWin(); block *= focusWin(); // SUPPORT: Focus, wider the other way
+  if (e.rushNow) { dodge *= 0.9; block *= 0.9; } // Sugar Rush (Buzzlet): a hair less time to react, on top of its faster tempo
   // SPEAR: Brace meets the first attacker before its blow lands; if it survives, the blow lands at half
   if (state.brace && e.alive && !e.decoy) {
     if (braceCounter(e)) { if (defense) defense.open = now; return 'parry'; }
@@ -772,14 +835,17 @@ async function strike(e, { damage, dodge = 1, block = 1, parry = true, thorns = 
   if (defense) { defense.open = now; defense.used = false; }
   if (state.hp <= 0) return result;
 
-  let dmg = Math.max(1, Math.round(damage ?? e.atk));
+  let dmg = Math.max(1, Math.round(damage ?? e.atk)) + packBonus(e) + (e.rageNow ? RAGE_BONUS : 0); // (ENEMY PASSIVES: Pack Leader; LOW-HP RAGE)
   if (e.weakNext) { e.weakNext = false; dmg = Math.max(1, Math.round(dmg * 0.6)); }
+  if (e.intimTurns > 0) dmg = Math.max(1, dmg - 1); // SUPPORT: Intimidate (every blow, at least 1)
   if (e.trait === 'enraged' && e.hp < e.maxHp / 2) dmg = Math.round(dmg * 1.5);
   // Sandstorm Cloak: each enemy's first attack in a battle may miss
   if (result === 'hit' && S.cloak && !e.cloakTried) {
     e.cloakTried = true;
     if (Math.random() < 0.5) { fx.damageNumber(HERO_HOME, 3, t('r.miss'), 'rating good'); return 'dodge'; }
   }
+  // HERO STATUS: dust / spores in the eyes (a guard doesn't keep them out). Once per monster a battle, never in battle 1
+  if (blind && (result === 'hit' || result === 'block') && !e.blinded && state.battle >= 2) { e.blinded = true; heroStatus('blind'); }
   if (result === 'hit') {
     if (pressed) rate('miss', HERO_HOME, 3);
     else { breakStreak(); if (missWhy?.late) lateCheck(missWhy.late, HERO_HOME, 3.4); }
@@ -797,6 +863,8 @@ async function strike(e, { damage, dodge = 1, block = 1, parry = true, thorns = 
     if (freezeGuard) { state.frozenGuard = true; fx.damageNumber(HERO_HOME, 3.6, `${ico('frozen')}${t('frozenGuard')}`, 'player'); }
     if (cold > 0 && state.zone?.id === 'snow') { state.cold = (state.cold || 0) + cold; updateCold(); }
     if (poison > 0 && !S.antidote) { state.heroPoison = Math.max(state.heroPoison || 0, poison); fx.damageNumber(HERO_HOME, 3.4, ico('poison'), 'player'); }
+    if (sticky) heroStatus('sticky');
+    if (slow) heroStatus('slow');
     if (scorched && !S.antidote && !isNight() && state.ep > 0) { state.ep--; fx.damageNumber(HERO_HOME, 3.8, `${ico('scorched')}-1${ico('ep')}`, 'player'); updateHud(); }
     if (S.bramble && e.alive) damageEnemy(e, S.bramble, { label: ico('bramble') + S.bramble, pierce: true });
     if (e.trait === 'vampiric' && e.alive) { e.hp = Math.min(e.maxHp, e.hp + dmg); fx.damageNumber(e.root.position, e.height + 0.6, '+' + dmg, 'heal'); }
@@ -826,6 +894,10 @@ async function strike(e, { damage, dodge = 1, block = 1, parry = true, thorns = 
     hero.parry && hero.parry();
     rate('parry', HERO_HOME, 3);
     playSfx('reflect');
+    playSfx('clang');
+    hitStop = Math.max(hitStop, 0.11); // the parry is the hardest press: the longest freeze, a jolt and a push-in
+    shake = Math.max(shake, 0.22);
+    camPunch = Math.max(camPunch, 0.5);
     if (thorns > 0) damageHero(thorns);
     if (hasRelic('leech')) healHero(2);
     gainEp(state.kStance ? 2 : 1); // a parry is the hardest press: it always pays 1 EP (2 in the katana's Parry Stance)
@@ -895,6 +967,31 @@ START_MOVES.bow = ['quickshot', 'leap'];
 const BOW_OLD_MOVES = { pin: 'knock', focus: 'leap' }; // a run saved before the distance rework keeps a move in their place
 const BOW_PIERCE = ['aimed']; // shots that fly past a group's guard
 // ---- /BOW ----
+// ---- SUPPORT: set-up moves that work with every weapon (little or no damage; they help Miro or hinder the monsters).
+// Found like the weapon moves (the seller's coupons, SUPPORT_TICKET), never at the start. Their buffs live in
+// state.buff (turns left, see supportTick) and on the monsters (e.intimTurns, e.sandNext); all of it ends with the fight.
+// They never fill the signature meter or call the spotlight (supportNow). 'focus2': the bow's old 'focus' id is taken ----
+const FOCUS_WIN = 1.5;      // Focus: every timing window this much wider until the end of his next turn
+const SHARPEN_ATK = 1, SHARPEN_TURNS = 3, SHARPEN_HIT = 0.5; // Sharpen: +atk for his next turns; the light hit's multiplier
+const INTIM_TURNS = 2;      // Intimidate: -1 damage per blow for this many of each monster's turns
+const SAND_TEMPO = 1.35;    // Sand Toss: that monster's next attack runs this much slower (e.tempo)
+const WIND_HEAL = 0.15, WIND_MIN = 2; // Second Wind: share of max HP healed (at least WIND_MIN)
+const SUPPORT_TICKET = 0.35; // chance a shop's coupons may offer one support move (one at most, among the weapon moves)
+const SUPPORT = [
+  { id: 'focus2', icon: 'focus', get name() { return t('mv.focus2'); }, desc: () => t('mv.focus2.d'), cost: () => 0, target: false },
+  { id: 'haste', icon: 'adrenaline', get name() { return t('mv.haste'); }, desc: () => t('mv.haste.d'), cost: () => 3, target: false },
+  { id: 'sharpen', icon: 'sharp', get name() { return t('mv.sharpen'); }, desc: () => t('mv.sharpen.d', { n: SHARPEN_ATK }), cost: () => 2, target: true },
+  { id: 'intimidate', icon: 'skull', get name() { return t('mv.intimidate'); }, desc: () => t('mv.intimidate.d'), cost: () => 2, target: false },
+  { id: 'sandtoss', icon: 'cloak', get name() { return t('mv.sandtoss'); }, desc: () => t('mv.sandtoss.d'), cost: () => 1, target: true },
+  { id: 'secondwind', icon: 'heal', get name() { return t('mv.secondwind'); }, desc: () => t('mv.secondwind.d', { n: windHeal() }), cost: () => 2, target: false },
+];
+const SUPPORT_IDS = new Set(SUPPORT.map((m) => m.id));
+/** a support move is being played (no signature meter, no spotlight) */
+const supportNow = () => SUPPORT_IDS.has(state.curMove);
+const windHeal = () => Math.max(WIND_MIN, Math.ceil((state.stats?.maxHp || 20) * WIND_HEAL));
+/** the weapon's moves, then the support moves */
+const allMoves = () => [...(MOVES[state.weapon] || MOVES.sword), ...SUPPORT];
+// ---- /SUPPORT ----
 const lockedMoves = () => (MOVES[state.weapon] || MOVES.sword).filter((m) => !state.moves.has(m.id));
 const moveCard = (m) => ({
   id: 'move-' + m.id, move: m.id, icon: m.icon, rarity: MOVE_RARITY, isMove: true,
@@ -908,7 +1005,12 @@ let targetPick = null; // { list, pick(e) } while choosing a target: a tap on on
 let cmdAbort = null; // closes the open move menu with no move (admin "Win fight")
 /** the monsters a single-target move can be aimed at */
 function pickable(id) {
+  if (id === 'sig') return sigTargets(); // SIGNATURE
   if (SPEAR_PICK[id]) return SPEAR_PICK[id](); // SPEAR
+  if (id === 'sandtoss') return targetable(); // SUPPORT: a handful of sand reaches anyone
+  // SUPPORT: Sharpen's light hit reaches what the weapon's free attack reaches (sword, axe and katana: not flyers)
+  if (id === 'sharpen' && state.weapon === 'spear') return groundOpen();
+  if (id === 'sharpen' && state.weapon !== 'bow') id = 'slash';
   let list = targetable().filter((x) => !(x.high && ['slash', 'cleave', 'chop', 'overhead', 'swift', 'thousand'].includes(id)));
   if (id === 'knock') { list = list.filter((x) => !isFar(x)); if (!list.length) return list; } // BOW: Knockback Shot only reaches monsters right up close
   // a group's guard shields the others from single-target moves (the thrown axe flies over it)
@@ -919,7 +1021,7 @@ function chooseCommand() {
   return new Promise((resolve) => {
     const panel = $('cmd-panel');
     const grid = $('cmd-grid');
-    const moves = (MOVES[state.weapon] || MOVES.sword).filter((m) => state.moves.has(m.id));
+    const moves = allMoves().filter((m) => state.moves.has(m.id));
     const showMain = () => {
       camGoal = CAM_BATTLE;
       cmdRedraw = showMain;
@@ -928,15 +1030,18 @@ function chooseCommand() {
       $('cmd-title').textContent = t('cmd.turn');
       grid.innerHTML = '';
       setTargets(null);
-      for (const c of moves) {
+      for (const c of sigMoves(moves)) { // SIGNATURE: a full meter turns the free attack into the signature
         const cost = c.cost();
         const b = document.createElement('button');
         const why = c.id === 'leap' ? leapBlocked() : null; // BOW: no Leap Shot when a monster is already 2 steps off
         const reach = c.id === 'leap' ? !why : c.id === 'knock' ? pickable('knock').length > 0 // BOW: someone has to be right up close
-          : !c.target || c.id === 'lunge' || c.id === 'iaido' || state.weapon === 'bow' || c.id === 'vault' || targetable().some((x) => !x.high); // flyers above are out of a sword's reach
+          : c.id === 'haste' ? !state.hasteTurn && !(state.buff?.haste > 0) // SUPPORT: no Haste inside a hasted turn (no endless turns)
+          : c.id === 'sharpen' || c.id === 'sandtoss' ? pickable(c.id).length > 0 // SUPPORT
+          : !c.target || c.sig || c.id === 'lunge' || c.id === 'iaido' || state.weapon === 'bow' || c.id === 'vault' || targetable().some((x) => !x.high); // flyers above are out of a sword's reach
         b.className = 'cmd' + (cost > state.ep || !reach ? ' disabled' : '');
         b.innerHTML = `<span class="ic">${ico(c.icon)}</span><span class="tx"><div class="nm">${c.name}</div>${why ? `<div class="ds">${t(why)}</div>` : ''}</span>${cost ? `<span class="cost">${cost}${ico('ep')}</span>` : ''}`;
         if (why) b.title = t(why);
+        if (c.sig) sigDress(b); // SIGNATURE
         b.onclick = () => (c.target ? showTargets(c) : done({ cmd: c }));
         grid.appendChild(b);
       }
@@ -1094,7 +1199,7 @@ async function holdCharge(fillTime) {
   while (!actHeld && now - start < 4) await nextFrame();
   if (actHeld) playSfx('charge', { dur: fillTime });
   let charge = 0, full = 0, last = now;
-  const fullWindow = 0.38 * state.stats.reflex;
+  const fullWindow = 0.38 * state.stats.reflex * focusWin(); // (SUPPORT: Focus)
   while (actHeld) {
     await nextFrame();
     const dt = now - last;
@@ -1299,10 +1404,160 @@ async function doWarcry() {
   fx.ring(hero.root.position.clone().setY(1.2), 3, 0xff6a3a, 0.4);
   fx.damageNumber(hero.root.position, 3.2, t('warcry'), 'crit');
   fx.damageNumber(hero.root.position, 2.6, '+1 EP', 'heal');
-  playSfx('crit');
+  playSfx('warcry');
   updateHud();
   await wait(0.9);
 }
+
+// ============================== SUPPORT ==============================
+// Miro's buffs: state.buff = { focus, haste, sharpen } (his turns left, shown in the status row). Set during his turn,
+// they count down at the end of each of his turns after that one (state.buffNew: set this turn, not counted yet).
+const focusWin = () => (state.buff?.focus > 0 ? FOCUS_WIN : 1);
+function buffSet(key, turns) {
+  state.buff = state.buff || {};
+  state.buff[key] = turns;
+  (state.buffNew = state.buffNew || new Set()).add(key);
+}
+/** the end of his turn: one off every buff that wasn't set this turn */
+function supportTick() {
+  for (const key of Object.keys(state.buff || {})) if (!state.buffNew?.has(key) && state.buff[key] > 0) state.buff[key]--;
+  state.buffNew?.clear();
+}
+/** a fight starts or ends: no buffs, no hasted turn (the monsters' marks go with the monsters) */
+function supportClear() {
+  state.buff = {};
+  state.buffNew = new Set();
+  state.hasteNow = state.hasteTurn = false;
+}
+/** a little colour around Miro as a buff lands */
+function supportFx(color, n = 6) {
+  fx.ring(hero.root.position.clone().setY(1.2), 2.4, color, 0.4);
+  for (let i = 0; i < n; i++) fx.sparkle(hero.root.position.clone().add(new THREE.Vector3(rand(-0.7, 0.7), rand(0.4, 2.2), 0)), 0.2, i % 2 === 0);
+}
+/** Focus (free): +1 EP, and every timing window is FOCUS_WIN wider until the end of his next turn */
+async function doFocus() {
+  state.curMove = 'focus2';
+  buffSet('focus', 1);
+  hero.setExpression('determined', 1.2);
+  supportFx(0x8fd8ff);
+  fx.damageNumber(hero.root.position, 3.2, `${ico('focus')}${t('sup.focus')}`, 'crit');
+  gainEp(1, hero.root.position, 2.6);
+  playSfx('magic');
+  await wait(0.8);
+}
+/** Haste: his next turn has two moves (never inside a hasted turn: see chooseCommand) */
+async function doHaste() {
+  state.curMove = 'haste';
+  state.ep -= 3;
+  updateHud();
+  buffSet('haste', 1);
+  hero.setExpression('determined', 1.2);
+  supportFx(0xffe08a, 8);
+  fx.damageNumber(hero.root.position, 3.2, `${ico('adrenaline')}${t('sup.haste')}`, 'crit');
+  playSfx('powerUp');
+  await wait(0.8);
+}
+/** Sharpen: whets the weapon, a light hit (SHARPEN_HIT, one press), then +SHARPEN_ATK attack for SHARPEN_TURNS turns */
+async function doSharpen(tgt) {
+  state.curMove = 'sharpen';
+  state.ep -= 2;
+  updateHud();
+  playSfx('clang');
+  supportFx(0xfffaf0, 4);
+  await wait(0.35);
+  showActButtons('attack');
+  if (state.weapon === 'bow') {
+    heroFace(tgt.home);
+    const { r, flight } = await drawAndLoose(aimPoint(tgt), 0.45, undefined, { quick: true, fly: 0.16 });
+    rate(r, tgt.root.position, tgt.height + 1.2);
+    await flight;
+    bowHit(tgt, SHARPEN_HIT * (r === 'miss' ? 0.5 : 1), { burn: r !== 'miss' });
+  } else {
+    // a melee weapon steps up for its free attack's swing (the spear's poke from a step away)
+    const spear = state.weapon === 'spear', hp = hitPointOf(tgt);
+    await heroWalk(spear ? spearSpot(tgt) : frontOf(tgt), 0.4);
+    heroFace(tgt.home);
+    const open = now;
+    cueRing(hp, 0.4);
+    await wait(0.3);
+    await heroAttack(spear ? 'spear_thrust' : 'slash', hp);
+    const r = await judge(open, now);
+    rate(r, tgt.root.position, tgt.height + 1.2);
+    const { dmg, crit } = rollAtk(SHARPEN_HIT * (r === 'miss' ? 0.5 : 1));
+    damageEnemy(tgt, dmg, { crit });
+    if (r !== 'miss') applyBurn(tgt);
+    else missCounter(tgt);
+  }
+  hideActButtons();
+  buffSet('sharpen', SHARPEN_TURNS); // after the hit: the light hit itself isn't sharpened
+  fx.damageNumber(hero.root.position, 3.2, `${ico('sharp')}${t('sup.sharpen')} +${SHARPEN_ATK}`, 'crit');
+  playSfx('grow');
+  await wait(0.3);
+  heroFace(null);
+  await heroWalk(HERO_HOME, 0.4);
+}
+/** Intimidate: every monster (bosses too) hits for 1 less, at least 1, on its next INTIM_TURNS turns */
+async function doIntimidate() {
+  state.curMove = 'intimidate';
+  state.ep -= 2;
+  updateHud();
+  hero.setExpression('angry', 1.2);
+  shake = Math.max(shake, 0.25);
+  fx.ring(hero.root.position.clone().setY(1.2), 3.2, 0xc8463a, 0.45);
+  playSfx('warcry');
+  for (const e of alive()) {
+    e.intimTurns = INTIM_TURNS;
+    e.jolt = 0.25;
+    fx.damageNumber(e.root.position, e.height + 0.8, `${ico('skull')}-1`, 'rating miss');
+  }
+  fx.damageNumber(hero.root.position, 3.2, t('sup.intim'), 'crit');
+  await wait(0.9);
+}
+/** Sand Toss: a fistful of sand at one monster: its next attack runs SAND_TEMPO slower */
+async function doSandToss(tgt) {
+  state.curMove = 'sandtoss';
+  state.ep -= 1;
+  updateHud();
+  heroFace(tgt.home);
+  playSfx('whoosh');
+  const from = hero.root.position.clone().setY(1.1), to = hitPointOf(tgt), sand = new THREE.Color(0.9, 0.78, 0.5);
+  await tween(0.25, (k) => fx.burst(from.clone().lerp(to, k), sand, 1, 0.8, true));
+  fx.burst(to, sand, 12, 3);
+  playSfx('poof');
+  tgt.sandNext = true;
+  tgt.jolt = 0.2;
+  fx.damageNumber(tgt.root.position, tgt.height + 0.8, `${ico('cloak')}${t('sup.sand')}`, 'rating good');
+  await wait(0.6);
+  heroFace(null);
+}
+/** Second Wind (2 EP; free it was an endless heal): heals windHeal() and shakes off poison, burn, goo, slow and blindness */
+async function doSecondWind() {
+  state.curMove = 'secondwind';
+  state.ep -= 2;
+  updateHud();
+  state.heroPoison = 0;
+  state.heroBurn = 0;
+  heroStatusClear();
+  hero.setExpression('happy', 1.2);
+  supportFx(0x9df0b4);
+  fx.damageNumber(hero.root.position, 3.4, t('sup.wind'), 'crit');
+  healHero(windHeal()); // (its own heal sound)
+  await wait(0.8);
+}
+/** enemyTurn, just before an attack runs: sand in its eyes makes this one slower (used up) */
+async function sandSlow(e) {
+  if (!e.sandNext) return;
+  e.sandNext = false;
+  e.tempo = (e.tempo || 1) * SAND_TEMPO;
+  fx.damageNumber(e.root.position, e.height + 0.8, `${ico('cloak')}${t('sup.sand')}`, 'rating good');
+  await wait(0.3);
+}
+/** battleLoop, after each of a monster's turns: Intimidate wears off */
+function intimTick(e) {
+  if (e.intimTurns > 0) e.intimTurns--;
+}
+const SUPPORT_DO = { focus2: doFocus, haste: doHaste, sharpen: doSharpen, intimidate: doIntimidate, sandtoss: doSandToss, secondwind: doSecondWind };
+// ============================== /SUPPORT ==============================
 
 async function doCleave(tgt) {
   state.curMove = 'cleave';
@@ -1688,6 +1943,7 @@ async function doBrace() {
 function braceCounter(e, stepIn = false) {
   state.brace = false;
   hero.attack?.('spear_thrust', heroLocal(hitPointOf(e))); // replaces the held brace
+  sigGain('parry'); // SIGNATURE: a Brace counter is the spear's parry
   state.lastRating = 'parry'; // a clean counter (shinies judge it as a perfect blow)
   fx.damageNumber(HERO_HOME, 3.4, t(stepIn ? 'bracedIn' : 'braced'), 'rating perfect');
   playSfx('reflect');
@@ -1791,14 +2047,15 @@ function aimPoint(e) {
   return p;
 }
 /** BOW damage on distance: monsters right up close (distance 0) take BOW_CLOSE of an arrow; Aimed Shot at distance 2 x BOW_FAR */
-const BOW_CLOSE = 0.7, BOW_FAR = 1.35;
-/** an arrow lands. close: false = no point-blank cut (Knockback Shot is made for it) */
-function bowHit(e, mult, { pierce = false, crit: force = false, burn = true, close = true } = {}) {
+const BOW_CLOSE = 0.85, BOW_FAR = 1.35;
+/** an arrow lands. close: false = no point-blank cut (Knockback Shot is made for it). Arrows always pierce:
+ *  small hits would lose most of their damage to armour and Thick Hide */
+function bowHit(e, mult, { crit: force = false, burn = true, close = true } = {}) {
   if (!e.alive) return;
   let { dmg, crit } = rollAtk(mult);
   if (force && !crit) { dmg *= 2; crit = true; }
   if (close && hasDist(e) && e.dist === 0) dmg *= BOW_CLOSE;
-  damageEnemy(e, dmg, { crit, pierce });
+  damageEnemy(e, dmg, { crit, pierce: true });
   if (burn) applyBurn(e);
 }
 /** the nearest monster a shot can still be aimed at (an arrow left over after a kill flies on) */
@@ -1834,7 +2091,7 @@ async function doQuickShot(tgt) {
     rate(r, tgt.root.position, tgt.height + 1.2);
     await flight;
     bowHit(tgt, r === 'perfect' ? 1 : r === 'good' ? 0.75 : 0.3, { burn: r !== 'miss' });
-    if (r === 'miss') break; // the arrow only grazes, the rhythm is lost
+    // a miss only grazes (x0.3) but the volley goes on
     if (!tgt.alive) tgt = nextShotTarget('quickshot', tgt);
     await wait(0.08);
   }
@@ -2008,6 +2265,324 @@ async function doKnock(tgt) {
 const BOW_DO = { quickshot: doQuickShot, leap: doLeap, aimed: doAimed, volley: doVolley, knock: doKnock };
 // ============================== /BOW ==============================
 
+// ============================== SIGNATURE ==============================
+// Every weapon's big move (numbers: src/signature.js SIG). The thin meter under the HP/EP bars fills from the
+// weapon's own way of playing (sigGain: hooked into rate(), damageHero() and the spear's Brace). Full: Miro glows and
+// the free attack on the move menu turns into the signature (gold, sparkles): no ring, every hit lands.
+// The meter starts empty every fight (sigReset in setupBattle): carried over, a fight could open with the big move
+// before anything happened, and once a fight is the target. Battle Hymn is the way to start ahead.
+// Test: ?admin&sig = full meter at the start of every fight; ?admin&sig=echo,crown,stormedge also hands out those
+// relics / power-ups when the first fight starts.
+const ADMIN_SIG = ADMIN ? new URLSearchParams(location.search).get('sig') : null;
+const sigDef = () => sigOf(state.weapon);
+const sigNeed = () => Math.max(SIG_MIN_NEED, sigDef().need - (state.stats.sigFocus || 0));
+const sigCap = () => sigNeed() * (hasRelic('crown') ? 2 : 1); // Overflow Crown: room for a second charge
+const sigReady = () => !!state.sigFight && (state.sigN || 0) >= sigNeed();
+const sigCost = () => (hasRelic('sigil') ? SIG_SIGIL_EP : 0); // Burning Sigil
+const sigName = () => t(`sig.${SIG[state.weapon] ? state.weapon : 'sword'}.n`);
+/** the meter (and Miro's glow): one notch per step in the weapon's colour; hidden between fights */
+function renderSig() {
+  const row = $('sig-row');
+  if (!row) return;
+  const def = sigDef(), need = sigNeed(), ready = sigReady();
+  row.classList.toggle('off', !state.sigFight);
+  row.classList.toggle('ready', ready);
+  row.style.setProperty('--sc', def.color);
+  row.style.setProperty('--sd', def.dark);
+  row.style.setProperty('--n', need);
+  $('sig-fill').style.width = (Math.min(state.sigN || 0, need) / need) * 100 + '%';
+  const icon = ico(def.icon) + ((state.sigN || 0) >= need * 2 ? '<b>×2</b>' : ''); // Overflow Crown: a banked second charge
+  if ($('sig-ico').innerHTML !== icon) $('sig-ico').innerHTML = icon;
+  hero.setGlow?.(ready ? def.color : null);
+}
+/** a fight starts: the meter empties (Battle Hymn: a step or two filled) */
+function sigReset() {
+  if (ADMIN_SIG && !state.sigAdminDone) { // admin: hand out the listed boosts once
+    state.sigAdminDone = true;
+    for (const id of ADMIN_SIG.split(',')) if (RELICS[id]) addRelic(id); else if (UPGRADES.some((u) => u.id === id)) gainUpgrade(UPGRADES.find((u) => u.id === id));
+  }
+  state.sigFight = true;
+  state.sigPart = 0;
+  state.fightSigGold = 0;
+  state.sigN = ADMIN_SIG != null ? sigNeed() : Math.min(sigCap(), state.stats.sigStart || 0);
+  renderSig();
+}
+/** the fight is over: the meter goes away and so does the glow */
+function sigEnd() {
+  state.sigFight = false;
+  renderSig();
+}
+/** `by` happened `amount` times (see SIG.by); only the weapon's own deed fills its meter */
+function sigGain(by, amount = 1) {
+  const def = sigDef();
+  if (def.by !== by || !state.sigFight || state.curMove === 'sig' || supportNow() || state.hp <= 0) return; // (SUPPORT moves don't count)
+  const was = sigReady();
+  state.sigPart = (state.sigPart || 0) + amount;
+  const steps = Math.floor(state.sigPart / def.per);
+  state.sigPart -= steps * def.per;
+  if (!steps || (state.sigN || 0) >= sigCap()) return;
+  state.sigN = Math.min(sigCap(), (state.sigN || 0) + steps);
+  renderSig();
+  if (!was && sigReady()) {
+    fx.damageNumber(hero.root.position, 3.9, `${ico(def.icon)}${t('sig.ready')}`, 'rating perfect');
+    playSfx('sigReady');
+    for (let i = 0; i < 6; i++) fx.sparkle(hero.root.position.clone().add(new THREE.Vector3(rand(-0.7, 0.7), rand(0.4, 2.2), 0)), 0.22, i % 2 === 0);
+  }
+}
+/** rate() hook: PERFECTs (sword), landed presses (bow), parries (spear), dodges (katana) */
+function sigRate(r) {
+  if (r === 'perfect' || r === 'good') sigGain('hit');
+  if (r === 'perfect') sigGain('perfect');
+  else if (r === 'parry') sigGain('parry');
+  else if (r === 'dodge' || r === 'perfectDodge') sigGain('dodge');
+}
+/** damageHero() hook: the axe feeds on the hurt; the bow's run of hits is broken (unless it is already full) */
+function sigHurt(n) {
+  sigGain('hurt', n);
+  if (sigDef().by === 'hit' && state.sigFight && !sigReady() && (state.sigN || state.sigPart)) { state.sigN = 0; state.sigPart = 0; renderSig(); }
+}
+/** the move menu: with the meter full, the free attack (the first move) becomes the signature.
+ *  Not while Burning Sigil's EP can't be paid: the free attack stays, so there is always something to do */
+function sigMoves(moves) {
+  if (!sigReady() || sigCost() > state.ep) return moves;
+  const def = sigDef();
+  const cmd = { id: 'sig', sig: true, icon: def.icon, get name() { return sigName(); }, desc: () => t('sig.cmd'), cost: sigCost, target: !def.all };
+  return [cmd, ...moves.slice(1)];
+}
+/** the signature's button: gold frame, holo sparkles, a pulse */
+function sigDress(b) {
+  b.classList.add('sig');
+  b.title = t('sig.cmd');
+  b.insertAdjacentHTML('beforeend', holoFx(0));
+}
+/** single-target signatures can pick anyone (flyers too); a group's guard still shields the others */
+function sigTargets() {
+  const list = targetable(), open = list.filter((x) => !guarded(x));
+  return open.length ? open : list;
+}
+/** the white screen flash as it lands */
+function sigFlash() {
+  let el = $('sig-flash');
+  if (!el) { el = document.createElement('div'); el.id = 'sig-flash'; el.className = 'sig-flash'; $('hud').appendChild(el); }
+  el.classList.remove('go');
+  void el.offsetWidth;
+  el.classList.add('go');
+}
+/** the big landing: a long freeze, a heavy shake, the camera punches in */
+function sigImpact() {
+  hitStop = Math.max(hitStop, 0.15);
+  shake = Math.max(shake, 0.6);
+  camPunch = Math.max(camPunch, 1);
+  playSfx('boom');
+}
+const _sigR = new THREE.Vector3(), _sigU = new THREE.Vector3();
+/** a slash streak across a point: a diagonal line of pixels (in screen space) that bursts apart. tilt flips it */
+function sigStreak(p, color, tilt = 1, len = 1.1) {
+  _sigR.setFromMatrixColumn(camera.matrixWorld, 0);
+  _sigU.setFromMatrixColumn(camera.matrixWorld, 1);
+  const dir = _sigR.clone().multiplyScalar(len).addScaledVector(_sigU, 0.6 * len * tilt);
+  const white = new THREE.Color(1, 1, 0.94);
+  for (let i = 0; i <= 12; i++) {
+    const k = i / 12 - 0.5, at = p.clone().addScaledVector(dir, k * 2);
+    fx.pixel(at, i % 3 ? white : color, dir.clone().multiplyScalar(1.5 + Math.random()), 0.22 + Math.random() * 0.1, Math.abs(k) < 0.3 ? 3 : 2);
+  }
+}
+/** one signature hit: it always lands (judged as a PERFECT blow, crit-coloured), and carries the boosts.
+ *  exec: the katana's execute (the monster's HP, through its armour) */
+function sigHit(e, mult, { exec = false } = {}) {
+  if (!e?.alive) return;
+  const def = sigDef(), S = state.stats;
+  state.lastRating = 'perfect'; // shinies, wisps and the rest judge it as a perfect blow
+  const dmg = exec ? e.hp + (e.armor || 0) : rollAtk(mult).dmg;
+  damageEnemy(e, dmg, { crit: true, pierce: exec || !!def.pierce });
+  if (state.weapon === 'sword' && S.sigBurn) ignite(e, SIG_STORM_BURN); // Storm Edge
+  if (state.weapon === 'bow' && S.sigPoison && e.alive) { e.poisonTurns = Math.max(e.poisonTurns || 0, SIG_POISON[0]); e.poisonDmg = SIG_POISON[1]; } // Barbed Rain
+  if (state.weapon === 'spear' && S.sigHeal) healHero(S.sigHeal); // Impaler
+  if (hasRelic('goldedge') && !e.decoy) { // Gold Edge: paid on the pay screen, the coins fly now
+    state.fightSigGold = (state.fightSigGold || 0) + SIG_GOLD;
+    fx.coins(hitPointOf(e), 3, () => _coinTo.copy(hero.root.position).setY(1.1), (i) => playSfx('coin', { step: i }));
+  }
+  if (!e.alive && !e.decoy && hasRelic('hunger')) healHero(SIG_HUNGER); // Hunger Gem
+}
+const SIG_GLOW = (def) => new THREE.Color(def.color);
+const centerOf = (list) => list.reduce((a, e) => a.add(e.home), new THREE.Vector3()).multiplyScalar(1 / list.length);
+
+/** Blade Storm (sword): a wind-up, two spins, and every monster is cut */
+async function sigSword(_tgt, mult) {
+  const list = targetable(), col = SIG_GLOW(sigDef());
+  if (!list.length) return;
+  const spot = HERO_HOME.clone().lerp(centerOf(list), 0.55);
+  await heroWalk(spot, 0.3);
+  heroCharge(1);
+  playSfx('powerUp', { dur: 0.45 });
+  await wait(0.45);
+  heroCharge(0);
+  for (let s = 0; s < 2; s++) {
+    await heroAttack('spin', null);
+    fx.ring(spot, 3 + s * 2.5, s ? 0xffffff : 0xffe08a, 0.4);
+    shake = Math.max(shake, 0.3);
+  }
+  sigFlash();
+  list.forEach((e, i) => sigStreak(hitPointOf(e), col, i % 2 ? -1 : 1));
+  for (const e of list) { sigHit(e, mult); fx.burst(hitPointOf(e), col, 12, 6); }
+  sigImpact();
+  await wait(0.4);
+}
+/** Earthsplitter (axe): a long trembling wind-up, then one ground-cracking blow that stuns */
+async function sigAxe(tgt, mult) {
+  const hp = hitPointOf(tgt), col = SIG_GLOW(sigDef());
+  await heroWalk(frontOf(tgt, 1.1), 0.35);
+  heroFace(tgt.home);
+  hero.setExpression('angry', 2);
+  heroCharge(1);
+  playSfx('powerUp', { dur: 0.6 });
+  await wait(0.6);
+  await heroAttack('overhead', hp);
+  heroCharge(0);
+  sigFlash();
+  playSfx('slam');
+  fx.ring(tgt.home, 4.5, 0xf08a6e, 0.5);
+  fx.ring(tgt.home, 2.2, 0xffffff, 0.3);
+  fx.burst(tgt.home.clone().setY(0.2), new THREE.Color(...(DIRT[state.zone?.id] || DIRT.plains)), 26, 8);
+  fx.burst(hp, col, 14, 6);
+  sigHit(tgt, mult);
+  const turns = state.stats.sigStun || sigDef().stun; // Aftershock: 2
+  if (tgt.alive) {
+    tgt.stunTurns = Math.max(tgt.stunTurns || 0, turns);
+    fx.damageNumber(tgt.root.position, tgt.height + 1.4, `${ico('star')}${t('sig.stun')}`, 'rating perfect');
+  }
+  sigImpact();
+  await wait(0.45);
+}
+/** Sky Rain (bow): a fistful of arrows up, a downpour on everyone (through armour) */
+async function sigBow(_tgt, mult) {
+  const list = targetable();
+  if (!list.length) return;
+  const center = list.reduce((a, e) => a.add(aimPoint(e)), new THREE.Vector3()).multiplyScalar(1 / list.length);
+  heroFace(center);
+  const sky = hero.root.position.clone().add(new THREE.Vector3(1.5, 7, -1.5));
+  hero.attack?.('bow_draw');
+  playSfx('powerUp', { dur: 0.45 });
+  await wait(0.45);
+  await heroAttack('bow_volley', sky);
+  for (let i = 0; i < 5; i++) arrowFly(bowHand(center), sky.clone().add(new THREE.Vector3(i * 0.4 - 0.8, 0, 0)), 0.3, 0);
+  await wait(0.3);
+  const dur = 0.45;
+  for (const e of list) {
+    const p = aimPoint(e);
+    for (let i = 0; i < 5; i++) wait(i * 0.05).then(() => arrowFly(p.clone().add(new THREE.Vector3(-1.4 + i * 0.6, 6, 0.25 * (i % 2))), p.clone().setX(p.x + (i - 2) * 0.15), dur, 0));
+  }
+  await wait(dur + 0.2);
+  sigFlash();
+  const col = SIG_GLOW(sigDef());
+  for (const e of list) if (e.alive && !e.burrowed) { sigHit(e, mult); fx.burst(aimPoint(e), col, 10, 5); }
+  sigImpact();
+  await wait(0.4);
+  heroFace(null);
+}
+/** Dragon Lance (spear): wound up at the front of the row, one drive that runs every monster through */
+async function sigSpear(_tgt, mult) {
+  const row = targetable().sort((a, b) => a.home.distanceTo(HERO_HOME) - b.home.distanceTo(HERO_HOME));
+  if (!row.length) return;
+  const first = row[0], hp = hitPointOf(first), col = SIG_GLOW(sigDef());
+  await heroWalk(spearSpot(first), 0.35);
+  heroFace(first.home);
+  hero.setExpression('angry', 2);
+  heroCharge(1);
+  playSfx('powerUp', { dur: 0.55 });
+  await wait(0.55);
+  heroCharge(0);
+  const from = hero.root.position.clone(), to = frontOf(first, 0.8);
+  const blow = heroAttack('spear_skewer', hp);
+  wait(0.4 - 0.12).then(() => tween(0.12, (k) => hero.root.position.lerpVectors(from, to, k)));
+  await blow;
+  sigFlash();
+  // the dragon: a long streak of blue and gold from the spear tip through the farthest one
+  const end = hitPointOf(row[row.length - 1]).add(row[row.length - 1].home.clone().sub(HERO_HOME).setY(0).normalize().multiplyScalar(1.5));
+  const gold = new THREE.Color(1, 0.88, 0.54);
+  tween(0.2, (k) => { const p = hp.clone().lerp(end, k); fx.burst(p, col, 2, 1.5, true); fx.burst(p, gold, 1, 1, true); });
+  for (const e of row) { sigHit(e, mult); fx.burst(hitPointOf(e), col, 10, 5); await wait(0.05); }
+  sigImpact();
+  await wait(0.4);
+}
+/** Iaido Flash (katana): one draw. Under 30% HP the monster is finished (not bosses: they take the big cut) */
+async function sigKatana(tgt, mult) {
+  const hp = katanaPoint(tgt), def = sigDef(), col = SIG_GLOW(def);
+  await heroWalk(frontOf(tgt, 2.4), 0.35);
+  heroFace(tgt.home);
+  hero.setExpression('determined', 10);
+  heroCharge(0.6);
+  playSfx('powerUp', { dur: 0.6 });
+  await wait(0.6);
+  heroCharge(0);
+  sigFlash();
+  const from = hero.root.position.clone(), to = frontOf(tgt, 0.6);
+  tween(0.06, (k) => hero.root.position.lerpVectors(from, to, k));
+  await heroAttack('slash', hp);
+  sigStreak(hp, col, 1, 1.3);
+  sigStreak(hp, col, -1, 0.9);
+  await wait(0.22); // the beat before the cut opens
+  const exec = !tgt.boss && tgt.hp <= tgt.maxHp * def.exec;
+  sigHit(tgt, mult, { exec });
+  if (exec) {
+    fx.damageNumber(tgt.root.position, tgt.height + 1.9, t('sig.execute'), 'rating perfect');
+    if (state.stats.sigRedraw) state.sigRedrawNow = true; // Second Draw: the meter refills (after it is spent)
+  }
+  sigImpact();
+  await wait(0.4);
+}
+const SIG_DO = { sword: sigSword, axe: sigAxe, bow: sigBow, spear: sigSpear, katana: sigKatana };
+async function doSignature(tgt) {
+  const def = sigDef(), need = sigNeed();
+  state.curMove = 'sig';
+  if (sigCost()) { state.ep -= sigCost(); updateHud(); }
+  // spent: Overflow Crown keeps a banked charge, Burning Sigil leaves half
+  state.sigN = Math.max(0, (state.sigN || 0) - need);
+  if (hasRelic('sigil')) state.sigN = Math.max(state.sigN, Math.floor(need / 2));
+  state.sigPart = 0;
+  state.sigRedrawNow = false;
+  renderSig();
+  hero.setGlow?.(def.color); // he keeps glowing through the move
+  toast(`${ico(def.icon)} ${sigName()}`);
+  const go = SIG_DO[state.weapon] || sigSword;
+  spotOn(def.all || !tgt ? targetable() : [tgt], { hold: Infinity, force: true }); // SPOTLIGHT: held through the move
+  try { await go(tgt, def.mult); } finally { spot.release(); }
+  // Echo Stone: it strikes again at half strength (a fallen target hands it to the nearest one)
+  if (hasRelic('echo') && !battleWon()) {
+    await wait(0.2);
+    fx.damageNumber(hero.root.position, 3.6, t('sig.echo'), 'rating perfect');
+    const list = def.all ? targetable() : [tgt?.alive ? tgt : sigTargets().sort((a, b) => a.home.distanceTo(hero.root.position) - b.home.distanceTo(hero.root.position))[0]].filter(Boolean);
+    sigFlash();
+    list.forEach((e, i) => { sigStreak(hitPointOf(e), SIG_GLOW(def), i % 2 ? 1 : -1); sigHit(e, def.mult * SIG_ECHO); });
+    if (list.length) sigImpact();
+    await wait(0.35);
+  }
+  if (state.sigRedrawNow) state.sigN = Math.max(state.sigN, need); // Second Draw
+  state.sigRedrawNow = false;
+  state.curMove = null;
+  renderSig();
+  heroFace(null);
+  if (hero.root.position.distanceTo(HERO_HOME) > 0.1) await heroWalk(HERO_HOME, 0.4);
+}
+/** a stunned monster (Earthsplitter) loses its turn; true = it was stunned */
+async function sigStunned(e) {
+  if (!(e.stunTurns > 0)) return false;
+  e.stunTurns--;
+  fx.damageNumber(e.root.position, e.height + 0.8, `${ico('star')}${t('sig.stun')}`, 'rating good');
+  await wait(0.5);
+  return true;
+}
+/** Barbed Rain's poison ticks at the start of the monster's turn; true = it died of it */
+async function sigPoisonTick(e) {
+  if (!(e.poisonTurns > 0)) return false;
+  e.poisonTurns--;
+  damageEnemy(e, e.poisonDmg || 1, { label: ico('poison') + (e.poisonDmg || 1), pierce: true });
+  fx.burst(e.root.position.clone().setY(e.height * 0.6), new THREE.Color(0.65, 0.88, 0.35), 8, 3);
+  await wait(0.4);
+  return !e.alive;
+}
+// ============================== /SIGNATURE ==============================
+
 // ---------------------------------------------------------------------------
 // RED RIFT tremors (src/zones/rift.js: zone.tremorEvery, zone.tremor). Every n-th round the ground shakes: a
 // warning, then the zone's rock fall (dodge only), and for the rest of the round the timing rings wobble
@@ -2029,7 +2604,7 @@ async function tremorRound() {
   state.tremor = every > 0 && state.tremorRound % every === 0;
   if (!state.tremor || !alive().length) return;
   hint(`${ico('warn')} ${t('tremor.warn')}`);
-  playSfx('charge');
+  playSfx('rumble', { gain: 0.8 });
   await tween(0.8, () => { shake = Math.max(shake, 0.08); }); // a low rumble first
   // the rocks come from an invisible "quake" (it can't be hit, it never counts as a monster)
   const foes = alive().filter((x) => !x.decoy);
@@ -2066,6 +2641,10 @@ async function playerTurn(first) {
     updateCold();
   }
   state.frozenGuard = false;
+  heroStatusTick(); // HERO STATUS: goo and slow wear off
+  for (const o of alive()) if (o.hiding && !o.hiding.alive) unhide(o); // HIDE: its cover is gone (however it went)
+  // WIND PUSH: blown back, a melee weapon walks back to his spot first (on a distance run he keeps the gap)
+  if (state.heroSteps > 0 && !distMode()) await heroToBase();
   if (state.stats.juice && state.hp < state.stats.maxHp) healHero(state.stats.juice);
   if (state.heroPoison > 0) {
     // venom (Dunestinger): 1 damage at the start of each turn
@@ -2093,10 +2672,29 @@ async function playerTurn(first) {
   if (!first) state.ep = Math.min(state.stats.maxEp, state.ep + state.stats.epRegen);
   updateHud();
   hero.setExpression('determined');
-  const { cmd, target } = await chooseCommand();
+  // SUPPORT: Haste (used last turn) turns this one into two moves
+  // (state.hasteTurn: no Haste in either of its moves, so it never chains into endless double turns)
+  if (state.buff?.haste > 0) { state.buff.haste = 0; state.hasteNow = state.hasteTurn = true; }
+  await heroMove();
+  if (state.hasteNow && state.hp > 0 && !battleWon()) {
+    state.hasteNow = false;
+    fx.damageNumber(hero.root.position, 3.4, `${ico('adrenaline')}${t('sup.again')}`, 'rating perfect');
+    playSfx('powerUp');
+    await wait(0.4);
+    await heroMove();
+  }
+  state.hasteNow = state.hasteTurn = false;
+  supportTick(); // SUPPORT: buffs count down at the end of his turn
+}
+/** one move: the menu, then the move */
+async function heroMove() {
+  let { cmd, target } = await chooseCommand();
   if (!cmd) return; // nothing left to fight
+  state.moveSeq = (state.moveSeq || 0) + 1; // ENEMY PASSIVES: Spiky pricks once per move
+  target = coverRedirect(cmd, target); // ENEMY PASSIVES: a step-up defender takes the blow
   state.epMove = cmd.cost() > 0; // Old Hourglass relic: a PERFECT in this move refunds 1 EP
-  if (cmd.id === 'slash') await doSlash(target);
+  if (cmd.id === 'sig') await doSignature(target); // SIGNATURE
+  else if (cmd.id === 'slash') await doSlash(target);
   else if (cmd.id === 'lunge') await doLunge(target);
   else if (cmd.id === 'cleave') await doCleave(target);
   else if (cmd.id === 'whirl') await doWhirl();
@@ -2108,10 +2706,13 @@ async function playerTurn(first) {
   else if (KATANA_DO[cmd.id]) await KATANA_DO[cmd.id](target); // KATANA
   if (BOW_DO[cmd.id]) await BOW_DO[cmd.id](target); // BOW
   if (SPEAR_DO[cmd.id]) await SPEAR_DO[cmd.id](target); // SPEAR
+  if (SUPPORT_DO[cmd.id]) await SUPPORT_DO[cmd.id](target); // SUPPORT
+  const setup = SUPPORT_IDS.has(cmd.id) && cmd.id !== 'sharpen'; // SUPPORT: no attack in it, the War Cry / Glove wait
   if (cmd.id === 'warcry') await doWarcry();
-  else state.warcry = false; // the shout lasts for one attack
+  else if (!setup) state.warcry = false; // the shout lasts for one attack
   state.epMove = false;
-  if (cmd.id !== 'warcry' && cmd.id !== 'stance' && cmd.id !== 'kstance' && cmd.id !== 'brace') state.gloveCrit = false; // Duelist's Glove: one whole attack
+  if (cmd.id !== 'warcry' && cmd.id !== 'stance' && cmd.id !== 'kstance' && cmd.id !== 'brace' && !setup) state.gloveCrit = false; // Duelist's Glove: one whole attack
+  if (supportNow()) state.curMove = null; // SUPPORT: the monsters' turn counts for the meter again
 }
 
 // ---------------------------------------------------------------------------
@@ -2119,7 +2720,7 @@ async function playerTurn(first) {
 // ---------------------------------------------------------------------------
 let hintTimer = null;
 // BOW: the zones' BLOCK cues read as DODGE (there is no guard with a bow)
-const BOW_HINT = { 'BLOCK!': 'DODGE!', 'BLOCK or DODGE!': 'DODGE!', 'BLOCK, then DODGE!': 'DODGE!', 'DODGE or PARRY!': 'DODGE!' };
+const BOW_HINT = { 'BLOCK!': 'DODGE!', 'BLOCK or DODGE!': 'DODGE!', 'BLOCK, then DODGE!': 'DODGE!', 'DODGE or PARRY!': 'DODGE!', 'Crows! BLOCK each one!': 'Crows! DODGE each one!', "WAIT FOR IT… don't press early!": "WAIT FOR IT… don't dodge early!" };
 function hint(text) {
   if (noBlock() && BOW_HINT[text]) text = BOW_HINT[text];
   const h = $('hint');
@@ -2130,6 +2731,10 @@ function hint(text) {
 }
 
 // a monster with its own death animation (def.death) that falls mid-move stops moving: its death takes over
+// each monster's own voice: def.sfx maps the shared names its moves call to its own sounds; monsters never
+// use Miro's charge beep (that one means "hold the button")
+const ENEMY_SFX = { charge: 'windup' };
+const enemySfx = (e, n) => e.def?.sfx?.[n] || ENEMY_SFX[n] || n;
 const deathOwnsIt = (e) => !e.alive && !!e.def?.death;
 async function enemyHop(e, to, dur, height) {
   if (deathOwnsIt(e)) return;
@@ -2339,6 +2944,17 @@ function makeCtx(e) {
     tween: (d, fn) => tween(d * (e.tempo || 1), fn),
     nextFrame, rand,
     now: () => now,
+    /** the zone's battle number (1..battles, then the boss fight): new moves can wait for the later fights */
+    battle: () => state.battle,
+    /** HIDE: duck behind the biggest living ally (untargetable for 1-2 of its turns); resolves to that ally or null */
+    hide: () => hideBehind(e),
+    /** WIND PUSH: blow Miro one step back; resolves false when he already stands as far back as he can */
+    pushHero: () => pushHero(),
+    /** JOIN: another of its kind runs in (once per battle, whoever asks); canJoin() says whether that is still open */
+    join: () => joinFight(e),
+    canJoin: () => canJoin() && !!newcomerSpot(e.typeId, e.slot || e.home), // (no room: the howl would be a wasted turn)
+    /** a random hang before a blow lands (DELAYED HITS): call it before the ring starts, never during */
+    hang: (min = 0.15, max = 0.6) => wait(rand(min, max) * (e.tempo || 1)),
     // a ranged attack from afar (e.inPlace) never walks up to the hero: the moves keep it on its spot (a hop in place)
     hop: (to, dur, h = 1) => enemyHop(e, e.inPlace ? e.root.position.clone().setY(0) : to, dur, e.inPlace ? Math.min(h, 0.3) : h),
     moveTo: (to, dur = 0.4) => (e.inPlace ? wait(dur) : enemyMove(e, to, dur)),
@@ -2346,12 +2962,12 @@ function makeCtx(e) {
       : hasGait(e) ? walkHome(e, dur) : enemyHop(e, e.home, dur, 1.2)),
     hint,
     // from the Forest on, some attacks show no ring: read the animation instead
-    cue: (pos, dur, col) => (e.noRing
+    cue: (pos, dur, col) => (e.noRing || state.heroBlind > 0 // (HERO STATUS: blinded)
       ? (import.meta.env.DEV && window.__rr?.onCue ? window.__rr.onCue(dur * (e.tempo || 1)) : null)
       : cueRing(pos, dur * (e.tempo || 1), col)),
     strike: (o) => strike(e, o),
     shake: (a = 0.3) => { shake = Math.max(shake, a); },
-    sfx: (name, opt) => playSfx(name, opt),
+    sfx: (name, opt) => playSfx(enemySfx(e, name), opt),
     // what a monster calls in: at the fight's level, or (def.summonBattle = n) at the level of the zone's battle n,
     // so a boss's adds are not as tanky as the boss fight itself (the Red Rumble's Lava Slimes)
     summon: (id) => summon(id, e.def.summonBattle ? battleLevel(Math.min(state.battle, e.def.summonBattle)) : battleLevel()),
@@ -2437,18 +3053,67 @@ const SLOTS = {
   1: [new THREE.Vector3(1.2, 0, -3.2)],
   2: [new THREE.Vector3(-0.6, 0, -3.6), new THREE.Vector3(2.6, 0, -2.4)],
   3: [new THREE.Vector3(-1.7, 0, -3.6), new THREE.Vector3(1.0, 0, -3.9), new THREE.Vector3(3.2, 0, -2.0)],
+  // ENEMY PASSIVES: 4 small monsters, back row 2 + front row 2, spread across the whole field (back-left, back-right,
+  // front-left, front-right). The front row stands well forward so the two rows of name bars don't overlap on a
+  // phone held upright (375 px wide: the back-left one clears the hero's head, the front-right bar the edge)
+  4: [new THREE.Vector3(-1.6, 0, -5.0), new THREE.Vector3(1.8, 0, -5.4), new THREE.Vector3(0.1, 0, 0.3), new THREE.Vector3(2.5, 0, 0.1)],
 };
+const FOUR_HP = 0.85; // a 4-monster group: each a little less tough
+/** which slot each of a group's monsters takes. 3 or fewer: in order. 4: the two tallest (their name bars sit
+ *  highest) take the back row and the two shortest the front, each pair left to right in the group's order, so a
+ *  front monster's bar never lands on the bar of the one behind it */
+function slotOrder(ids, z) {
+  if (ids.length !== 4) return ids.map((_, i) => i);
+  const h = (i) => z.enemies[ids[i]]?.height ?? 1.4;
+  const byH = [0, 1, 2, 3].sort((a, b) => h(b) - h(a) || a - b);
+  const back = byH.slice(0, 2).sort((a, b) => a - b), front = byH.slice(2).sort((a, b) => a - b);
+  const at = [];
+  back.forEach((i, k) => { at[i] = k; });
+  front.forEach((i, k) => { at[i] = 2 + k; });
+  return at;
+}
 const BOSS_SLOT = new THREE.Vector3(1.1, 0, -4.2);
 
-function summon(typeId, lvl = battleLevel()) {
+/** where a newcomer stands: a boss's summon takes a free arena slot first; a joiner (near = its caller) the nearest
+ *  free spot on the field (FIELD: fieldSpots), so a crowded field still gets a clear one */
+function newcomerSpot(typeId, near = null) {
   const free = SLOTS[3].filter((s) => !alive().some((x) => (x.slot || x.home).distanceTo(s) < (x.boss ? 2.2 : 1.2)));
-  if (!free.length || alive().length >= 4) return null;
-  const e = spawnEnemy(typeId, free[0], lvl);
+  if (free.length && !near) return free[0];
+  const def = state.zone.enemies[typeId];
+  return fieldSpots(near || SLOTS[3][1], def?.height ?? 1.4, 1, def?.radius ?? 0.7)[0] || free[0] || null;
+}
+// a boss's helpers: still 4 on the field at most (the boss fights are balanced on it)
+function summon(typeId, lvl = battleLevel()) {
+  if (alive().length >= 4) return null;
+  const home = newcomerSpot(typeId);
+  if (!home) return null;
+  const e = spawnEnemy(typeId, home, lvl);
   if (e) e.summoned = true; // summons give no EP when killed
   initDist(e, 1); // DISTANCE: summons come in a step away
   return e;
 }
+// JOIN (ctx.join, Ragfang's Howl): another of its kind runs in from off the screen's right edge and joins the fight.
+// Once per battle, whoever calls (state.joined); up to FIELD_MAX on the field. No EP for beating it.
+const canJoin = () => !state.joined && realAlive().length < FIELD_MAX;
+async function joinFight(src) {
+  if (!canJoin()) return null;
+  const home = newcomerSpot(src.typeId, src.slot || src.home);
+  if (!home) return null;
+  state.joined = true;
+  const j = spawnEnemy(src.typeId, home, battleLevel());
+  if (!j) return null;
+  j.summoned = true;
+  initDist(j, hasDist(src) ? Math.max(1, src.dist) : 1); // DISTANCE: it comes in a step away
+  j.entering = true;
+  j.root.position.copy(j.home).add(new THREE.Vector3(14, 0, 1.5));
+  fx.damageNumber(j.home, j.height + 0.9, t('join.in'), 'rating perfect');
+  await walkHome(j, 0.8);
+  j.entering = false;
+  return j;
+}
 
+/** an attack with minBattle only comes up from the zone's battle n on (so the first fights stay simple) */
+const atkOpen = (a) => !(a.minBattle > state.battle);
 function pickAttack(e) {
   const def = e.def;
   // a group's opener (zones/*.js groups) winds up its big move on its very first turn
@@ -2461,7 +3126,7 @@ function pickAttack(e) {
     const a = def.chooseAttack(e, e.ctx);
     if (a) return a;
   }
-  const list = def.attacks || [];
+  const list = (def.attacks || []).filter(atkOpen);
   const total = list.reduce((s, a) => s + (a.weight ?? 1), 0);
   let r = Math.random() * total;
   for (const a of list) {
@@ -2479,6 +3144,16 @@ async function enemyTurn(e) {
     await wait(0.45);
     if (!e.alive) return;
   }
+  if (await sigPoisonTick(e)) return; // SIGNATURE: Barbed Rain
+  if (e.hiding) { // HIDE: it stays behind its ally, or comes out and attacks
+    if (e.hiding.alive && --e.hideTurns > 0) {
+      fx.damageNumber(e.root.position, e.height + 0.8, `${ico('lock')}${t('hide.still')}`, 'rating good');
+      await wait(0.5);
+      return;
+    }
+    await unhide(e);
+  }
+  if (await tryStepUp(e)) return; // ENEMY PASSIVES: a defender covers a hurt ally instead of attacking
   hero.setExpression('determined');
   heroFace(e.home);
   e.busy = true;
@@ -2497,7 +3172,7 @@ async function enemyTurn(e) {
       const opener = e.opener;
       atk = pickAttack(e);
       if (atk && !atk.ranged) {
-        const far = (e.def.attacks || []).filter((a) => a.ranged && (a.weight ?? 1) > 0);
+        const far = (e.def.attacks || []).filter((a) => a.ranged && (a.weight ?? 1) > 0 && atkOpen(a));
         atk = far.length && Math.random() < 0.5 ? far[Math.floor(Math.random() * far.length)] : null;
       }
       if (!atk) {
@@ -2519,12 +3194,26 @@ async function enemyTurn(e) {
       e.charging = null;
       if (isFar(e) && !atk.ranged) await setDist(e, 0, 'dash'); // (only a fast one gets here: it rushes in)
       e.inPlace = isFar(e) && !!atk.ranged; // DISTANCE: fired from where it stands
+      await sandSlow(e); // SUPPORT: Sand Toss
       await atk.run(e.ctx);
     } else {
       // every attack gets its own tempo (faster or slower wind-up), and later zones hide some rings
       e.tempo = e.boss ? 0.9 + Math.random() * 0.2 : 0.8 + Math.random() * 0.45;
       e.noRing = !e.boss && zoneTier() >= 1 && Math.random() < 0.25 + zoneTier() * 0.05;
+      // Sugar Rush (Buzzlet, e.rush = attacks left): a faster tempo and slightly tighter windows (strike)
+      if (e.rush > 0) { e.rush--; e.rushNow = true; e.tempo *= RUSH_TEMPO; }
+      // LOW-HP RAGE: the turn after it flared up, this one move hits harder and comes a little faster
+      if (e.rage === 'ready') {
+        e.rage = 'used';
+        e.rageNow = true;
+        e.tempo *= 0.9;
+        fx.damageNumber(e.root.position, e.height + 1.0, `${ico('fire')}${t('rage.now')}`, 'rating miss');
+        fx.burst(e.root.position.clone().setY(e.height * 0.6), RAGE_RED, 10, 4);
+        playSfx(enemySfx(e, 'charge'));
+        await wait(0.35);
+      }
       atk = atk || pickAttack(e);
+      if (atk && !atk.charge) await sandSlow(e); // SUPPORT: Sand Toss (a wind-up keeps it for the blow itself)
       // DISTANCE: a fast monster rushes in for a melee attack; a ranged one is fired from where it stands
       // (e.inPlace: ctx.hop / moveTo / goHome keep it on its spot, kit fire() flies the whole way, its ring slower to match)
       if (atk && isFar(e) && !atk.ranged) await setDist(e, 0, 'dash');
@@ -2542,6 +3231,8 @@ async function enemyTurn(e) {
     console.error('enemy attack failed', err);
   }
   e.inPlace = false;
+  e.rushNow = false;
+  e.rageNow = false;
   defense = null;
   hideActButtons();
   if (e.alive && e.root.position.distanceTo(e.home) > 0.05) await enemyMove(e, e.home, 0.3);
@@ -2578,14 +3269,15 @@ function pickEncounter(n) {
   let night = false;
   try { night = getDaytime().night > 0.5; } catch {}
   const fits = (g) => g.tier === tier && g.ids.every((id) => z.enemies[id]) && (tier !== 'boss' || g.ids.includes(z.boss))
-    && !(g.night && !night) && !(g.day && night);
+    && !(g.night && !night) && !(g.day && night)
+    && !(g.ids.length > 3 && (tier === 1 || tier === 'boss')); // 4-monster groups: never in a zone's first 2 fights
   let list = (z.groups || []).filter((g) => fits(g) && !seen.includes(g.id));
   if (!list.length) list = (z.groups || []).filter(fits); // all met already: a repeat is fine
   // night-only groups come out more at night (twice the chance)
   list = list.flatMap((g) => (g.night ? [g, g] : [g]));
   const forced = ADMIN_GROUP && zoneGroup(z, ADMIN_GROUP);
   const g = forced && fits({ ...forced, night: false, day: false }) ? forced : list[Math.floor(Math.random() * list.length)];
-  if (g) return { zone: z.id, group: g.id, ids: g.ids.slice(0, 3), seen: [...seen, g.id] };
+  if (g) return { zone: z.id, group: g.id, ids: g.ids.slice(0, 4), seen: [...seen, g.id] };
   // a zone without groups: its encounter(n), or the boss alone
   if (n > z.battles) return { zone: z.id, group: null, ids: [z.boss], seen };
   let ids = [];
@@ -2629,6 +3321,241 @@ function giveTrait(e) {
   if (e.trait === 'swift') e.quick = true;
 }
 
+// ---- ENEMY PASSIVES -------------------------------------------------------------------------------------
+// Always-on abilities a kind of monster has (zones/*.js def.passives), shown as an icon by its name and in its
+// close-up: 'pack' Pack Leader (the others hit +1 while it lives; leaders don't stack), 'hide' Thick Hide (1 less
+// per hit, at least 1), 'grows' (+1 attack every 2 of its own turns), 'spiky' (a melee blow costs Miro 1 HP).
+// Also here: STEP UP (def.stepUp: a defender covers its weakest ally for a turn) and SPLIT (def.splitInto: a big
+// monster falls apart into two small ones).
+const PASSIVE_ICON = { pack: 'route-boss', hide: 'vest', grows: 'relic-acorn', spiky: 'thorns' };
+const passivesOf = (e) => (e && !e.decoy && e.def?.passives) || [];
+const hasPassive = (e, p) => passivesOf(e).includes(p);
+/** Pack Leader: +1 to every blow while another monster that leads the pack still stands */
+const packBonus = (e) => (alive().some((o) => o !== e && hasPassive(o, 'pack')) ? 1 : 0);
+/** Thick Hide: what a hit loses on it */
+const hideCut = (e) => (hasPassive(e, 'hide') ? 1 : 0);
+// Spiky: a melee blow costs Miro 1 HP, once per move (the bow, the spear's reach, the thrown axe and the katana's
+// wind slash hit from afar). Prickly monsters (Cactling) have their own rule and don't prick twice.
+const SPIKY_FAR = ['throw', 'wind'];
+function spikyHit(e) {
+  if (!hasPassive(e, 'spiky') || e.def.prickly || state.weapon === 'bow' || state.weapon === 'spear' || SPIKY_FAR.includes(state.curMove)) return;
+  if (state.spikySeq === state.moveSeq) return;
+  state.spikySeq = state.moveSeq;
+  fx.damageNumber(e.root.position, e.height + 1.0, `${ico('thorns')}${t('ps.spiky.hit')}`, 'rating miss');
+  damageHero(1);
+}
+/** Grows: called after each of its turns */
+function growTurn(e) {
+  if (!e.alive || !hasPassive(e, 'grows')) return;
+  e.growTurns = (e.growTurns || 0) + 1;
+  if (e.growTurns % 2) return;
+  e.atk += 1;
+  e.grown = (e.grown || 0) + 1;
+  fx.damageNumber(e.root.position, e.height + 0.9, `${ico('relic-acorn')}${t('ps.grows.up')}`, 'shiny');
+  fx.burst(e.root.position.clone().setY(e.height * 0.6), new THREE.Color(0.6, 1, 0.45), 10, 3);
+  playSfx('grow');
+}
+
+// STEP UP: on its turn, sometimes (not two turns running), a defender dashes in front of its weakest ally below
+// half health instead of attacking. Until its next turn single-target blows aimed at that ally hit the defender
+// (Throw, Skewer and every bow shot still reach; Whirlwind / Sweep / Volley hit everyone anyway).
+const STEP_UP_CHANCE = 0.55;
+const COVER_PASS = ['throw', 'skewer'];
+const covered = (e) => !!(e?.protectedBy && e.protectedBy.alive && e.protectedBy.protecting === e);
+function endStepUp(e) {
+  const w = e.protecting;
+  if (w && w.protectedBy === e) w.protectedBy = null;
+  e.protecting = null;
+}
+// GUARD THE BOSS: in a boss fight any minion (stepUp or not) sometimes jumps in front of the boss instead, at any
+// boss health: the boss can't be hit directly until the minion's next turn (same cover rule, same moves pass)
+const BOSS_GUARD_CHANCE = 0.25;
+async function tryStepUp(e) {
+  endStepUp(e); // last turn's cover ends when its next turn starts
+  if (e.boss || e.decoy || e.charging || isFar(e)) return false;
+  if (e.stepRest) { e.stepRest = false; return false; }
+  const boss = alive().find((o) => o.boss && !o.decoy && !o.burrowed && !covered(o));
+  let weak = boss && Math.random() < BOSS_GUARD_CHANCE ? boss : null;
+  if (!weak) {
+    if (!e.def?.stepUp) return false;
+    weak = alive().filter((o) => o !== e && !o.decoy && !o.boss && !o.burrowed && !covered(o) && o.hp / o.maxHp < 0.5)
+      .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+    if (!weak || Math.random() > STEP_UP_CHANCE) return false;
+  }
+  e.busy = true;
+  e.stepRest = true;
+  weak.protectedBy = e;
+  e.protecting = weak;
+  fx.damageNumber(e.root.position, e.height + 0.9, `${ico('guard')}${t('ps.stepUp', { enemy: tx(e.name) })}`, 'shiny');
+  playSfx('alert');
+  // a short dash to just in front of the ally (on Miro's side), a gold ring at its feet, then back to its place
+  const to = weak.root.position.clone().setY(0);
+  const dir = _cov.subVectors(HERO_HOME, to).setY(0).normalize();
+  to.addScaledVector(dir, weak.radius + e.radius * 0.6 + 0.2);
+  if (hasGait(e)) await enemyMove(e, to, 0.3); else await enemyHop(e, to, 0.32, 0.6);
+  fx.ring(weak.root.position, 1.4, 0xffd34a, 0.45);
+  fx.burst(weak.root.position.clone().setY(weak.height * 0.5), new THREE.Color(1, 0.85, 0.3), 10, 3);
+  playSfx('clang');
+  await wait(0.45);
+  if (e.alive) await e.ctx.goHome(0.45);
+  e.busy = false;
+  await wait(0.2);
+  return true;
+}
+const _cov = new THREE.Vector3();
+/** the hero's single-target move aimed at a covered ally lands on its defender instead */
+function coverRedirect(cmd, target) {
+  if (!cmd || !target || !covered(target) || state.weapon === 'bow' || COVER_PASS.includes(cmd.id)) return target;
+  const d = target.protectedBy;
+  fx.damageNumber(d.root.position, d.height + 0.9, `${ico('guard')}${t('ps.cover', { enemy: tx(d.name) })}`, 'shiny');
+  return d;
+}
+
+// HIDE (ctx.hide, the Slimelet's move): a small monster ducks behind the biggest living ally, on the far side from
+// Miro. While it hides it is e.burrowed (no move can pick it, like a worm under the sand) and e.hiding = that ally;
+// it comes out after 1-2 of its own turns (enemyTurn), or at once when the ally falls (killEnemy / playerTurn).
+const HIDE_BIGGER = 1.25; // the ally must be this much taller
+const _hide = new THREE.Vector3();
+async function hideBehind(e) {
+  if (isFar(e) || e.hiding) return null;
+  const ally = alive().filter((o) => o !== e && !o.decoy && !o.burrowed && !o.hiding && !o.high && o.def?.entrance !== 'fly' && o.height >= e.height * HIDE_BIGGER) // (fliers are no cover)
+    .sort((a, b) => b.height - a.height)[0];
+  if (!ally) return null;
+  const spot = ally.home.clone().setY(0);
+  _hide.subVectors(spot, HERO_HOME).setY(0).normalize();
+  spot.addScaledVector(_hide, ally.radius + e.radius * 0.8 + 0.2);
+  e.hideHome = e.home.clone();
+  await enemyHop(e, spot, 0.45, 1.1);
+  if (!e.alive) return null;
+  e.home.copy(spot);
+  if (!ally.alive) { await unhide(e); return null; } // it fell while we hopped
+  e.hiding = ally;
+  e.burrowed = true;
+  e.hideTurns = Math.random() < 0.5 ? 1 : 2; // counted down at the start of its turns: out (and attacking) at 0
+  fx.damageNumber(e.root.position, e.height + 0.8, `${ico('lock')}${t('hide.in', { enemy: tx(ally.name) })}`, 'rating good');
+  return ally;
+}
+/** out of hiding: a hop back to its own place (on a distance run: its slot at its distance) */
+async function unhide(e) {
+  if (!e.hiding && !e.burrowed) return;
+  e.hiding = null;
+  e.burrowed = false;
+  if (!e.alive) return;
+  e.home.copy(hasDist(e) ? distHome(e, e.dist) : e.hideHome || e.home);
+  fx.damageNumber(e.root.position, e.height + 0.8, t('hide.out'), 'rating');
+  e.entering = true; // the idle loop leaves its position alone while it hops
+  await enemyHop(e, e.home, 0.4, 0.9);
+  e.entering = false;
+}
+
+// LOW-HP RAGE: a normal monster (no boss, no mirage) that drops to RAGE_AT of its health flares up once: a red
+// flash and a hint, and its next attack hits RAGE_BONUS harder per blow and a little faster (enemyTurn). It glows red
+// until then. Not in the Plains' first two fights.
+const RAGE_AT = 0.3, RAGE_BONUS = 1;
+const RAGE_RED = new THREE.Color(1, 0.25, 0.2);
+function rageCheck(e) {
+  if (e.rage || e.boss || e.decoy || e.proxyOf || e.hp > e.maxHp * RAGE_AT) return;
+  if (zoneTier() === 0 && state.battle <= 2) return;
+  e.rage = 'ready';
+  fx.damageNumber(e.root.position, e.height + 1.3, `${ico('fire')}${t('grp.rage')}`, 'rating perfect');
+  fx.burst(e.root.position.clone().setY(e.height * 0.6), RAGE_RED, 12, 4);
+  hint(t('rage.hint', { enemy: tx(e.name) }));
+  playSfx('alert');
+  buildEnemyHud();
+}
+const RUSH_TEMPO = 0.72; // Sugar Rush: how much faster its attacks run (e.tempo)
+
+// WIND PUSH (ctx.pushHero, King Gustmill's gust): Miro is blown one step back. His spot (HERO_HOME) moves back like
+// the bow's leap: on a distance run (bow, spear) every monster is a step further off (the bow likes that); a melee
+// weapon simply walks back to his normal spot at the start of his turn (playerTurn).
+async function pushHero() {
+  if (state.heroSteps >= HERO_STEPS_MAX || state.hp <= 0) return false;
+  const r = hero.root, from = r.position.clone();
+  setHeroSteps(state.heroSteps + 1);
+  for (const e of alive().filter(hasDist)) {
+    if (e.dist < distMax()) { // it stays where it stands: the gap grew because he moved
+      e.dist++;
+      e.home.copy(e.root.position).setY(0);
+      fx.damageNumber(e.root.position, e.height + 0.7, `+1 ${t('dist.step')}`, 'rating good');
+    } else setDist(e, e.dist, 'step', true); // already as far as it gets: it follows him
+  }
+  const to = HERO_HOME.clone();
+  fx.damageNumber(from, 3.4, `${ico('wind')}${t('push.hit')}`, 'player');
+  await tween(0.45, (k) => { r.position.lerpVectors(from, to, easeOut(k)); r.position.y = Math.sin(k * Math.PI) * 0.3; });
+  r.position.copy(to);
+  fx.burst(to.clone().setY(0.15), DUST, 8, 3);
+  shake = Math.max(shake, 0.12);
+  camToHero(); // the camera follows him back (eased by the loop)
+  return true;
+}
+
+// SPLIT: a monster with def.splitInto falls apart into two small ones (about half its max HP each) where it fell.
+// They hop out to the nearest free spots (fieldSpots); never more than FIELD_MAX monsters on the field.
+// FIELD: a battle starts with 4 monsters at most (SLOTS), but splits and joiners (ctx.join) may fill the field up to
+// FIELD_MAX. fieldSpots finds the nearest spots where the name bars stay clear of everyone else's on a phone held
+// upright (the tightest screen; checked with a stand-in phone camera at the battle view); on a field too crowded for
+// that, the nearest spots where nobody stands.
+const FIELD_MAX = 6;
+const _splitCam = new THREE.PerspectiveCamera(46, 375 / 812, 0.1, 500), _sb = new THREE.Vector3();
+_splitCam.fov = THREE.MathUtils.clamp(46 * (0.5625 / _splitCam.aspect) ** 0.6, 40, 64);
+_splitCam.updateProjectionMatrix();
+function phoneBar(p, h) { // where a monster's name bar sits on that 375 x 812 screen (px)
+  _splitCam.position.copy(CAM_HOME.pos);
+  _splitCam.lookAt(CAM_HOME.look);
+  _splitCam.updateMatrixWorld();
+  _sb.set(p.x, h + 0.25, p.z).project(_splitCam);
+  return { x: (_sb.x * 0.5 + 0.5) * 375, y: (0.5 - _sb.y * 0.5) * 812 };
+}
+/** up to n ground spots near `base` for new monsters of height h and radius r (nearest first) */
+function fieldSpots(base, h, n, r = 0.6) {
+  const bars = alive().map((x) => phoneBar(x.slot || x.home, x.height));
+  const clear = (b) => b.x > 110 && b.x < 318 && !(b.x < 170 && b.y > 318) /* (Miro's head) */ && bars.every((q) => Math.abs(q.x - b.x) > 108 || Math.abs(q.y - b.y) > 36);
+  const cands = [];
+  for (let x = -2; x <= 3.01; x += 0.5) for (const z of [-5.4, -4.6, -3.6, -2.6, -1.4, 0.2]) cands.push(new THREE.Vector3(x, 0, z));
+  cands.sort((a, b) => a.distanceTo(base) - b.distanceTo(base));
+  const spots = [];
+  const roomy = (p) => alive().every((x) => (x.slot || x.home).distanceTo(p) > x.radius + r + 0.35) && spots.every((s) => s.distanceTo(p) > r * 2 + 0.35);
+  for (const p of cands) {
+    if (spots.length >= n) break;
+    const b = phoneBar(p, h);
+    if (clear(b) && roomy(p)) { spots.push(p); bars.push(b); }
+  }
+  // crowded: the nearest spots where nobody stands (bars may overlap a little; whatever is in front hides the bar)
+  for (const p of cands) {
+    if (spots.length >= n) break;
+    if (!spots.includes(p) && roomy(p)) spots.push(p);
+  }
+  return spots;
+}
+function splitOnDeath(e) {
+  const id = e.def?.splitInto, def = state.zone.enemies[id];
+  if (!id || e.decoy || e.split || !def) return;
+  const room = FIELD_MAX - realAlive().length;
+  if (room <= 0) return;
+  const spots = fieldSpots(e.slot || e.home, def.height ?? 1, Math.min(2, room), def.radius ?? 0.6);
+  const from = e.root.position.clone().setY(0);
+  const hp = Math.max(1, Math.round(e.maxHp / 2));
+  for (const p of spots) {
+    const s = spawnEnemy(id, p, battleLevel());
+    if (!s) continue;
+    s.split = true;
+    s.summoned = true; // the kill already paid its EP
+    s.maxHp = s.hp = hp;
+    initDist(s, hasDist(e) ? e.dist : 0);
+    // out of the puddle: a hop from where the big one fell to its own spot
+    const goal = s.home.clone(), r = s.root;
+    s.entering = true;
+    r.position.copy(from);
+    tween(0.45, (k) => { r.position.lerpVectors(from, goal, k); r.position.y = Math.sin(k * Math.PI) * 1.1; })
+      .then(() => { r.position.copy(goal); s.entering = false; });
+  }
+  if (spots.length) {
+    fx.damageNumber(e.root.position, e.height + 1.2, t('ps.split'), 'rating');
+    playSfx('squish');
+  }
+}
+// ---- /ENEMY PASSIVES ----
+
 // ---- shiny monsters: rare recoloured normal monsters with one special ability; they flee after a few rounds ----
 const SHINY_CHANCE = 1 / 40;     // per normal monster in a battle (never bosses or summons)
 const SHINY_FLEE_ROUNDS = 3;     // it runs away at the end of its turn in this round
@@ -2671,7 +3598,7 @@ async function shinyFlee(e) {
   fx.damageNumber(e.root.position, e.height + 0.8, t('shiny.fled'), 'shiny');
   for (let i = 0; i < 10; i++) sparkleAround(e, 0.3);
   fx.ring(e.root.position, 1.6, 0xffe066, 0.45);
-  playSfx('good');
+  playSfx('poof');
   const r = e.root, y0 = r.position.y, s0 = r.scale.x;
   await tween(0.45, (k) => { r.position.y = y0 + k * k * 2.5; r.scale.setScalar(s0 * Math.max(0.001, 1 - k)); });
   scene.remove(r);
@@ -2712,8 +3639,9 @@ function setupBattle(n) {
     toast(named(t('toast.boss')));
   } else {
     const elite = state.eliteBattle === n; // chosen on the path: tougher monsters, double pay
+    const at = slotOrder(ids, z); // ENEMY PASSIVES: a 4-group puts its two tallest in the back row
     ids.forEach((id, i) => {
-      const e = spawnEnemy(id, SLOTS[ids.length][i], battleLevel() * (elite ? 1.4 : 1));
+      const e = spawnEnemy(id, SLOTS[ids.length][at[i]], battleLevel() * (elite ? 1.4 : 1) * (ids.length > 3 ? FOUR_HP : 1));
       mons.push(e);
       // a rare shiny (admin: ?admin&shiny[=ability] makes the first one shiny every fight); shinies get no elite trait
       if (e && !e.boss && (Math.random() < SHINY_CHANCE || (ADMIN_SHINY && i === 0))) makeShiny(e, ADMIN_SHINY);
@@ -2734,6 +3662,11 @@ function setupBattle(n) {
   state.heartGain = 0;
   state.heroBurn = 0;
   state.heroPoison = 0;
+  state.heroSticky = 0; // HERO STATUS
+  state.heroSlow = 0;
+  state.heroBlind = 0;
+  supportClear(); // SUPPORT: no buffs carried in
+  state.joined = false; // JOIN: a howl can call one more wolf per battle
   state.cold = 0;
   state.round = 0;
   state.tremorRound = 0; // RED RIFT tremors count rounds from the start of every fight
@@ -2744,6 +3677,8 @@ function setupBattle(n) {
   setWeather(null);
   showRiddle(null);
   if (state.stats.snack) state.hp = Math.min(state.stats.maxHp, state.hp + state.stats.snack);
+  if (ADMIN_LOWHP) state.hp = Math.max(1, Math.floor(state.stats.maxHp * 0.25)); // LOW HP: admin test
+  sigReset(); // SIGNATURE: a fresh meter every fight
   if (hasRelic('acorn')) { state.streak = Math.max(state.streak || 0, 3); showStreak(true); }
   updateHud();
 }
@@ -2942,14 +3877,17 @@ async function battleLoop() {
         e.pinTurns--;
         fx.damageNumber(e.root.position, e.height + 0.8, `${ico('lock')}${t('pinned')}`, 'rating good');
         await wait(0.5);
+      } else if (await sigStunned(e)) { // SIGNATURE: Earthsplitter
       } else if (e.frozenTurns > 0) {
         e.frozenTurns--;
         fx.damageNumber(e.root.position, e.height + 0.8, `${ico('frozen')}${t('frozenEnemy')}`, 'rating good');
         await wait(0.5);
       } else {
         await enemyTurn(e);
+        intimTick(e); // SUPPORT: Intimidate
+        growTurn(e); // ENEMY PASSIVES: Grows
         // quick monsters act twice every other round, a Swift shiny every round
-        if (e.alive && state.hp > 0 && (e.shiny === 'swift' || ((e.def.quick || e.quick) && (e.quickTurn = !e.quickTurn)))) await enemyTurn(e);
+        if (e.alive && state.hp > 0 && (e.shiny === 'swift' || ((e.def.quick || e.quick) && (e.quickTurn = !e.quickTurn)))) { await enemyTurn(e); intimTick(e); }
       }
       if (state.hp <= 0) return 'lose';
       // a shiny that isn't beaten in time runs away (a battle left with nobody else counts as won)
@@ -2972,7 +3910,7 @@ function newUnlocks() {
 async function announceUnlocks() {
   for (const i of newUnlocks()) {
     toast(t('toast.newItem', { item: ico(i.icon) + i.name }));
-    playSfx('good');
+    playSfx('unlock');
     await wait(1.8);
   }
 }
@@ -3149,6 +4087,9 @@ async function run(zone, resume = null) {
     if (n > first && zone.travel?.ready?.()) await walkOn(zone, true);
     else await enemyEntrances();
     const result = await battleLoop();
+    sigEnd(); // SIGNATURE: the meter and the glow go away
+    heroStatusClear(); // HERO STATUS: goo, slow and blindness end with the fight
+    supportClear(); // SUPPORT: and so do Focus, Haste and Sharpen
     if (result !== 'lose') await heroToBase(); // BOW: a leap back moved his spot for this fight only
     setWeather(null);
     showRiddle(null);
@@ -3361,7 +4302,7 @@ async function theEnd(zone) {
   $('title').classList.add('show');
 }
 
-const moveById = (id) => (MOVES[state.weapon] || MOVES.sword).find((m) => m.id === id);
+const moveById = (id) => allMoves().find((m) => m.id === id); // (SUPPORT moves too)
 
 // ---------------------------------------------------------------------------
 // Pay screen: monsters drop nothing; after every won fight a quick tally pays the gold
@@ -3385,6 +4326,7 @@ function rollPay(n, zone) {
   if (hasRelic('lamp') && state.ep > 0) { rows.push({ k: 'relic:lamp', v: state.ep * 2 }); state.ep = 0; }
   if (state.fightShiny) rows.push({ k: 'shiny', v: state.fightShiny });
   if (state.stats.forager && state.fightKills) rows.push({ k: 'up:forager', v: state.stats.forager * state.fightKills });
+  if (state.fightSigGold) rows.push({ k: 'relic:goldedge', v: state.fightSigGold }); // SIGNATURE: Gold Edge
   if (hasRelic('scarab') && perf) rows.push({ k: 'relic:scarab', v: perf });
   const sub = rows.reduce((a, r) => a + r.v, 0);
   if (state.stats.treasure) rows.push({ k: 'up:treasure', v: Math.round(sub * 0.25) });
@@ -3517,6 +4459,9 @@ function premiumItem() {
 const SHOP_TICKETS = 2;
 function rollTickets() {
   const forge = [...forgeOptions(), ...lockedMoves().map((m) => ({ k: 'move', id: m.id, rar: MOVE_RARITY, price: price(MOVE_PRICE) }))], out = [];
+  // SUPPORT: now and then one support move the hero hasn't got joins the pool (as likely as one weapon move)
+  const sup = SUPPORT.filter((m) => !state.moves.has(m.id));
+  if (sup.length && Math.random() < SUPPORT_TICKET) forge.push({ k: 'move', id: sup[Math.floor(Math.random() * sup.length)].id, rar: MOVE_RARITY, price: price(MOVE_PRICE) });
   while (out.length < SHOP_TICKETS && forge.length) out.push({ ...takeWeighted(forge), ticket: true });
   return out;
 }
@@ -3767,7 +4712,7 @@ async function visitSeller(saved = null) {
       const weapon = WEAPONS.find((w) => w.id === state.weapon)?.name || '';
       for (const [id, l] of Object.entries(state.forge || {})) if (l > 0 && FORGE[id]) extras.push({ icon: FORGE[id].icon, lvl: l, name: `${weapon}: ${t('forge.' + id)}`, desc: t('forge.' + id + '.d'), rar: FORGE[id].rarity });
       for (const id of FORGE_UPS) { const l = state.levels[id] || 0, u = upById(id); if (l > 0 && u) extras.push({ icon: u.icon, lvl: l, name: u.name, desc: u.desc(l - 1), rar: u.rarity }); }
-      for (const m of (MOVES[state.weapon] || MOVES.sword)) if (state.moves.has(m.id) && !(START_MOVES[state.weapon] || START_MOVES.sword).includes(m.id)) extras.push({ icon: m.icon, name: m.name, desc: m.desc(), rar: MOVE_RARITY });
+      for (const m of allMoves()) if (state.moves.has(m.id) && !(START_MOVES[state.weapon] || START_MOVES.sword).includes(m.id)) extras.push({ icon: m.icon, name: m.name, desc: m.desc(), rar: MOVE_RARITY });
       for (const id of state.relics || []) extras.push(relicView(id));
       for (const [id, n] of Object.entries(state.potions || {})) { const v = potionView(id, potionLeft(n)); if (v) extras.push({ ...v, left: n }); }
       $('shop-extras').innerHTML = extras.map((x, i) => `<div class="shop-extra" data-x="${i}">${ico(x.icon)}${x.left ? `<b>${x.left}</b>` : x.lvl > 1 ? `<b>${x.lvl}</b>` : ''}</div>`).join('');
@@ -3892,13 +4837,22 @@ function updateCold() {
   el.classList.toggle('show', state.zone?.id === 'snow' && n > 0);
   el.innerHTML = `${ico('cold')}${n}`;
 }
-/** what's on Miro, after gold and streak in the status row: poison and burn with their turns left */
+/** what's on Miro, after gold and streak in the status row: poison, burn, goo and slow with their turns left */
 function renderHeroStatus() {
   const el = $('hstatus');
   if (!el) return;
   let html = '';
   if (state.heroPoison > 0) html += `<span class="poison">${ico('poison')}${state.heroPoison}</span>`;
   if (state.heroBurn > 0) html += `<span class="burn">${ico('burn')}${state.heroBurn}</span>`;
+  if (state.heroSticky > 0) html += `<span class="sticky" title="${t('st.sticky')}">${ico('gel')}${state.heroSticky}</span>`; // HERO STATUS
+  if (state.heroSlow > 0) html += `<span class="slow" title="${t('st.slow')}">${ico('cold')}${state.heroSlow}</span>`;
+  if (state.heroBlind > 0) html += `<span class="blind" title="${t('st.blind')}">${ico('owl-eyes')}${state.heroBlind}</span>`;
+  // SUPPORT: his buffs, with his turns left
+  const b = state.buff || {};
+  if (b.focus > 0) html += `<span class="buff" title="${t('st.focus')}">${ico('focus')}${b.focus}</span>`;
+  if (b.haste > 0 || state.hasteNow) html += `<span class="buff" title="${t('st.haste')}">${ico('adrenaline')}${b.haste || 1}</span>`;
+  if (b.sharpen > 0) html += `<span class="buff" title="${t('st.sharpen', { n: SHARPEN_ATK })}">${ico('sharp')}${b.sharpen}</span>`;
+  $('app').classList.toggle('blind', state.heroBlind > 0 && state.mode === 'battle'); // the dark vignette
   if (el.innerHTML !== html) el.innerHTML = html;
 }
 /** the heart and bolt next to the bars: 10x10 pixel art, drawn once into the icons' backgrounds */
@@ -4282,14 +5236,26 @@ function enemyTraits(e) {
   if (e.def?.prickly) out.push(['thorns', t('ei.prickly'), t('ei.prickly.d')]);
   if (guarded(e)) out.push(['block', t('ei.guarded'), t('ei.guarded.d', { enemy: tx(e.guardedBy.name) })]);
   if (e.vengeful && e.alive) out.push(['fire', t('ei.vengeful'), t('ei.vengeful.d')]);
+  // ENEMY PASSIVES: what it always does, then who it covers / is covered by
+  for (const p of passivesOf(e)) out.push([PASSIVE_ICON[p], t('ps.' + p), t('ps.' + p + '.d'), p === 'grows' ? e.grown || 0 : 0]);
+  if (e.def?.stepUp && !e.decoy) out.push(['guard', t('ps.stepper'), t('ps.stepper.d')]);
+  if (e.def?.splitInto && !e.decoy) out.push(['sap', t('ps.splits'), t('ps.splits.d')]); // (a drop: it falls apart into Little Dewdrops)
+  if (covered(e)) out.push(['guard', t('ps.covered'), t('ps.covered.d', { enemy: tx(e.protectedBy.name) }), 0, true]);
   if (e.trait) out.push([TRAIT_ICON[e.trait], t('ei.' + e.trait), t('ei.' + e.trait + '.d')]);
   else if (e.def?.quick) out.push(['feet', t('ei.swift'), t('ei.quick.d')]);
   // what's on it right now (purple)
   if (e.charging) out.push(['warn', t('ei.charging'), t('ei.charging.d'), 0, true]);
   if (e.burnTurns > 0) out.push(['burn', t('ei.burn'), t('ei.burn.d', { n: e.burnDmg || 1 }), e.burnTurns, true]);
+  if (e.stunTurns > 0) out.push(['star', t('ei.stun'), t('ei.stun.d'), e.stunTurns, true]); // SIGNATURE
+  if (e.poisonTurns > 0) out.push(['poison', t('ei.poison'), t('ei.poison.d', { n: e.poisonDmg || 1 }), e.poisonTurns, true]); // SIGNATURE
   if (e.frozenTurns > 0) out.push(['cold', t('ei.frozen'), t('ei.frozen.d'), 0, true]);
   if (e.weakNext) out.push(['down', t('ei.weak'), t('ei.weak.d'), 0, true]);
   if (e.pinTurns > 0) out.push(['lock', t('ei.pinned'), t('ei.pinned.d'), e.pinTurns, true]); // BOW
+  if (e.hiding) out.push(['lock', t('ei.hiding'), t('ei.hiding.d', { enemy: tx(e.hiding.name) }), 0, true]); // HIDE
+  if (e.rush > 0) out.push(['swift', t('ei.rush'), t('ei.rush.d'), e.rush, true]); // Sugar Rush
+  if (e.rage === 'ready') out.push(['fire', t('ei.rage'), t('ei.rage.d'), 0, true]); // LOW-HP RAGE
+  if (e.intimTurns > 0) out.push(['skull', t('ei.intim'), t('ei.intim.d'), e.intimTurns, true]); // SUPPORT: Intimidate
+  if (e.sandNext) out.push(['cloak', t('ei.sand'), t('ei.sand.d'), 0, true]); // SUPPORT: Sand Toss
   // DISTANCE (bow and spear runs): how far it is, and whether it rushes in
   if (hasDist(e)) out.push(['target', t('ei.dist', { n: e.dist }), t(e.dist ? 'ei.dist.far' : noBlock() ? 'ei.dist.close.bow' : 'ei.dist.close'), e.dist, true]);
   if (hasDist(e) && e.def?.fast) out.push(['feet', t('ei.fast'), t('ei.fast.d')]);
@@ -4341,10 +5307,10 @@ function showRunInfo() {
   };
   const sec = (key, list) => `<div><h4>${t(key)}</h4><div class="row">${list.length ? list.join('') : `<span class="none">${t('info.none')}</span>`}</div></div>`;
   const w = WEAPONS.find((x) => x.id === state.weapon);
-  const gear = w ? [slot(w.icon, w.name, w.desc)] : [];
+  const gear = w ? [slot(w.icon, w.name, `${w.desc} · ${w.sig}`)] : []; // SIGNATURE: spelled out in the run info
   // forge levels bought in the shop sit with the weapon
   for (const [id, f] of Object.entries(FORGE)) if (state.forge?.[id]) gear.push(slot(f.icon, `${w?.name || ''}: ${t('forge.' + id)}`, t('forge.' + id + '.d'), state.forge[id]));
-  const moves = (MOVES[state.weapon] || MOVES.sword).filter((m) => state.moves.has(m.id)).map((m) => slot(m.icon, m.name, m.desc()));
+  const moves = allMoves().filter((m) => state.moves.has(m.id)).map((m) => slot(m.icon, m.name, m.desc()));
   const ups = Object.entries(state.levels).filter(([id, l]) => l > 0 && UPGRADES.some((u) => u.id === id))
     .map(([id, l]) => { const u = UPGRADES.find((x) => x.id === id); return slot(u.icon, u.name, u.desc(l - 1), l); });
   const relics = (state.relics || []).map((id) => slot(relicIcon(id), t('relic.' + id + '.n'), t('relic.' + id + '.d')));
@@ -4532,7 +5498,10 @@ function renderZones() {
   const weapons = runWeapons();
   if (!weapons.some((w) => w.id === save.equipped.weapon)) save.equipped.weapon = weapons[0]?.id || 'sword';
   $('run-weapons').innerHTML = weapons.map((w) => `<button class="run-wpn${w.id === save.equipped.weapon ? ' on' : ''}" data-id="${w.id}">
-    ${ico(w.icon)}<span class="wn">${w.name}</span><span class="wd">${w.desc}</span></button>`).join('');
+    ${ico(w.icon)}<span class="wn">${w.name}</span></button>`).join('');
+  // the cards stay small and even (icon + name); the picked weapon's description and its SIGNATURE are spelled out under them
+  const picked = weapons.find((w) => w.id === save.equipped.weapon);
+  $('run-sig').innerHTML = picked ? `<span class="rs-d">${picked.desc}</span><span class="rs-s">${ico(sigOf(picked.id).icon)}<span>${picked.sig}</span></span>` : '';
   $('run-weapons').querySelectorAll('.run-wpn').forEach((b) => {
     b.onclick = () => {
       playSfx('menu');
@@ -4685,6 +5654,13 @@ function updateEnemyHud() {
     if (e.charging) icons.push('warn');
     if (guarded(e)) icons.push('block');
     if (e.trait) icons.push(TRAIT_ICON[e.trait]);
+    for (const p of passivesOf(e)) icons.push(PASSIVE_ICON[p]); // ENEMY PASSIVES
+    if (covered(e)) icons.push('guard'); // ENEMY PASSIVES: a defender stepped up for it
+    if (e.hiding) icons.push('lock'); // HIDE
+    if (e.rush > 0) icons.push('swift'); // Sugar Rush
+    if (e.rage === 'ready') icons.push('fire'); // LOW-HP RAGE
+    if (e.intimTurns > 0) icons.push('skull'); // SUPPORT: Intimidate
+    if (e.sandNext) icons.push('cloak'); // SUPPORT: Sand Toss
     if (e.shinyLook) icons.push('star');
     const shown = e.mirrorOf && e.mirrorOf.alive ? e.mirrorOf : e; // mirage copies show the real one's HP
     enemyHud.place(e, _p, {
@@ -4697,7 +5673,8 @@ function updateEnemyHud() {
     }, camera, t, e.root);
     // the highlighted target gets a pulsing gold outline round its sprite (the camera stays where it is)
     const u = e.sprite?.material?.uniforms?.uOutline;
-    if (u) u.value = targetSet && targetSet.length === 1 && targetSet[0] === e ? 0.5 + 0.5 * Math.sin(t * 7) : 0;
+    // (ENEMY PASSIVES: an ally a defender stepped up for keeps a steady, dimmer gold outline)
+    if (u) u.value = targetSet && targetSet.length === 1 && targetSet[0] === e ? 0.5 + 0.5 * Math.sin(t * 7) : covered(e) ? 0.15 : 0;
   }
   enemyHud.end();
 }
@@ -4994,9 +5971,11 @@ renderer.setAnimationLoop(() => {
     if (e.shinyLook && e.alive && Math.random() < dt * 8) sparkleAround(e);
     e.flash = Math.max(0, e.flash - dt);
     const f = e.flash / 0.15;
+    const red = e.alive && (e.rush > 0 || e.rushNow || e.rage === 'ready' || e.rageNow) ? 0.22 + 0.12 * Math.sin(e.t * 9) : 0; // Sugar Rush / LOW-HP RAGE: a red pulse
     for (const m of e.mats) {
       if (!m.emissive) continue;
-      if (e.burnTurns > 0) m.emissive.setRGB(0.3 + f, 0.08 + f, f);
+      if (red) m.emissive.setRGB(red + f, f, f);
+      else if (e.burnTurns > 0) m.emissive.setRGB(0.3 + f, 0.08 + f, f);
       else m.emissive.setRGB(f, f, f);
     }
     updateGait(e, dt);
@@ -5051,7 +6030,9 @@ renderer.setAnimationLoop(() => {
     camera.position.x += (Math.random() - 0.5) * shake * 0.6;
     camera.position.y += (Math.random() - 0.5) * shake * 0.6;
   }
-  camera.lookAt(_look.copy(camLook));
+  _look.copy(camLook);
+  spot.frame(real, state.mode === 'battle', camera, _look, hero.root.position); // SPOTLIGHT: zoom in + re-frame (an offset)
+  camera.lookAt(_look);
   // portrait battles: the move menu covers the bottom, so slide the picture up (keeps the low camera angle)
   const shiftGoal = state.mode === 'title' ? house.viewShift(camera.aspect) : app.clientHeight > app.clientWidth ? 0.04 : 0;
   if (Math.abs(viewShift - shiftGoal) > 1e-4) {
@@ -5078,9 +6059,13 @@ renderer.setAnimationLoop(() => {
     toastTimer -= dt;
     if (toastTimer <= 0) $('toast').classList.remove('show');
   }
+  lowHp.tick(state.hp ?? 0, state.stats?.maxHp || 1, state.mode === 'battle', state.mode === 'battle' && realAlive().length > 0, hero); // LOW HP
   renderer.render(scene, camera);
+  // SPOTLIGHT: dim everything, then draw Miro, the spotlit monsters and the effects again on top
+  spot.render(renderer, scene, camera, () => [world.group, ...(state.cracks || []), ...state.enemies.filter((o) => !spot.includes(o)).flatMap((o) => [o.root, hud3d().map.get(o)?.mesh])].filter(Boolean));
 });
 
 // dev-only hook for quick testing in the console
 if (import.meta.env.DEV) window.__rr = { scene, hero, renderer, showEnemyInfo: (e) => showEnemyInfo(e), showRunInfo: () => showRunInfo(), house, state, alive, save, damageEnemy, visitSeller: () => visitSeller(), spawnEnemy, SLOTS, choosePath, mysteryEvent, showEvent, makeShiny, recomputeStats, pickEncounter, payDay: () => payDay(state.battle, state.zone),
   addRelic, relicPick: (ids) => relicPick(ids, false), setDist, rollAtk, rollPay: () => rollPay(state.battle, state.zone), healHero, killEnemy, breakStreak };
+if (import.meta.env.DEV) Object.assign(window.__rr, { spot, spotOn, camera }); // SPOTLIGHT: try it from the console

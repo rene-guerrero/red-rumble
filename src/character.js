@@ -103,6 +103,19 @@ const CELL_W = 48, CELL_H = 40;         // one body frame
 const PAD = 8;                          // room around it for long weapons
 const CV_W = CELL_W + PAD * 2, CV_H = CELL_H + PAD * 2;
 const ANCHOR_X = 23.5, ANCHOR_Y = 39;   // the soles, in frame pixels; nothing is drawn below this line
+// the lowest drawn row of a weapon sprite (pixels from its top), read once from the atlas
+const W_BOTTOM = new Map();
+function weaponBottom(wf) {
+  const k = `${wf.x},${wf.y}`;
+  if (W_BOTTOM.has(k)) return W_BOTTOM.get(k);
+  const c = document.createElement('canvas'); c.width = wf.w; c.height = wf.h;
+  const cg = c.getContext('2d'); cg.drawImage(ATLAS.img, wf.x, wf.y, wf.w, wf.h, 0, 0, wf.w, wf.h);
+  const d = cg.getImageData(0, 0, wf.w, wf.h).data;
+  let b = 0;
+  for (let y = wf.h - 1; y >= 0 && !b; y--) for (let x = 0; x < wf.w; x++) if (d[(y * wf.w + x) * 4 + 3]) { b = y + 1; break; }
+  W_BOTTOM.set(k, b);
+  return b;
+}
 const BODY_PX = 32;                     // hair tip to the soles
 const HEIGHT = 2.2;                     // world units for those pixels
 // facing the camera, then turning to his left.
@@ -200,6 +213,7 @@ export class Hero {
     this.charge = 0;
     this.guarding = false;
     this.sitting = false;
+    this.wounded = false;    // low HP: the "wounded" idle (set by src/lowhp.js)
     this.dodgeT = -1;
     this.dodgeDir = 1;
     this.hurtTimer = 0;
@@ -286,6 +300,11 @@ export class Hero {
   /** old name: a quick slash */
   punch(target = null, onImpact = null) {
     return this.attack('slash', target, onImpact);
+  }
+
+  /** a pulsing pixel outline round him and his weapon (CSS colour), e.g. a charged signature move; null = off */
+  setGlow(color) {
+    this.glow = color || null;
   }
 
   /** 0 = none … 1 = fully wound up (trembling) */
@@ -424,6 +443,7 @@ export class Hero {
 
     let frame = this.frame, frameDir = null;
     let offX = 0, offY = 0, offZ = 0;
+    this.animFace = null; // an animation's own expression (META.anims[x].face), set below while it plays
 
     // ---- current action: attack / parry ----
     const act = this.act;
@@ -521,8 +541,10 @@ export class Hero {
       const loco = this.move > 0.6 ? 'run' : this.move > 0.06 ? 'walk' : 'idle';
       if (loco !== this.loco) { this.loco = loco; this.locoT = 0; }
       this.locoT += dt * (loco === 'idle' && this.talking ? 3 : loco === 'walk' ? 0.7 + this.move : 1);
-      const a = anims && anims[loco];
+      // low HP (src/lowhp.js): standing still he shows the "wounded" idle, when the sheet has one
+      const a = anims && ((loco === 'idle' && this.wounded && anims.wounded) || anims[loco]);
       frame = a ? a.frames[frameAt(a, this.locoT * 1000, true)] : loco + '_0';
+      if (a && a.face) this.animFace = a.face; // wounded: the hurt face (the sheet only hints it)
     }
 
     // ---- body offsets: dodge, hurt ----
@@ -607,7 +629,7 @@ export class Hero {
     if (!meta.frames[name] && two && two.idle_0) name = `${d}_${two.idle_0}`;
     if (!meta.frames[name]) name = `${d}_idle_0`;
     const f = meta.frames[name];
-    let expr = this.tempExpr || this.baseExpr;
+    let expr = this.tempExpr || this.animFace || this.baseExpr;
     if (expr === 'neutral' && this.blinkT > 0) expr = 'blink';
     const face = f.face && expr !== 'neutral' ? meta.frames[`face_${fd}_${expr}`] : null;
     const flash = this.flashTimer > 0 ? Math.ceil((this.flashTimer / 0.15) * 3) : 0;
@@ -620,13 +642,24 @@ export class Hero {
     // side views carry the weapon forward at 45 degrees; a bow tilted like that lies across the
     // legs, so it is held upright at arm's length instead (arrow direction = the way he faces)
     const bowUp = !!w && wid === 'bow' && !f.wv && w[2] === 45 && (d === 'E' || d === 'W');
-    const wa = bowUp ? 0 : w && w[2];
+    let wa = bowUp ? 0 : w && w[2];
     const wx = w ? w[0] + (bowUp ? 5 : 0) : 0;
-    const wf = wid && w ? meta.frames[`weapon_${wid}_${wa}`] : null;
+    let wf = wid && w ? meta.frames[`weapon_${wid}_${wa}`] : null;
     // w[4]: the weapon stands in the ground; each one sinks in by its own depth
-    const wy = w ? w[1] + (w[4] && meta.weapon.plant ? meta.weapon.plant[wid] || 0 : 0) : 0;
+    let wy = w ? w[1] + (w[4] && meta.weapon.plant ? meta.weapon.plant[wid] || 0 : 0) : 0;
+    // wounded idle: the weapon hangs point down; a long one (spear, axe, katana) would sink into the ground,
+    // so it stays in his hand but is held level and low instead (the same side it was pointing to)
+    if (wf && this.frame.startsWith('wounded') && wy - meta.weapon.hand + weaponBottom(wf) > ANCHOR_Y + 1) {
+      const level = wa > 180 && wa < 270 ? 180 : 0;
+      const lf = meta.frames[`weapon_${wid}_${level}`];
+      if (lf) { wa = level; wf = lf; }
+      // still in the ground (the axe: its head hangs under the shaft): lift it so the head rests on the ground
+      wy = Math.min(wy, ANCHOR_Y + meta.weapon.hand - weaponBottom(wf));
+    }
     const gear = ATLAS.gear ? this.gearMask : 0;
-    const key = `${name}|${flip}|${face ? expr : ''}|${flash}|${wf ? wid + wa : ''}|${gear}`;
+    // glow (setGlow): a 1px outline round him, blinking between its colour and white 4 times a second
+    const glow = this.glow ? (Math.floor(this.time * 4) % 2 ? '#fffaf0' : this.glow) : '';
+    const key = `${name}|${flip}|${face ? expr : ''}|${flash}|${wf ? wid + wa + ':' + wy : ''}|${gear}|${glow}`;
     if (key === this._drawn) return;
     this._drawn = key;
 
@@ -643,7 +676,8 @@ export class Hero {
     if (flip) g.setTransform(-1, 0, 0, 1, PAD + CELL_W - 1, PAD); // mirror around the anchor column
     else g.setTransform(1, 0, 0, 1, PAD, PAD);
     const hand = meta.weapon.hand;
-    if (wf && w[3]) g.drawImage(ATLAS.img, wf.x, wf.y, wf.w, wf.h, wx - hand, wy - hand, wf.w, wf.h);
+    const drawW = () => g.drawImage(ATLAS.img, wf.x, wf.y, wf.w, wf.h, wx - hand, wy - hand, wf.w, wf.h);
+    if (wf && w[3]) drawW();
     g.drawImage(ATLAS.img, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
     if (face) g.drawImage(ATLAS.img, face.x, face.y, face.w, face.h, f.face[0], f.face[1], face.w, face.h);
     // gear: each piece has an overlay for this very frame (already cut where the body covers it)
@@ -653,10 +687,24 @@ export class Hero {
       if (at) g.drawImage(ATLAS.gear.img, at[0], at[1], CELL_W, CELL_H, 0, 0, CELL_W, CELL_H);
     }
     if (wf && !w[3]) {
-      g.drawImage(ATLAS.img, wf.x, wf.y, wf.w, wf.h, wx - hand, wy - hand, wf.w, wf.h);
+      drawW();
       g.fillStyle = meta.weapon.skin; // the hand closes over the grip
-      g.fillRect(w[0], w[1], 2, 2);
+      g.fillRect(w[0], wy - (w[4] && meta.weapon.plant ? meta.weapon.plant[wid] || 0 : 0), 2, 2); // (follows a lifted weapon)
       if (f.h2) g.fillRect(f.h2[0], f.h2[1], 2, 2); // and so does the second hand of a two-handed grip
+    }
+    if (glow) {
+      // his whole silhouette (weapon included) in the glow colour, stamped 1px out in 4 directions behind him
+      const o = this._glowCv || (this._glowCv = Object.assign(document.createElement('canvas'), { width: CV_W, height: CV_H }));
+      const og = o.getContext('2d');
+      og.globalCompositeOperation = 'copy';
+      og.drawImage(this.canvas, 0, 0);
+      og.globalCompositeOperation = 'source-in';
+      og.fillStyle = glow;
+      og.fillRect(0, 0, CV_W, CV_H);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalCompositeOperation = 'destination-over';
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) g.drawImage(o, dx, dy);
+      g.globalCompositeOperation = 'source-over';
     }
     if (flash) {
       g.setTransform(1, 0, 0, 1, 0, 0);

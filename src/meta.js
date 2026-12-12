@@ -1,6 +1,7 @@
 // Persistent meta-progression: unlocked weapons, the weapon picked last, cleared zones, the unlock pool (src/unlocks.js).
 // `icon` is a pixel-icon name from art/ui.px.js (rendered as <i class="pi pi-NAME">).
 import { localize } from './i18n.js';
+import { sigLine } from './signature.js';
 
 const KEY = 'rr-save-v1';
 
@@ -12,6 +13,7 @@ const KEY = 'rr-save-v1';
 //   ?admin&shiny               the first normal monster of every fight is shiny (random ability)
 //   ?admin&shiny=mirror        ...with that ability (gilded, mirror, swift, lucky)
 //   ?admin&death=shatter       every monster dies that way (shatter | dissolve; normally 50/50)
+//   ?admin&lowhp               every fight starts at 25% HP (the low-HP warning; src/lowhp.js, read in src/battle.js)
 const PARAMS = new URLSearchParams(location.search);
 export const ADMIN = PARAMS.has('admin');
 export const ADMIN_ZONE = ADMIN ? PARAMS.get('zone') : null;
@@ -39,6 +41,9 @@ export const ZONES = [
 // names/descriptions follow the language setting (Spanish lives in i18n.js)
 localize(WEAPONS, 'weapon');
 localize(ZONES, 'zone');
+// SIGNATURE: the weapon's full signature line (name, how it charges, what it does) for detail views (collection,
+// run info, the picker's line under the grid); the cards themselves only show its name (src/signature.js)
+for (const w of WEAPONS) Object.defineProperty(w, 'sig', { get: () => sigLine(w.id), enumerable: false, configurable: true });
 
 const DEFAULT = {
   unlocked: { weapons: ['sword'] },

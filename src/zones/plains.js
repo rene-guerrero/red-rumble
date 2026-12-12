@@ -141,19 +141,96 @@ const slimeletBump = {
   },
 };
 
+const slimeStickyGlob = {
+  id: 'stickyGlob', name: 'Sticky Glob', weight: 1, ranged: true, minBattle: 3,
+  // puffs up and spits a glob of goo in a lob. Block it or step aside; if it lands, Miro is stuck in goo: through
+  // the next round he can't dodge, only block (strike { sticky }: HERO STATUS in src/battle.js).
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    ctx.sfx('slimeHop');
+    await slimeHop(ctx, front(ctx, 3.6), 0.35, 0.5);
+    // swells up: a crouch, then tall with a full mouth
+    await anim(ctx, 0.5, (k) => {
+      sp.show(k < 0.45 ? 'crouch' : 'rise');
+      squash(e, k < 0.45 ? 1 - 0.15 * ease.out(k / 0.45) : 0.85 + 0.3 * ease.out((k - 0.45) / 0.55));
+    });
+    ctx.hint('BLOCK or DODGE!');
+    ctx.sfx('squish');
+    sp.show('lunge');
+    squash(e, 0.9);
+    const glob = spriteProp(SHEET, 'slime', { frame: 'rise', scale: 0.3 }); // a little drop of the slime itself
+    const from = e.root.position.clone();
+    from.y = e.height * 0.6;
+    const res = await fire(ctx, glob.object, from, chest(ctx), {
+      dur: 0.6, arc: 0.9, color: COL.slime,
+      strike: { damage: Math.max(1, e.atk - 1), dodge: 1.1, block: 1.2, sticky: true, label: 'Sticky Glob' },
+    });
+    glob.dispose();
+    if (res === 'hit') { ctx.sfx('slam'); ctx.fx.burst(chest(ctx, 0.3), COL.slime, 12, 3); }
+    sp.show('land');
+    await anim(ctx, 0.2, (k) => squash(e, 0.9 + 0.1 * ease.back(k)));
+    await slimeHome(ctx);
+    settle(e);
+  },
+};
+
 const slime = {
   name: 'Dewdrop Slime', hp: 9, atk: 2, radius: 0.72, height: 1.35, boss: false,
+  sfx: { slam: 'thud' }, // its own voice (see enemySfx in battle.js)
+  splitInto: 'slimeSmall', // ENEMY PASSIVES (src/battle.js): beaten, it falls apart into two Little Dewdrops
   build(e) { spriteEnemy(e, SHEET, 'slime', { burst: 0x3cc06a }).play('idle'); },
   idle: idleSlime,
+  attacks: [slimeBigBounce, slimeSneakyLunge, slimeStickyGlob],
+};
+
+// a half of a beaten Dewdrop Slime: the same slime at 60% size (the engine sets its HP to half the big one's);
+// it never splits again. Not in the bestiary (it is the Dewdrop Slime).
+const SMALL_SLIME = 0.6;
+const slimeSmall = {
+  hidden: true,
+  name: 'Little Dewdrop', hp: 5, atk: 1, radius: 0.72 * SMALL_SLIME, height: 1.35 * SMALL_SLIME, boss: false,
+  sfx: { slam: 'thud' }, // its own voice (see enemySfx in battle.js)
+  build(e) { spriteEnemy(e, SHEET, 'slime', { burst: 0x3cc06a, scale: SMALL_SLIME }).play('idle'); },
+  idle: idleSlime,
   attacks: [slimeBigBounce, slimeSneakyLunge],
+};
+
+const slimeletHide = {
+  id: 'hide', name: 'Hide', weight: 0, // only picked by chooseAttack (when a bigger ally stands)
+  // a scared squeak, then it hops behind the biggest ally: nothing can reach it until it comes out (after 1-2 of
+  // its turns, with a Hop Bump) or that ally falls (ctx.hide: HIDE in src/battle.js). No ally to hide behind: it bumps.
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    ctx.sfx('punch');
+    await anim(ctx, 0.3, (k) => {
+      sp.show('crouch');
+      e.body.position.x = Math.sin(k * 60) * 0.04; // trembles
+      squash(e, 1 - 0.15 * ease.out(k));
+    });
+    e.body.position.x = 0;
+    sp.show('rise');
+    const ally = await ctx.hide();
+    sp.show('land');
+    if (!ally) { settle(e); await slimeletBump.run(ctx); return; }
+    await anim(ctx, 0.2, (k) => squash(e, 0.8 + 0.2 * ease.back(k)));
+    settle(e);
+  },
 };
 
 const slimelet = {
   entrance: 'dig',
   name: 'Slimelet', hp: 5, atk: 2, radius: 0.48, height: 0.95, boss: false,
+  sfx: { slam: 'thud', punch: 'squish' }, // its own voice (see enemySfx in battle.js)
   build(e) { spriteEnemy(e, SHEET, 'slimelet', { burst: 0x7be3ad }).play('idle'); },
   idle: idleSlime,
-  attacks: [slimeletBump],
+  chooseAttack(e, ctx) {
+    // from the zone's 3rd fight on it sometimes hides behind a bigger ally (never twice running)
+    const d = e.data;
+    const cover = ctx.enemies().some((o) => o !== e && !o.decoy && !o.burrowed && !o.high && o.def?.entrance !== 'fly' && o.height >= e.height * 1.25);
+    d.hid = cover && !d.hid && !e.rageNow && ctx.battle() >= 3 && ctx.rand(0, 1) < 0.3;
+    return d.hid ? slimeletHide : slimeletBump;
+  },
+  attacks: [slimeletBump, slimeletHide],
 };
 
 // =================================================================================================
@@ -163,6 +240,7 @@ const slimelet = {
 // line up along the hero-enemy line like the others: he attacks from the hero's screen-right.
 // =================================================================================================
 const WOLF_REACH = 2.6; // feet this far to the right of the hero: claws and jaws are on him
+const HOWL_CHANCE = 0.2; // per turn, while the battle's one join is still open
 /** ground spot `gap` units to the screen-right of the hero, a little behind him so he draws in front */
 function wolfSpot(ctx, gap) {
   const h = ctx.heroHome;
@@ -205,9 +283,41 @@ async function wolfBound(ctx, to, dur, height) {
   sp.show('land');
 }
 
+const wolfHowl = {
+  id: 'howl', name: 'Howl', weight: 0, ranged: true, // only picked by chooseAttack
+  // stops, throws its head back and howls: another Ragfang runs in from the edge of the field (ctx.join: once per
+  // battle, whichever wolf howls first). No blow this turn.
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    ctx.hint('Another wolf is coming! Get ready!');
+    ctx.sfx('charge');
+    sp.show('howl_0');
+    await anim(ctx, 0.4, (k) => squash(e, 1 - 0.06 * ease.out(k)));
+    sp.show('howl_1');
+    ctx.sfx('roar', { gain: 0.6 });
+    await anim(ctx, 0.9, (k) => {
+      squash(e, 0.94 + 0.1 * ease.out(Math.min(1, k * 4)));
+      e.body.position.x = Math.sin(k * 50) * 0.015; // the howl shakes it
+    });
+    e.body.position.x = 0;
+    sp.show('idle_0');
+    settle(e);
+    await ctx.join();
+    sp.play('idle');
+  },
+};
+
 const wolf = {
   name: 'Ragfang', hp: 8, atk: 2, radius: 0.8, height: 1.9, boss: false, fast: true, // DISTANCE (bow): dashes all the way in and attacks in the same turn
+  sfx: { charge: 'growl', punch: 'bite' }, // its own voice (see enemySfx in battle.js)
+  passives: ['pack'], stepUp: true, // ENEMY PASSIVES: leads the pack, covers a hurt packmate
   build(e) { spriteEnemy(e, WOLF, 'wolf', { burst: 0x7a6a5e }).play('idle'); },
+  chooseAttack(e, ctx) {
+    // from the zone's 2nd fight on, now and then a howl brings one more wolf (once per battle, see ctx.join)
+    // (not on its LOW-HP RAGE turn: that one is a blow)
+    if (ctx.battle() >= 3 && !e.rageNow && ctx.canJoin() && ctx.rand(0, 1) < HOWL_CHANCE) return wolfHowl;
+    return null; // the weighted pick of the rest
+  },
   idle(e) {
     e.sprite.play('idle');
     e.body.position.set(0, 0, 0);
@@ -289,6 +399,43 @@ const wolf = {
         wolfSettle(e);
       },
     },
+    {
+      id: 'feint', name: 'Feint', weight: 1, minBattle: 3,
+      // snaps forward with the jaws open… and stops short (the fake: no ring, and a press now is too EARLY and
+      // misses), growls for an uneven moment, then the real bite with its ring. Built to be blocked.
+      async run(ctx) {
+        const e = ctx.e, sp = e.sprite;
+        await wolfBound(ctx, wolfSpot(ctx, WOLF_REACH + 2.4), 0.3, 0.5);
+        sp.show('crouch');
+        await anim(ctx, 0.35, (k) => { e.body.position.z = -0.3 * ease.out(k); });
+        // the fake
+        ctx.sfx('jump');
+        sp.show('bite_0');
+        await rootTo(ctx, wolfSpot(ctx, WOLF_REACH + 1.1), 0.2, ease.out, (k) => { e.body.position.z = lerp(-0.3, 0.35, k); });
+        ctx.fx.burst(e.root.position, COL.dust, 5, 2);
+        ctx.sfx('charge'); // a growl
+        ctx.hint("WAIT FOR IT… don't press early!"); // what to do, not the move's name
+        sp.show('idle_0');
+        await anim(ctx, ctx.rand(0.4, 0.85), (k) => {
+          e.body.position.z = lerp(0.35, 0, ease.out(Math.min(1, k * 3)));
+          e.body.position.x = Math.sin(k * 45) * 0.02; // trembling, ready
+        });
+        e.body.position.x = 0;
+        // the real one: the ring closes as the jaws snap shut
+        ctx.cue(chest(ctx), 0.45);
+        sp.show('bite_0');
+        await rootTo(ctx, wolfSpot(ctx, WOLF_REACH), 0.35, ease.in, (k) => { e.body.position.z = -0.25 * ease.out(k); });
+        sp.show('bite_1');
+        await anim(ctx, 0.1, (k) => { e.body.position.z = lerp(-0.25, 0.5, k); });
+        const res = await ctx.strike({ damage: e.atk, dodge: 1, block: 1.25, label: 'Bite' });
+        if (res === 'hit') { ctx.sfx('punch'); ctx.shake(0.2); }
+        e.body.position.set(0, 0, 0);
+        if (res === 'parry') { sp.show('hurt'); await wolfRecoil(ctx); }
+        await wolfHome(ctx);
+        wolfSettle(e);
+      },
+    },
+    wolfHowl,
   ],
 };
 
@@ -297,16 +444,57 @@ const wolf = {
 // =================================================================================================
 const BEE_Y = 1.25; // hover height of the body's centre (the sprite is anchored at its centre)
 
+const SUGAR_TURNS = 2; // Sugar Rush: how many of its attacks come faster
+const COL_SUGAR = [new THREE.Color(1, 0.3, 0.35), new THREE.Color(1, 0.75, 0.85)];
+const beeSugarRush = {
+  id: 'sugarRush', name: 'Sugar Rush', weight: 0.7, ranged: true, minBattle: 3,
+  // dips down into the clover for a sip, then shoots up buzzing and glowing red: its next SUGAR_TURNS attacks come
+  // faster (e.rush: a quicker tempo and slightly tighter windows, src/battle.js). No blow this turn.
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    sp.play('fly');
+    sp.speed = 0.6;
+    await anim(ctx, 0.45, (k) => { e.body.position.y = lerp(BEE_Y, 0.4, ease.inOut(k)); });
+    // sips: a little bob on the flower
+    ctx.sfx('bounce');
+    await anim(ctx, 0.5, (k) => { e.body.position.y = 0.4 - 0.08 * Math.abs(Math.sin(k * PI * 3)); });
+    ctx.sfx('charge');
+    ctx.sfx('magic');
+    ctx.hint('Faster attacks! Watch closely!');
+    e.rush = SUGAR_TURNS;
+    sp.speed = 2.2;
+    const p = new THREE.Vector3();
+    await anim(ctx, 0.5, (k) => {
+      e.body.position.y = lerp(0.4, BEE_Y + 0.4, ease.out(k));
+      e.body.position.x = Math.sin(k * 70) * 0.05; // jittery with sugar
+      p.copy(e.root.position).setY(e.body.position.y);
+      if (Math.random() < 0.5) ctx.fx.burst(p, COL_SUGAR[Math.random() < 0.5 ? 0 : 1], 1, 3);
+    });
+    ctx.fx.ring(e.root.position.clone().setY(0.05), 1.2, 0xff5060, 0.35);
+    await anim(ctx, 0.2, (k) => { e.body.position.y = lerp(BEE_Y + 0.4, BEE_Y, k); e.body.position.x = 0; });
+    sp.play('fly');
+  },
+};
+
 const bee = {
   entrance: 'fly',
   name: 'Buzzlet', hp: 7, atk: 2, radius: 0.5, height: 2.1, boss: false, fast: true, // DISTANCE (bow): dashes all the way in and attacks in the same turn
+  sfx: { shoot: 'sting', charge: 'buzz', bounce: 'buzz' }, // its own voice (see enemySfx in battle.js)
   build(e) {
     spriteEnemy(e, SHEET, 'bee', { burst: 0xf0b63a }).play('fly');
     e.body.position.y = BEE_Y;
   },
+  chooseAttack(e, ctx) {
+    // Sugar Rush only while it isn't buzzing already, never twice running, never on its LOW-HP RAGE turn
+    const d = e.data;
+    const pool = bee.attacks.filter((a) => a !== beeSugarRush || (!(e.rush > 0) && !e.rushNow && !e.rageNow && d.last !== a));
+    d.last = pick(ctx, pool);
+    return d.last;
+  },
   idle(e) {
     const sp = e.sprite;
     sp.play('fly');
+    sp.speed = e.rush > 0 ? 2.2 : 1; // Sugar Rush: wings in a blur
     sp.rot = 0;
     e.body.position.set(Math.sin(e.t * 1.7) * 0.1, BEE_Y + Math.sin(e.t * 3) * 0.12, 0);
     e.body.scale.set(1, 1, 1);
@@ -399,6 +587,7 @@ const bee = {
         await rootTo(ctx, e.home, 0.55, ease.inOut);
       },
     },
+    beeSugarRush,
   ],
 };
 
@@ -406,8 +595,80 @@ const bee = {
 // BALE BULLY – a living haystack in a farmer's hat. Owns the zone's regular charge move.
 // sprite frames: idle_0/1, lean, whipA_up/down, whipB_up/down, hurt · anims: idle, roll, whirl
 // =================================================================================================
+// Crow Call: the crows are their own sprite on this sheet (crow: fly, dive; drawn facing screen-RIGHT, so flip = left)
+const CROWS = 3;
+const COL_CROW = new THREE.Color(0.25, 0.2, 0.3);
+function crowSprite() {
+  const sp = spriteProp(SHEET, 'crow', { tilt: 0, scale: 0.8 });
+  sp.play('fly');
+  const c = sp.object;
+  c.sp = sp;
+  return c;
+}
+/** keeps its flap going (a prop has no owner clock) */
+const crowFlap = (c, dt) => c.sp.update(dt);
+const crowDispose = (c) => { c.parent?.remove(c); c.sp.dispose(); };
+
+const crowCall = {
+  id: 'crowCall', name: 'Crow Call', weight: 1, ranged: true, minBattle: 3,
+  // flings its arms up and the crows come: they circle over its hat, then dive at the hero one after another with
+  // uneven gaps. Each crow is its own blow (and a light one): block them, parry them into the straw, or dodge.
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    sp.show('whipA_up');
+    ctx.sfx('flap');
+    ctx.hint('Crows! BLOCK each one!');
+    const crows = [];
+    for (let i = 0; i < CROWS; i++) { const c = crowSprite(); c.visible = false; ctx.scene.add(c); crows.push(c); }
+    const top = e.root.position.clone().setY(e.height * 0.8); // round its head (higher is off the top of a phone screen)
+    let flying = true, launched = 0;
+    const t0 = ctx.now();
+    // the ones still waiting circle over the hat (and every crow flaps) until the last has dived
+    const circle = async () => {
+      while (flying) {
+        let last = ctx.now();
+        await anim(ctx, 0.05, () => {
+          const t = ctx.now() - t0, dt = ctx.now() - last;
+          last = ctx.now();
+          crows.forEach((c, i) => {
+            crowFlap(c, dt);
+            if (i < launched) return;
+            const a = t * 3.2 + (i * PI * 2) / CROWS;
+            c.position.set(top.x + Math.cos(a) * 0.9, top.y + Math.sin(a * 2) * 0.15, top.z + Math.sin(a) * 0.45);
+            c.sp.flip = Math.sin(a) > 0; // faces the way it flies round (moving left: mirrored)
+            c.visible = true;
+          });
+        });
+      }
+    };
+    const circling = circle();
+    await anim(ctx, 0.75, (k) => squash(e, 1 + 0.06 * Math.sin(k * PI)));
+    sp.show('whipB_up');
+    for (let i = 0; i < CROWS && e.alive; i++) {
+      if (i) await ctx.wait(ctx.rand(0.1, 0.5));
+      const c = crows[i];
+      launched = i + 1;
+      const from = c.position.clone();
+      c.sp.show('dive', chest(ctx).x < from.x); // wings tucked, beak first, towards Miro
+      ctx.sfx('flap');
+      const res = await fire(ctx, c, from, chest(ctx), {
+        dur: 0.5, arc: 0.5, color: COL_CROW,
+        strike: { damage: Math.max(1, e.atk - 2), dodge: 1, block: 1.3, label: 'Crow' },
+      });
+      if (res === 'hit') ctx.fx.burst(chest(ctx), COL_CROW, 6, 3);
+    }
+    flying = false;
+    await circling;
+    for (const c of crows) crowDispose(c);
+    sp.show('idle_1');
+    settle(e);
+  },
+};
+
 const haystack = {
   name: 'Scarecrow', hp: 14, atk: 3, radius: 0.85, height: 4.6, boss: false,
+  sfx: { charge: 'creak', slam: 'thud', bounce: 'whoosh', shoot: 'whoosh' }, // its own voice (see enemySfx in battle.js)
+  passives: ['hide'], // ENEMY PASSIVES: blows sink into the straw
   build(e) {
     const d = e.data;
     spriteEnemy(e, SHEET, 'haystack', { burst: 0xecc04a }).play('idle');
@@ -458,7 +719,8 @@ const haystack = {
         ctx.cue(chest(ctx), 0.75);
         sp.play('roll', { restart: true, speed: 0.4 });
         await rootTo(ctx, front(ctx, 0.7), 0.75, ease.in, (k) => { sp.speed = 0.4 + 1.5 * k; });
-        const res = await ctx.strike({ damage: e.atk + 1, dodge: 1.5, block: 0.5, label: 'Tumble Roll' });
+        // straw dust: caught by it (hit or blocked), Miro is blinded, no timing rings for a while (strike { blind })
+        const res = await ctx.strike({ damage: e.atk + 1, dodge: 1.5, block: 0.5, blind: true, label: 'Tumble Roll' });
         ctx.fx.burst(e.root.position.clone().setY(0.6), COL.straw, 10, 4);
         if (dodged(res)) {
           // keeps rolling past the hero and skids to a stop
@@ -476,7 +738,7 @@ const haystack = {
     },
     {
       id: 'oneTwoWhip', name: 'One-Two Whip', weight: 1.5,
-      // slow overhead whip with one arm… and the other arm follows almost at once.
+      // slow overhead whip with one arm (held up for a random moment first)… and the other arm follows almost at once.
       async run(ctx) {
         const e = ctx.e, sp = e.sprite;
         ctx.sfx('slimeHop');
@@ -484,6 +746,9 @@ const haystack = {
         await ctx.hop(front(ctx, 2.9), 0.3, 0.5);
         await ctx.hop(front(ctx, 1.75), 0.3, 0.5);
         ctx.hint('BLOCK!');
+        // DELAYED HIT: the first arm goes up and hangs there for an uneven moment before the ring starts
+        sp.show('whipA_up');
+        await ctx.hang(0.1, 0.55);
         const winds = [0.78, 0.3];
         let res;
         for (let i = 0; i < 2; i++) {
@@ -563,6 +828,7 @@ const haystack = {
         settle(e);
       },
     },
+    crowCall,
   ],
 };
 
@@ -735,6 +1001,42 @@ const gustStomp = {
   },
 };
 
+const gustWindPush = {
+  id: 'windPush', name: 'Wind Push', weight: 1.2,
+  // the sails spin up with a roar and a gust blows straight at the hero (it holds its breath an uneven moment
+  // first). A light blow; unless he dodges or parries it, it blows him a step back (ctx.pushHero, src/battle.js):
+  // sword / axe / katana walk back in on their turn, on a bow run every monster ends up a step further off.
+  async run(ctx) {
+    const e = ctx.e, d = e.data;
+    ctx.sfx('charge');
+    gustSails(d, 'howl');
+    gustArms(d, 'raise');
+    e.sprite.play(gT(d, 'roar'), { restart: true, speed: 0.8 });
+    await anim(ctx, 0.6, (k) => { e.body.position.z = -0.2 * ease.out(k); });
+    await ctx.hang(0.1, 0.5); // DELAYED HIT
+    ctx.hint('BLOCK or DODGE!');
+    const from = e.sprite.worldPoint('mouth').clone(), to = chest(ctx);
+    const p = new THREE.Vector3();
+    ctx.cue(to, 0.6);
+    ctx.sfx('shoot');
+    await anim(ctx, 0.6, (k) => {
+      e.body.position.z = lerp(-0.2, 0.25, ease.out(Math.min(1, k * 3)));
+      for (let i = 0; i < 2; i++) { // streaks of wind rushing down the line
+        p.lerpVectors(from, to, Math.min(1, k * 1.1 + Math.random() * 0.25));
+        p.y += (Math.random() - 0.5) * 0.7;
+        ctx.fx.burst(p, COL.white, 1, 2);
+      }
+    });
+    const res = await ctx.strike({ damage: Math.max(1, e.atk - 2), dodge: 1, block: 1.2, label: 'Wind Push' });
+    ctx.fx.ring(ctx.heroPos(), 1.6, 0xffffff, 0.3);
+    if (res === 'hit' || res === 'block') { ctx.sfx('miss'); await ctx.pushHero(); }
+    gustSails(d);
+    gustArms(d, 'rest');
+    await anim(ctx, 0.4, (k) => { e.body.position.z = 0.25 * (1 - ease.out(k)); });
+    gustSettle(e);
+  },
+};
+
 const DEBRIS = ['debris_a', 'debris_b', 'debris_c', 'debris_d'];
 const gustHurricane = {
   id: 'harvestHurricane', name: 'Harvest Hurricane', weight: 0, charge: true,
@@ -880,6 +1182,7 @@ const boss = {
   // about 76 px (5.2 units) from the ground to the crown, the sail tips reach higher. `height` is where
   // the HP bar goes: kept on the roof, or it would sit under the player's HUD in portrait.
   name: 'King Gustmill', hp: 70, atk: 4, radius: 1.8, height: 4.1, boss: true,
+  sfx: { charge: 'gust', heal: 'gust', jump: 'creak', shoot: 'whoosh', miss: 'whoosh' }, // its own voice (see enemySfx in battle.js)
   build(e) {
     const d = e.data;
     const tower = spriteEnemy(e, BOSS, 'tower', { burst: 0xecd0ad, hurtFrame: 'tower_hurt' });
@@ -925,9 +1228,9 @@ const boss = {
     d.last = pick(ctx, pool);
     return d.last;
   },
-  attacks: [gustSailSaw, gustSacks, gustStomp, gustHurricane, gustDecree, gustRally],
+  attacks: [gustSailSaw, gustSacks, gustStomp, gustWindPush, gustHurricane, gustDecree, gustRally],
 };
-const BOSS_BASIC = [gustSailSaw, gustSacks, gustStomp];
+const BOSS_BASIC = [gustSailSaw, gustSacks, gustStomp, gustWindPush];
 
 // =================================================================================================
 // ARENA DECORATION – all pixel art (art/plains.px.js -> public/sprites/plains*.png, npm run plains)
@@ -1410,6 +1713,11 @@ const GROUPS = [
   { id: 'harvestCrew', tier: 3, ids: ['bee', 'wolf', 'haystack'], opener: [2] }, // the whirl comes early while the others pile on
   { id: 'slimeStampede', tier: 3, ids: ['slime', 'slime', 'slime'] },         // three big bouncers: sweeps and streaks
   { id: 'packLeader', tier: 3, ids: ['wolf', 'bee', 'wolf'], vengeful: [0, 2] }, // two wolves that avenge each other, a bee on top
+  // ENEMY PASSIVES (src/battle.js): 4-monster crowds (never in the first 2 fights) and the new passives
+  { id: 'jellyJam', tier: 2, ids: ['slimelet', 'slime', 'slimelet', 'slime'] }, // four up, and the big ones split: Whirl pays
+  { id: 'strawGuard', tier: 2, ids: ['slime', 'haystack', 'wolf'] },          // thick straw, a pack leader who covers the weak
+  { id: 'beeSwarm', tier: 3, ids: ['bee', 'slimelet', 'bee', 'slime'] },       // two stingers high up and a jelly that splits
+  { id: 'packHunt', tier: 3, ids: ['slimelet', 'bee', 'slimelet', 'wolf'] },   // the pack leader drives three small ones: +1 on every blow while it stands
   { id: 'millKing', tier: 'boss', ids: ['gustmill'] },
   { id: 'millCrew', tier: 'boss', ids: ['bee', 'gustmill', 'slimelet'] },     // the king brings two helpers (no room to summon until they fall)
 ];
@@ -1428,5 +1736,5 @@ export default {
   battles: 4, // + the boss (battle 5)
   groups: GROUPS,
   boss: 'gustmill',
-  enemies: { slime, slimelet, wolf, bee, haystack, gustmill: boss },
+  enemies: { slime, slimelet, wolf, bee, haystack, gustmill: boss, slimeSmall },
 };

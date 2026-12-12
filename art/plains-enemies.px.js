@@ -32,6 +32,8 @@ pal({
   n: "#3a2018", p: "#c07f1e", o: "#f0b63a", O: "#f8dc6a", g: "#e2483a", G: "#ff9a6a",
   // wings, stinger
   m: "#a9cbe8", w: "#d9ecfb", S: "#f1f3f7", s: "#b4b8c4",
+  // crow: feather shadow, base, sheen, sheen glint (blue-violet blacks)
+  d: "#16132a", h: "#272446", i: "#3f4590", j: "#7482dc",
 })
 
 // ---------------------------------------------------------------------------------------------
@@ -325,6 +327,97 @@ const buzz = (p) => ({ frames: [`${p}_0`, `${p}_1`, `${p}_2`, `${p}_1`], ms: [34
 register("bee", [BEE.W, BEE.H], [BEE.W / 2, BEE.H / 2], [BEE.W / 2, BEE.H / 2], { fly: buzz("fly"), aim: buzz("aim"), shot: buzz("shot") })
 register("bee_sting", [12, 5], [6, 2.5], [6, 2.5], {}, { frame: "bee_sting" })
 strip("zz_bee", ["fly_0", "fly_1", "fly_2", "aim_0", "aim_1", "shot_2", "hurt"].map((n) => `bee_${n}`), BEE.W, BEE.H)
+
+// =============================================================================================
+// CROW – the Scarecrow's Crow Call: side view, facing screen-RIGHT (the runtime mirrors it).
+// Hand-drawn layers: the body (shared by the flap frames), a near wing per frame on top of it and
+// the same wing again in shadow, a little further forward, as the far wing. The outline is added.
+//   fly_0 wings up · fly_1 level, swept back · fly_2 down · dive: wings tucked, beak leading
+// =============================================================================================
+const CROW = { W: 24, H: 22 }
+const CROW_BODY = [ // from row 6
+  "...............hhh......",
+  "..............hihhh.....",
+  ".............hhhEhhoo...",
+  ".............hhhhWhooo..",
+  "........hhhhhhhhhhhpp...",
+  ".dhhhhhhhhhhhhhhhhd.....",
+  "ddddhhhhhhhhhhhhhd......",
+  ".ddddddhhhhhhhhdd.......",
+  ".......ddddddddd........",
+  "..........p.p...........",
+]
+const CROW_WINGS = [
+  { y: 1, far: [3, 0], g: [ // up
+    "....h.h.h...",
+    "....h.h.hi..",
+    "....hhhhhi..",
+    "....dhhhhhi.",
+    ".....dhhhhi.",
+    ".....dhhhhii",
+    "......dhhhhi",
+    "......dhhhhi",
+    ".......dhhhi",
+    ".......dhhji",
+    "........ddh.",
+  ] },
+  { y: 6, far: null, g: [ // level: swept back over the tail
+    ".hhh............",
+    "hhhhhhhh........",
+    ".hhhhhiiihh.....",
+    "...ddhhhhiiihh..",
+    "......dddhhhjh..",
+    ".........dddd...",
+  ] },
+  { y: 11, far: [3, -1], g: [ // down
+    ".........hji.",
+    "........dhhi.",
+    "........dhhi.",
+    ".......dhhhi.",
+    ".......dhhhi.",
+    "......dhhhhi.",
+    "......dhhhh..",
+    ".....hhhhhh..",
+    ".....h.h.h...",
+    ".....h.h.h...",
+  ] },
+]
+const CROW_DIVE = [ // from row 3: nose-down, the folded wings' tips trail above the tail
+  ".hh.....................",
+  "hhhh....hh..............",
+  ".hhhhhhhhiih............",
+  "...hhhhhhhiih...........",
+  "......dhhhhiih..........",
+  "d........dhhhih.........",
+  "ddd....hhhdhhjh.........",
+  ".ddddhhhhhhhhhhh.hhh....",
+  "..ddddhhhhhhhhhhhhihh...",
+  ".....dddhhhhhhhhhhEhh...",
+  "........dddhhhhhhhhWhoo.",
+  "...........dddd.hhhhooo.",
+  ".................hhdppo.",
+  "......................o.",
+]
+function drawCrow(s) {
+  const b = new Buf(CROW.W, CROW.H)
+  if (s.dive) { b.grid(0, 3, CROW_DIVE); return b.outline("k") }
+  const wg = CROW_WINGS[s.wing]
+  if (wg.far) b.grid(wg.far[0], wg.y + wg.far[1], wg.g.map((r) => r.replace(/[^.]/g, "d")))
+  b.grid(0, 6, CROW_BODY)
+  const near = new Buf(CROW.W, CROW.H)
+  near.grid(0, wg.y, wg.g)
+  b.over(near, "d")
+  return b.outline("k")
+}
+const CROW_FRAMES = { fly_0: { wing: 0 }, fly_1: { wing: 1 }, fly_2: { wing: 2 }, dive: { dive: true } }
+for (const [n, s] of Object.entries(CROW_FRAMES)) emit(`crow_${n}`, drawCrow(s))
+register("crow", [CROW.W, CROW.H], [CROW.W / 2, CROW.H / 2], [CROW.W / 2, CROW.H / 2], {
+  fly: { frames: ["fly_0", "fly_1", "fly_2", "fly_1"], ms: [90, 90, 90, 90], loop: true },
+  dive: { frames: ["dive"], ms: [90], loop: false },
+})
+strip("zz_crow", Object.keys(CROW_FRAMES).map((n) => `crow_${n}`), CROW.W, CROW.H)
+// the crow enlarged on grass, for a look at the frames
+scene("zz_crow_preview", { w: 4 * 28 + 4, h: 30, bg: "#6fbf5a" }, ...Object.keys(CROW_FRAMES).map((n, i) => stamp(`crow_${n}`, 4 + i * 28, 4)))
 
 // =============================================================================================
 // SCARECROW (the sprite is still called "haystack") – a lanky, shabby gentleman of the fields: a stitched
@@ -627,5 +720,5 @@ scene("zz_lineup", { w: 236, h: 94, bg: "#7cc45a" },
   rect(4, 56, 3, 32, "k"),
   stamp("slimelet_idle_0", 8, 70), stamp("slime_idle_0", 30, 60), stamp("bee_fly_0", 74, 42), stamp("haystack_idle_0", 100, 18), stamp("haystack_roll_1", 166, 18))
 
-sheet("plains-enemies", ["slime_*", "slimelet_*", "bee_*", "haystack_*"], { pad: 2 })
+sheet("plains-enemies", ["slime_*", "slimelet_*", "bee_*", "crow_*", "haystack_*"], { pad: 2 })
 console.log("@@ENEMYMETA" + JSON.stringify(META))

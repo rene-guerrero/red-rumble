@@ -769,8 +769,44 @@ anim("bd_bird", { w: 3, h: 2, frames: 2 }, frame(`
   ...
   kkk`))
 
+// ---------------------------------------------------------------------------------------------
+// the pitched roof (an A-frame seen from inside): rafters, ridge beam end, chimney top, attic window
+// ---------------------------------------------------------------------------------------------
+// rafter: the left one, from the eave (bottom-left) up to the ridge at a clean 1:2; flip it for the right.
+// Its top edge lies in the roof plane, it hangs 6 px below it.
+sprite("rafter", { w: 76, h: 44 }, (c) => {
+  for (let x = 0; x < 76; x++) {
+    const y = 38 - (x >> 1)
+    c.vline(x, y, 6, "W"); c.px(x, y, "T"); c.px(x, y + 1, "w"); c.px(x, y + 4, "T"); c.px(x, y + 5, "k")
+  }
+  // grain: short strokes that climb with the timber
+  for (const [x0, n, r] of [[6, 6, 2], [20, 4, 3], [33, 6, 2], [47, 4, 3], [58, 6, 2], [69, 4, 3]]) for (let x = x0; x < x0 + n; x++) c.px(x, 38 - (x0 >> 1) + r, "T")
+})
+// the ridge beam's cut end (end grain) at the open front
+sprite("ridge_end", { w: 8, h: 8 }, (c) => {
+  c.rect(0, 0, 8, 8, "k"); c.rect(1, 1, 6, 6, "w"); c.hline(1, 1, 6, "v"); c.vline(6, 1, 6, "W"); c.hline(1, 6, 6, "W")
+  c.box(2, 3, 3, 3, "W"); c.px(3, 4, "T")
+})
+// the chimney breast going on up through the gable, cut along the roof (placed with its left edge at x = -70)
+sprite("chimney", { w: 28, h: 17 }, (c) => {
+  stones(c, 1, 0, 26, 17, 5)
+  c.vline(1, 0, 17, "q"); c.vline(26, 0, 17, "S"); c.vline(0, 0, 17, "k"); c.vline(27, 0, 17, "k")
+  for (let x = 0; x < 28; x++) { const keep = Math.floor((6 + x) / 2); c.vline(x, 0, 17 - keep, "_") }
+})
+// round attic window in the gable: a wooden ring, a dark reveal, a cross of glazing bars; the panes are holes
+sprite("attic", { w: 20, h: 20 }, (c) => {
+  for (let y = 0; y < 20; y++) for (let x = 0; x < 20; x++) {
+    const d = Math.hypot(x - 9.5, y - 9.5)
+    if (d > 10.2) continue
+    c.px(x, y, d > 9.2 ? "k" : d > 7.1 ? (x + y < 15 ? "v" : x + y > 24 ? "W" : "w") : d > 6.1 ? "T" : "_")
+  }
+  c.rect(9, 4, 2, 12, "w"); c.vline(10, 4, 12, "W")
+  c.rect(4, 9, 12, 2, "w"); c.hline(4, 10, 12, "W")
+  c.px(9, 9, "v")
+})
+
 sheet("house", [
-  "skirting", "beam", "post", "fireplace", "fire", "firemid", "firelow", "dust_*", "puff", "pebble_*", "bed", "table", "stool", "barrel", "rug", "fern", "flowerpot", "vine",
+  "skirting", "beam", "post", "rafter", "ridge_end", "chimney", "attic", "fireplace", "fire", "firemid", "firelow", "dust_*", "puff", "pebble_*", "bed", "table", "stool", "barrel", "rug", "fern", "flowerpot", "vine",
   "lantern_*", "candle", "flame", "taper", "window", "rod", "curtain", "seat", "pillow", "lightpatch", "dot_*", "bd_*",
   "rack", "w_*", "stand", "stand_*", "shelf_hi", "shelf_lo", "charm_*", "cat", "cattail", "clock", "hhand", "mhand", "pendulum",
   "pot", "steam", "herbs_*", "cobweb", "mug", "books", "picture", "logs", "door", "shadow", "shadow_s",

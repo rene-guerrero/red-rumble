@@ -77,6 +77,7 @@
 // ----------------------------------------------------------------------------------------------------
 import * as THREE from 'three';
 import { DAY } from '../daytime.js';
+import { assetImage, assetJson } from '../preload.js';
 import { contactShadow, castShadow } from '../shadows.js';
 
 const BASE = (import.meta.env && import.meta.env.BASE_URL) || '/';
@@ -89,10 +90,8 @@ export function loadSpriteSheet(name) {
   s = { ready: false, texture: null, meta: null, promise: null };
   SHEETS.set(name, s);
   s.promise = (async () => {
-    const meta = normalise(name, await (await fetch(`${BASE}sprites/${name}.json`)).json());
-    const img = new Image();
-    img.src = `${BASE}sprites/${meta.image}`;
-    await img.decode();
+    const meta = normalise(name, structuredClone(await assetJson(`${BASE}sprites/${name}.json`)));
+    const img = await assetImage(`${BASE}sprites/${meta.image}`);
     const tex = new THREE.Texture(img);
     tex.magFilter = tex.minFilter = THREE.NearestFilter;
     tex.generateMipmaps = false;

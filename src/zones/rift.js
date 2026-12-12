@@ -86,6 +86,7 @@ async function cool(ctx) {
 const lavaslime = {
   entrance: 'crack',
   name: 'Lava Slime', hp: 8, atk: 2, radius: 0.6, height: 1.4, boss: false,
+  sfx: { shoot: 'crackle', slam: 'thud' }, // its own voice (see enemySfx in battle.js)
   build(e) {
     spriteEnemy(e, SHEET, 'cindermite', { burst: 0xff8a2a }).play('idle');
     e.data.crust = 0;
@@ -137,6 +138,7 @@ const lavaslime = {
         await cool(ctx);
         for (const g of [2.6, 1.3]) { ctx.sfx('slimeHop'); await ctx.hop(front(ctx, g), 0.26, 0.5); }
         ctx.hint('BLOCK!');
+        await ctx.hang(0.05, 0.5); // DELAYED HIT: it sits there a moment, or not, before the slam starts
         const wind = ctx.rand(0.45, 0.75);
         ctx.cue(chest(ctx, 0.8), wind);
         await anim(ctx, wind - evAt(sp, 'bash', 'impact') * (e.tempo || 1));
@@ -161,6 +163,7 @@ const lavaslime = {
 // =================================================================================================
 const magmahound = {
   name: 'Magma Hound', hp: 10, atk: 2, radius: 0.8, height: 1.9, boss: false, fast: true, // DISTANCE (bow): dashes all the way in and attacks in the same turn
+  sfx: { charge: 'growl', punch: 'bite', shoot: 'crackle' }, // its own voice (see enemySfx in battle.js)
   build(e) { spriteEnemy(e, SHEET, 'hound', { burst: 0xff6a2a }).play('idle'); },
   idle(e) {
     e.sprite.play('idle');
@@ -272,6 +275,8 @@ const wormErupt = {
 const fissureworm = {
   entrance: 'crack',
   name: 'Fissure Worm', hp: 13, atk: 2, radius: 0.85, height: 3.2, boss: false, rooted: true, // DISTANCE (bow): stays put, never at a distance
+  sfx: { charge: 'hiss', shoot: 'crackle', slam: 'rock' }, // its own voice (see enemySfx in battle.js)
+  passives: ['grows'], // ENEMY PASSIVES: it feeds on the heat below
   build(e) {
     spriteEnemy(e, SHEET, 'worm', { burst: 0xff7a2a }).play('hidden');
     e.burrowed = true; // it starts down in its crack
@@ -369,6 +374,8 @@ const sentinelBeam = {
 };
 const rubysentinel = {
   name: 'Ruby Sentinel', hp: 20, atk: 3, radius: 1.0, height: 3.3, boss: false,
+  sfx: { charge: 'creak', slam: 'rock' }, // its own voice (see enemySfx in battle.js)
+  passives: ['hide'], stepUp: true, // ENEMY PASSIVES: crystal plates, and it guards the others
   staggerBy: ['lunge', 'aimed'], // on top of the engine's Cleave / Overhead / perfect Iaido / Skewer / Pin
   build(e) {
     spriteEnemy(e, SHEET, 'sentinel', { burst: 0xff4a5a }).play('idle');
@@ -437,6 +444,8 @@ const rubysentinel = {
 const rumbletotem = {
   entrance: 'crack',
   name: 'Rumble Totem', hp: 8, atk: 1, radius: 0.75, height: 3.0, boss: false, rooted: true, // DISTANCE (bow): stays put, never at a distance
+  sfx: { charge: 'rumble', slam: 'rock' }, // its own voice (see enemySfx in battle.js)
+  passives: ['pack'], // ENEMY PASSIVES: its hum drives the others on
   tremorEvery: 2, // while it lives, tremors come every 2nd round (src/battle.js tremorEvery)
   build(e) { spriteEnemy(e, SHEET, 'totem', { burst: 0xc85a3a }).play('idle'); },
   idle(e) {
@@ -838,6 +847,7 @@ const RUMBLE_P2 = [rumbleStomp, rumbleFist, rumbleDouble, rumbleRocks];
 const rumble = {
   entrance: 'wake', // def.enter: it is already there, a sleeping mountain, and wakes up
   name: 'The Red Rumble', hp: 95, atk: 4, radius: 2.2, height: 4.3, boss: true,
+  sfx: { charge: 'roar' }, // its own voice (see enemySfx in battle.js)
   tremorEvery: 2, // its own rhythm of tremors (src/battle.js tremorEvery)
   staggerBy: ['lunge', 'aimed'],
   summonBattle: 2, // its Lava Slimes / Totem come at the level of the zone's battle 2 (~23 HP, not ~35)
@@ -910,6 +920,7 @@ const rumble = {
 const rumblefist = {
   hidden: true, // not in the bestiary
   name: 'Planted Fist', hp: 1, atk: 1, radius: 1.2, height: 1.8, boss: false, rooted: true, // DISTANCE (bow): stays put, never at a distance
+  sfx: { slam: 'rock' }, // its own voice (see enemySfx in battle.js)
   build(e) { if (e.shadow) e.shadow.visible = false; },
   idle(e) {
     const o = e.data.owner;
@@ -1543,6 +1554,9 @@ const GROUPS = [
   { id: 'ringOfFire', tier: 3, ids: ['magmahound', 'rumbletotem', 'magmahound'] },           // totem first, then survive the burns
   { id: 'deepRumble', tier: 3, ids: ['fissureworm', 'rumbletotem', 'rubysentinel'], guard: 2 }, // the hardest normal fight
   { id: 'nightFurnace', tier: 3, ids: ['magmahound', 'fissureworm', 'magmahound'], night: true }, // burns and eruptions
+  // ENEMY PASSIVES (src/battle.js): a 4-monster crowd and the new passives
+  { id: 'emberSwarm', tier: 2, ids: ['cindermite', 'magmahound', 'cindermite', 'cindermite'] }, // a slime crowd and one hound
+  { id: 'totemGuard', tier: 3, ids: ['magmahound', 'rumbletotem', 'rubysentinel'] }, // the totem drives them, the sentinel covers it
   { id: 'rumbleAlone', tier: 'boss', ids: ['rumble'] },
 ];
 

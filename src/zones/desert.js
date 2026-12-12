@@ -50,6 +50,7 @@ const basicIdle = (e) => {
 // =================================================================================================
 const sandskipper = {
   name: 'Sandskipper', hp: 7, atk: 2, radius: 0.55, height: 1.3, boss: false, quick: true,
+  sfx: { punch: 'bite', shoot: 'whoosh' }, // its own voice (see enemySfx in battle.js)
   build(e) { spriteEnemy(e, SHEET, 'sandskipper', { burst: 0xd9a24a }).play('idle'); },
   idle: basicIdle,
   attacks: [
@@ -60,9 +61,10 @@ const sandskipper = {
         const e = ctx.e, sp = e.sprite;
         for (const g of [3.2, 2.0, 1.2]) { ctx.sfx('slimeHop'); await ctx.hop(front(ctx, g), 0.16, 0.2); }
         ctx.hint('BLOCK!');
+        sp.show('whip_0');
+        await ctx.hang(0.05, 0.45); // DELAYED HIT: tail up, an uneven hold before the lash starts
         const wind = ctx.rand(0.4, 0.7);
         ctx.cue(chest(ctx, 0.8), wind);
-        sp.show('whip_0');
         await anim(ctx, wind - 0.08, (k) => squash(e, 1 - 0.08 * ease.out(k)));
         sp.show('whip_1');
         ctx.sfx('punch');
@@ -113,6 +115,8 @@ const sandskipper = {
 const dunestinger = {
   entrance: 'dig',
   name: 'Dunestinger', hp: 12, atk: 3, radius: 0.75, height: 1.4, boss: false, armor: 1,
+  sfx: { shoot: 'sting', charge: 'hiss', punch: 'bite' }, // its own voice (see enemySfx in battle.js)
+  stepUp: true, // ENEMY PASSIVES: the armoured scorpion covers a hurt ally
   build(e) {
     spriteEnemy(e, SHEET, 'dunestinger', { burst: 0xe8dcc0 }).play('idle');
     if (isNight()) e.atk += 1; // the cold nights belong to the scorpions
@@ -181,6 +185,7 @@ const dunestinger = {
 const cactling = {
   entrance: 'dig',
   name: 'Cactling', hp: 10, atk: 2, radius: 0.6, height: 1.6, boss: false, prickly: 1,
+  sfx: { shoot: 'sting', charge: 'creak' }, // its own voice (see enemySfx in battle.js)
   build(e) { spriteEnemy(e, SHEET, 'cactling', { burst: 0x6aa84a }).play('idle'); },
   idle: basicIdle,
   attacks: [
@@ -266,6 +271,7 @@ const shimmerSplit = {
 };
 const shimmer = {
   name: 'Shimmer', hp: 8, atk: 2, radius: 0.6, height: 1.8, boss: false,
+  sfx: { charge: 'magic', shoot: 'magic' }, // its own voice (see enemySfx in battle.js)
   build(e) {
     spriteEnemy(e, SHEET, 'shimmer', { burst: 0xffb070 }).play('idle');
     e.data.split = false;
@@ -374,6 +380,8 @@ const wormErupt = {
 const duneworm = {
   entrance: 'dig',
   name: 'Dune Worm', hp: 15, atk: 3, radius: 0.85, height: 2.6, boss: false,
+  sfx: { charge: 'hiss', slam: 'rock', punch: 'bite' }, // its own voice (see enemySfx in battle.js)
+  passives: ['hide'], // ENEMY PASSIVES: a thick, sandy hide
   build(e) {
     spriteEnemy(e, SHEET, 'duneworm', { burst: 0xc89a5a }).play('idle');
     e.data.lastBurrow = -3;
@@ -574,6 +582,7 @@ const SPHINX_BASIC = [sphinxRiddle, sphinxBreath, sphinxSlam];
 const sphinx = {
   entrance: 'rise',
   name: 'Sand Sphinx', hp: 90, atk: 4, radius: 2.2, height: 4.1, boss: true,
+  sfx: { charge: 'roar', shoot: 'hiss', heal: 'magic' }, // its own voice (see enemySfx in battle.js)
   build(e) {
     const d = e.data;
     const body = spriteEnemy(e, BOSS, 'body', { burst: 0xd8b878, hurtFrame: 'body_hurt' });
@@ -1159,6 +1168,9 @@ const GROUPS = [
   { id: 'twinStingers', tier: 3, ids: ['dunestinger', 'cactling', 'dunestinger'], vengeful: [0, 2] }, // kill both stingers close together
   { id: 'oasisAmbush', tier: 3, ids: ['duneworm', 'dunestinger', 'cactling'], guard: 2 }, // a prickly bodyguard for worm and stinger
   { id: 'nightRaid', tier: 3, ids: ['dunestinger', 'shimmer', 'dunestinger'], night: true }, // armoured, poisonous, and a mirage between them
+  // ENEMY PASSIVES (src/battle.js): a 4-monster crowd and the new passives
+  { id: 'skitterSwarm', tier: 3, ids: ['sandskipper', 'cactling', 'sandskipper', 'cactling'] }, // lizards that act twice, cacti that prick
+  { id: 'stingerWall', tier: 2, ids: ['sandskipper', 'duneworm', 'dunestinger'] }, // a thick-hided worm and a stinger that covers it
   { id: 'sphinxAlone', tier: 'boss', ids: ['sphinx'] },
   { id: 'sphinxGarden', tier: 'boss', ids: ['cactling', 'sphinx', 'cactling'] }, // two prickly gardeners: Lunge and Cleave
 ];

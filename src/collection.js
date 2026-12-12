@@ -31,7 +31,7 @@ function entries(save, zones) {
   if (tab === 'weapons') {
     return WEAPONS.map((w) => ({
       icon: w.icon, state: ADMIN || save.unlocked.weapons.includes(w.id) ? 'found' : 'locked',
-      name: w.name, desc: w.desc + (w.ready === false ? t('soon') : ''), lock: w.unlock,
+      name: w.name, desc: w.desc + (w.ready === false ? t('soon') : '') + '<br>' + w.sig, lock: w.unlock, // SIGNATURE: its line
     }));
   }
   if (tab === 'relics') {

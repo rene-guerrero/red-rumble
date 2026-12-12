@@ -522,12 +522,14 @@ export const getSfxVolume = () => sfxVol;
 // ---------------------------------------------------------------------------
 // Voices: every note is osc/noise -> gain, stopped and disconnected when done
 // ---------------------------------------------------------------------------
+let pj = 1; // pitch factor: set only while a sound effect is being built (random wobble for 'vary' effects)
 function tone(dest, t, f, dur, type, g, opt) {
   const o = ctx.createOscillator();
   const a = ctx.createGain();
   o.type = type;
+  f *= pj;
   o.frequency.setValueAtTime(f, t);
-  if (opt && opt.to) o.frequency.exponentialRampToValueAtTime(opt.to, t + (opt.glide || dur));
+  if (opt && opt.to) o.frequency.exponentialRampToValueAtTime(opt.to * pj, t + (opt.glide || dur));
   const at = Math.min((opt && opt.attack) || 0.004, dur * 0.5);
   let end = t + dur;
   a.gain.setValueAtTime(0, t);
@@ -564,8 +566,8 @@ function noise(dest, t, dur, g, filt) {
   if (filt) {
     f = ctx.createBiquadFilter();
     f.type = filt.type;
-    f.frequency.setValueAtTime(filt.f, t);
-    if (filt.to) f.frequency.exponentialRampToValueAtTime(filt.to, t + dur);
+    f.frequency.setValueAtTime(filt.f * pj, t);
+    if (filt.to) f.frequency.exponentialRampToValueAtTime(filt.to * pj, t + dur);
     f.Q.value = filt.q || 0.8;
     s.connect(f);
     f.connect(a);
@@ -833,7 +835,7 @@ export function playJingle(name) {
 // ---------------------------------------------------------------------------
 const N = (d, t, dur, g, type, f, to) => noise(d, t, dur, g, { type, f, to });
 const SFX = {
-  punch: { dur: 0.1, play(t, d) {
+  punch: { dur: 0.1, vary: true, play(t, d) {
     tone(d, t, 190, 0.1, 'sine', 0.6, { to: 60 });
     N(d, t, 0.05, 0.45, 'bandpass', 1100);
   } },
@@ -841,6 +843,12 @@ const SFX = {
     tone(d, t, 230, 0.2, 'sine', 0.8, { to: 40 });
     tone(d, t, 900, 0.08, 'square', 0.12, { to: 300 });
     N(d, t, 0.13, 0.5, 'highpass', 1500);
+  } },
+  // parry: a bright metal ring on top of the reflect whoosh
+  clang: { dur: 0.35, play(t, d) {
+    tone(d, t, 1320, 0.3, 'triangle', 0.18, { to: 1250 });
+    tone(d, t, 1985, 0.22, 'sine', 0.1, { to: 1900 });
+    N(d, t, 0.04, 0.35, 'highpass', 3000);
   } },
   bounce: { dur: 0.22, play(t, d) {
     tone(d, t, 210, 0.13, 'triangle', 0.45, { to: 620 });
@@ -872,11 +880,11 @@ const SFX = {
     tone(d, t, 125, 0.18, 'square', 0.13, { to: 80, hold: true });
     N(d, t, 0.1, 0.3, 'lowpass', 400);
   } },
-  hurt: { dur: 0.2, play(t, d) {
+  hurt: { dur: 0.2, vary: true, play(t, d) {
     tone(d, t, 950, 0.14, 'sine', 0.3, { to: 330 });
     tone(d, t + 0.02, 150, 0.14, 'sine', 0.6, { to: 50 });
   } },
-  enemyHit: { dur: 0.1, play(t, d) {
+  enemyHit: { dur: 0.1, vary: true, play(t, d) {
     tone(d, t, 340, 0.09, 'sine', 0.3, { to: 140 });
     N(d, t, 0.09, 0.45, 'lowpass', 800, 200);
   } },
@@ -885,7 +893,7 @@ const SFX = {
     tone(d, t + 0.07, 1300, 0.2, 'sine', 0.2, { to: 200 });
     N(d, t + 0.05, 0.22, 0.25, 'highpass', 2000);
   } },
-  slimeHop: { dur: 0.1, gap: 0.08, play(t, d) {
+  slimeHop: { dur: 0.1, gap: 0.08, vary: true, play(t, d) {
     tone(d, t, 140, 0.09, 'sine', 0.25, { to: 310 });
     N(d, t, 0.05, 0.14, 'bandpass', 500);
   } },
@@ -896,7 +904,7 @@ const SFX = {
       tone(d, t, 403, dur, 'square', 0.025, { to: 1612, hold: true, attack: 0.05 }),
     ];
   } },
-  shoot: { dur: 0.18, play(t, d) {
+  shoot: { dur: 0.18, vary: true, play(t, d) {
     tone(d, t, 900, 0.16, 'square', 0.13, { to: 200 });
     N(d, t, 0.05, 0.2, 'highpass', 3000);
   } },
@@ -925,7 +933,139 @@ const SFX = {
   heal: { dur: 0.45, max: 1, play(t, d) {
     ['C5', 'E5', 'G5'].forEach((n, i) => tone(d, t + i * 0.06, hz(n), 0.3, 'sine', 0.16));
   } },
+
+  // ---- variety pack: monster voices, signature moves, passives ----
+  // a monster winds up (the default telegraph, so monsters never use Miro's charge beep): a low rising growl
+  windup: { dur: 0.7, max: 1, play(t, d) {
+    trem(d, t, 85, 150, 0.65, 'sawtooth', 0.09, 14, 700);
+    N(d, t + 0.1, 0.55, 0.12, 'bandpass', 300, 900);
+  } },
+  // wolves and hounds
+  growl: { dur: 0.6, max: 1, play(t, d) {
+    trem(d, t, 120, 85, 0.55, 'sawtooth', 0.1, 22, 600);
+    N(d, t, 0.5, 0.14, 'bandpass', 420, 260);
+  } },
+  bite: { dur: 0.12, vary: true, play(t, d) {
+    N(d, t, 0.05, 0.5, 'bandpass', 2200);
+    tone(d, t, 620, 0.08, 'square', 0.08, { to: 180 });
+    N(d, t + 0.06, 0.04, 0.35, 'bandpass', 1500);
+  } },
+  // bee wings: a nasal buzz
+  buzz: { dur: 0.5, max: 1, play(t, d) {
+    trem(d, t, 190, 260, 0.48, 'sawtooth', 0.07, 32, 1600);
+    trem(d, t, 193, 262, 0.48, 'square', 0.025, 31, 2400);
+  } },
+  sting: { dur: 0.12, vary: true, play(t, d) {
+    tone(d, t, 2600, 0.09, 'square', 0.07, { to: 900 });
+    N(d, t, 0.06, 0.22, 'highpass', 4000);
+  } },
+  // the windmill king: a gust that swells, with a whistle on top
+  gust: { dur: 1.0, max: 1, play(t, d) {
+    N(d, t, 0.95, 0.35, 'bandpass', 250, 1800);
+    N(d, t + 0.25, 0.7, 0.22, 'bandpass', 900, 400);
+    tone(d, t + 0.1, 650, 0.8, 'sine', 0.05, { to: 1150, attack: 0.3 });
+  } },
+  whoosh: { dur: 0.25, vary: true, play(t, d) {
+    N(d, t, 0.24, 0.4, 'bandpass', 400, 2200);
+  } },
+  // wood under strain (scarecrow, stumps, the mill's frame)
+  creak: { dur: 0.6, max: 1, play(t, d) {
+    trem(d, t, 95, 70, 0.3, 'sawtooth', 0.08, 9, 900);
+    trem(d, t + 0.3, 120, 88, 0.28, 'sawtooth', 0.07, 13, 900);
+    N(d, t, 0.06, 0.2, 'bandpass', 1300);
+  } },
+  // a lighter landing than slam (small and mid monsters)
+  thud: { dur: 0.22, vary: true, play(t, d) {
+    tone(d, t, 140, 0.2, 'sine', 0.6, { to: 50 });
+    N(d, t, 0.12, 0.35, 'lowpass', 500, 120);
+  } },
+  rock: { dur: 0.4, max: 1, vary: true, play(t, d) {
+    tone(d, t, 90, 0.3, 'sine', 0.55, { to: 40 });
+    [0, 0.05, 0.11, 0.19, 0.26].forEach((at, i) => N(d, t + at, 0.06, 0.3 - i * 0.04, 'bandpass', 700 + i * 260));
+  } },
+  roar: { dur: 0.8, max: 1, play(t, d) {
+    trem(d, t, 150, 95, 0.75, 'sawtooth', 0.12, 17, 1100);
+    trem(d, t, 75, 50, 0.75, 'square', 0.05, 17, 500);
+    N(d, t, 0.7, 0.2, 'bandpass', 700, 350);
+  } },
+  flap: { dur: 0.36, max: 1, play(t, d) {
+    [0, 0.12, 0.24].forEach((at) => N(d, t + at, 0.09, 0.32, 'bandpass', 520, 260));
+  } },
+  hiss: { dur: 0.55, max: 1, play(t, d) {
+    N(d, t, 0.5, 0.28, 'highpass', 3500, 5500);
+  } },
+  crackle: { dur: 0.45, max: 1, play(t, d) {
+    N(d, t, 0.4, 0.14, 'lowpass', 900, 300);
+    for (let i = 0; i < 7; i++) N(d, t + Math.random() * 0.38, 0.02, 0.25, 'bandpass', 1800 + Math.random() * 2500);
+  } },
+  chill: { dur: 0.5, max: 1, vary: true, play(t, d) {
+    tone(d, t, 2640, 0.45, 'sine', 0.08);
+    tone(d, t + 0.03, 3960, 0.35, 'sine', 0.05);
+    N(d, t, 0.3, 0.12, 'highpass', 6000);
+  } },
+  magic: { dur: 0.6, max: 1, play(t, d) {
+    trem(d, t, 520, 880, 0.55, 'sine', 0.12, 7, 4000);
+    tone(d, t + 0.1, 1320, 0.4, 'triangle', 0.04, { to: 1760 });
+  } },
+  poof: { dur: 0.3, vary: true, play(t, d) {
+    N(d, t, 0.28, 0.35, 'bandpass', 2400, 500);
+    tone(d, t, 500, 0.15, 'sine', 0.12, { to: 1200 });
+  } },
+  squish: { dur: 0.3, vary: true, play(t, d) {
+    tone(d, t, 380, 0.14, 'sine', 0.35, { to: 110 });
+    N(d, t, 0.12, 0.25, 'bandpass', 900, 300);
+    tone(d, t + 0.13, 260, 0.1, 'sine', 0.22, { to: 520 });
+    tone(d, t + 0.19, 300, 0.1, 'sine', 0.18, { to: 600 });
+  } },
+  // a monster steps up to guard an ally: a short two-note horn
+  alert: { dur: 0.35, max: 1, play(t, d) {
+    tone(d, t, hz('D4'), 0.13, 'square', 0.08, { hold: true });
+    tone(d, t + 0.14, hz('A4'), 0.18, 'square', 0.08, { hold: true });
+    tone(d, t + 0.14, hz('A3'), 0.18, 'triangle', 0.12, { hold: true });
+  } },
+  // a passive kicks in (grows, gets angry): three quick steps up
+  grow: { dur: 0.3, play(t, d) {
+    ['C5', 'E5', 'A5'].forEach((n, i) => tone(d, t + i * 0.07, hz(n), 0.09, 'square', 0.06));
+  } },
+  // Miro: war cry, signature ready / wind-up / impact
+  warcry: { dur: 0.5, max: 1, play(t, d) {
+    trem(d, t, 220, 330, 0.45, 'sawtooth', 0.09, 11, 1800);
+    tone(d, t, 110, 0.45, 'square', 0.05, { to: 165 });
+  } },
+  sigReady: { dur: 0.7, max: 1, play(t, d) {
+    ['C6', 'E6', 'G6', 'C7'].forEach((n, i) => tone(d, t + i * 0.07, hz(n), 0.4, 'triangle', 0.13));
+    N(d, t + 0.2, 0.4, 0.08, 'highpass', 7000);
+  } },
+  powerUp: { dur: 0.6, max: 1, play(t, d, dur) {
+    tone(d, t, 300, dur, 'sine', 0.14, { to: 1200, hold: true, attack: 0.05 });
+    tone(d, t, 304, dur, 'sine', 0.1, { to: 1215, hold: true, attack: 0.05 });
+    for (let i = 0; i < 5; i++) tone(d, t + i * dur / 5, 1500 + i * 300, 0.06, 'triangle', 0.05);
+  } },
+  boom: { dur: 0.8, max: 1, play(t, d) {
+    tone(d, t, 90, 0.75, 'sine', 1, { to: 24, glide: 0.5 });
+    tone(d, t, 900, 0.1, 'square', 0.12, { to: 200 });
+    N(d, t, 0.06, 0.6, 'highpass', 2500);
+    N(d, t, 0.7, 0.55, 'lowpass', 600, 60);
+  } },
+  unlock: { dur: 0.8, max: 1, play(t, d) {
+    ['E6', 'B6', 'E7'].forEach((n, i) => tone(d, t + i * 0.09, hz(n), 0.6, 'sine', 0.12));
+  } },
 };
+
+// a note with a wobbling volume (buzz, growl, roar) through a lowpass
+function trem(d, t, f, to, dur, type, g, rate, cut) {
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass'; lp.frequency.value = cut * pj;
+  const amp = ctx.createGain(); amp.gain.value = 0.6;
+  const lfo = ctx.createOscillator(), lg = ctx.createGain();
+  lfo.frequency.value = rate; lg.gain.value = 0.4;
+  lfo.connect(lg); lg.connect(amp.gain);
+  amp.connect(lp); lp.connect(d);
+  const v = tone(amp, t, f, dur, type, g, { to, attack: 0.03 });
+  lfo.start(t); lfo.stop(t + dur + 0.05);
+  v.o.addEventListener('ended', () => { lfo.disconnect(); lg.disconnect(); amp.disconnect(); lp.disconnect(); });
+  return v;
+}
 
 const live = {}; // name -> [{ start, end, voices }]
 export function playSfx(name, opt) {
@@ -937,7 +1077,9 @@ export function playSfx(name, opt) {
   while (l.length && l[0].end <= t) l.shift();
   if (l.length >= (s.max || 2)) return;
   if (l.length && t - l[l.length - 1].start < (s.gap || 0.04)) return;
-  const voices = s.play(t, sfxBus, dur, opt || {});
+  pj = s.vary ? 0.9 + Math.random() * 0.2 : 1; // repeated hits never sound exactly alike
+  let voices;
+  try { voices = s.play(t, sfxBus, dur, opt || {}); } finally { pj = 1; }
   l.push({ start: t, end: t + dur, voices: s.stoppable ? voices : null });
 }
 

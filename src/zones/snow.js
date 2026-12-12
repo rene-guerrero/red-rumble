@@ -44,6 +44,7 @@ const underHero = (ctx) => ctx.heroPos().setY(0);
 const snowpuff = {
   entrance: 'dig',
   name: 'Snowpuff', hp: 8, atk: 2, radius: 0.55, height: 1.3, boss: false,
+  sfx: { shoot: 'chill', punch: 'thud' }, // its own voice (see enemySfx in battle.js)
   build(e) {
     spriteEnemy(e, SHEET, 'snowpuff', { burst: 0xeaf4ff }).play('idle');
     e.data.grown = false;
@@ -85,9 +86,10 @@ const snowpuff = {
         const e = ctx.e, sp = e.sprite;
         for (const g of [2.8, 1.8, 1.1]) { ctx.sfx('slimeHop'); await ctx.hop(front(ctx, g), 0.22, 0.35); }
         ctx.hint('BLOCK!');
+        sp.show('idle_1');
+        await ctx.hang(0.05, 0.5); // DELAYED HIT: ears up, it waits an uneven moment before the swat starts
         const wind = ctx.rand(0.45, 0.75);
         ctx.cue(chest(ctx, 0.8), wind);
-        sp.show('idle_1');
         await anim(ctx, wind - 0.08, (k) => squash(e, 1 - 0.1 * ease.out(k)));
         settle(e);
         await sp.play('smack', { restart: true, speed: 2 });
@@ -111,6 +113,7 @@ const BAT_Y = 3.4;
 const icebat = {
   entrance: 'fly',
   name: 'Icicle Bat', hp: 7, atk: 3, radius: 0.5, height: 3.6, boss: false, fast: true, // DISTANCE (bow): dashes all the way in and attacks in the same turn
+  sfx: { shoot: 'chill', charge: 'flap', bounce: 'flap' }, // its own voice (see enemySfx in battle.js)
   build(e) {
     spriteEnemy(e, SHEET, 'icebat', { burst: 0xa8dcff, shadow: 0.9 }).play('fly');
     e.high = true;
@@ -175,6 +178,8 @@ const icebat = {
 const yeticub = {
   entrance: 'dig',
   name: 'Yeti Cub', hp: 13, atk: 3, radius: 0.65, height: 1.8, boss: false,
+  sfx: { charge: 'roar', slam: 'thud' }, // its own voice (see enemySfx in battle.js)
+  passives: ['grows'], // ENEMY PASSIVES: a cub grows up fast
   build(e) { spriteEnemy(e, SHEET, 'yeticub', { burst: 0xf2f6ff }).play('idle'); },
   idle(e) {
     e.sprite.play('idle');
@@ -223,7 +228,7 @@ const yeticub = {
         sp.show('flop_1');
         ctx.sfx('slam');
         ctx.shake(0.3);
-        const res = await ctx.strike({ damage: e.atk + 1, dodge: 0.9, block: 1.2, label: 'Belly Flop' });
+        const res = await ctx.strike({ damage: e.atk + 1, dodge: 0.9, block: 1.2, slow: true, label: 'Belly Flop' }); // buried in snow: slowed
         ctx.fx.burst(underHero(ctx).setY(0.3), COL.snow, 14, 5);
         if (res === 'parry') { sp.show('hurt'); await recoil(ctx); }
         sp.play('idle');
@@ -297,6 +302,8 @@ const golemStomp = {
 };
 const golem = {
   name: 'Frost Golem', hp: 20, atk: 4, radius: 0.95, height: 2.6, boss: false,
+  sfx: { charge: 'creak', slam: 'rock' }, // its own voice (see enemySfx in battle.js)
+  passives: ['hide'], stepUp: true, // ENEMY PASSIVES: a wall of packed snow that covers the others
   opener: golemStomp, // a group's opener starts with this (src/battle.js pickAttack)
   build(e) {
     spriteEnemy(e, SHEET, 'golem', { burst: 0xbfe8ff }).play('idle');
@@ -357,6 +364,8 @@ const golem = {
 // =================================================================================================
 const wolf = {
   name: 'Whiteout Wolf', hp: 11, atk: 3, radius: 0.8, height: 1.9, boss: false, fast: true, // DISTANCE (bow): dashes all the way in and attacks in the same turn
+  sfx: { charge: 'growl', punch: 'bite', shoot: 'chill' }, // its own voice (see enemySfx in battle.js)
+  passives: ['pack'], // ENEMY PASSIVES: leads the pack
   build(e) {
     spriteEnemy(e, SHEET, 'wolf', { burst: 0xdfe9f6 }).play('idle');
     e.data.turn = 0;
@@ -579,6 +588,7 @@ const WYRM_BASIC = [wyrmBreath, wyrmLash, wyrmAvalanche];
 const wyrm = {
   entrance: 'fly',
   name: 'Frost Wyrm', hp: 85, atk: 4, radius: 2.2, height: 4.1, boss: true,
+  sfx: { charge: 'roar', shoot: 'chill', heal: 'chill' }, // its own voice (see enemySfx in battle.js)
   build(e) {
     const d = e.data;
     const body = spriteEnemy(e, BOSS, 'body', { burst: 0xdff2ff, hurtFrame: 'body_hurt' });
@@ -1168,6 +1178,9 @@ const GROUPS = [
   { id: 'avalancheCrew', tier: 3, ids: ['yeticub', 'wolf', 'golem'], opener: [2] }, // the stomp comes early while the others hit
   { id: 'batCloud', tier: 3, ids: ['icebat', 'yeticub', 'icebat'] },          // two bats out of reach: Throw / Whirl, or brace a lot
   { id: 'whiteoutPack', tier: 3, ids: ['wolf', 'icebat', 'wolf'], vengeful: [0, 2], night: true }, // hidden wolves that avenge each other
+  // ENEMY PASSIVES (src/battle.js): a 4-monster crowd and the new passives
+  { id: 'puffSwarm', tier: 2, ids: ['snowpuff', 'icebat', 'snowpuff', 'snowpuff'] }, // a snowball crowd with a bat above
+  { id: 'golemNursery', tier: 3, ids: ['yeticub', 'golem', 'yeticub'] },      // the cubs grow while the golem covers them
   { id: 'wyrmAlone', tier: 'boss', ids: ['wyrm'] },
   { id: 'wyrmRoost', tier: 'boss', ids: ['icebat', 'wyrm', 'icebat'] },       // two bats circle the wyrm
 ];

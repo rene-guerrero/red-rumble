@@ -74,6 +74,8 @@ const puffSoothe = {
 const puffcap = {
   entrance: 'dig',
   name: 'Puffcap', hp: 11, atk: 3, radius: 0.65, height: 1.7, boss: false,
+  sfx: { heal: 'poof', charge: 'poof', shoot: 'poof' }, // its own voice (see enemySfx in battle.js)
+  passives: ['grows'], // ENEMY PASSIVES: a mushroom that keeps on growing
   build(e) {
     spriteEnemy(e, SHEET, 'puffcap', { burst: 0x58c8c0 }).play('idle');
     e.data.lastHeal = -9;
@@ -99,7 +101,8 @@ const puffcap = {
     {
       id: 'sporePuff', name: 'Spore Puff', weight: 2, ranged: true,
       // a cloud drifts over, HOVERS for an unpredictable moment, then swells and pops.
-      // Gas: step out of it. Blocking barely helps and it can never be parried.
+      // Gas: step out of it. Blocking barely helps and it can never be parried. Caught in it, Miro is blinded
+      // (strike { blind }: no timing rings for a while, src/battle.js HERO STATUS).
       async run(ctx) {
         const e = ctx.e, sp = e.sprite;
         sp.show('puff_0');
@@ -131,7 +134,7 @@ const puffcap = {
           cloud.scale = 1 + 0.5 * ease.in(k);
         });
         cloud.show('pop');
-        await ctx.strike({ damage: e.atk, dodge: 1.3, block: 0.5, parry: false, label: 'Spore Puff' });
+        await ctx.strike({ damage: e.atk, dodge: 1.3, block: 0.5, parry: false, blind: true, label: 'Spore Puff' }); // spores in the eyes: no rings for a while
         ctx.fx.burst(target, COL.spore, 14, 3.5);
         drop(ctx, cloud);
         settle(e);
@@ -173,6 +176,8 @@ const puffcap = {
 const thornling = {
   entrance: 'dig',
   name: 'Thornling', hp: 7, atk: 2, radius: 0.55, height: 1.5, boss: false,
+  sfx: { shoot: 'sting', charge: 'creak' }, // its own voice (see enemySfx in battle.js)
+  passives: ['spiky'], // ENEMY PASSIVES: a sprout covered in thorns
   build(e) { spriteEnemy(e, SHEET, 'thornling', { burst: 0x5a8a3a }).play('idle'); },
   idle(e) {
     e.sprite.play('idle');
@@ -203,7 +208,7 @@ const thornling = {
           anim(ctx, 0.1).then(() => sp.show('volley_0'));
           await fire(ctx, needle.object, from, to, {
             dur: 0.36, color: COL.thorn,
-            strike: { damage: Math.max(1, e.atk - 1), dodge: 1.1, block: 0, parry: false, label: 'Spine' },
+            strike: { damage: Math.max(1, e.atk - 1), dodge: 1.1, block: 0, parry: false, poison: 2, label: 'Spine' }, // a needle that lands poisons (2 turns)
           });
           needle.dispose();
           if (i < 3) await ctx.wait(ctx.rand(0.08, 0.34));
@@ -249,6 +254,7 @@ const OWL_Y = 1.9;
 const nightwing = {
   entrance: 'fly',
   name: 'Nightwing', hp: 8, atk: 3, radius: 0.75, height: 3.0, boss: false, fast: true, // DISTANCE (bow): dashes all the way in and attacks in the same turn
+  sfx: { charge: 'flap', bounce: 'flap', shoot: 'whoosh' }, // its own voice (see enemySfx in battle.js)
   build(e) {
     spriteEnemy(e, SHEET, 'nightwing', { burst: 0x6a58b0 }).play('fly');
     e.body.position.y = OWL_Y;
@@ -317,8 +323,9 @@ const nightwing = {
         const winds = [0.5 * f, 0.3 * f];
         let res;
         for (let i = 0; i < 2; i++) {
-          ctx.cue(chest(ctx), winds[i]);
           sp.show('rake_0');
+          if (i) await ctx.hang(0.05, 0.45); // DELAYED HIT: the quick second rake hangs back for an uneven moment
+          ctx.cue(chest(ctx), winds[i]);
           await anim(ctx, winds[i] - 0.1, (k) => { e.body.position.z = -0.3 * ease.out(k); });
           sp.show('rake_1');
           ctx.sfx('shoot');
@@ -436,6 +443,8 @@ const stumpSlam = {
 const stumpkin = {
   entrance: 'dig',
   name: 'Stumpkin', hp: 16, atk: 3, radius: 1.0, height: 2.8, boss: false, armor: 2,
+  sfx: { charge: 'creak', slam: 'thud' }, // its own voice (see enemySfx in battle.js)
+  stepUp: true, // ENEMY PASSIVES: the armoured stump covers a hurt friend
   build(e) {
     const d = e.data;
     spriteEnemy(e, SHEET, 'stumpkin', { burst: 0x8a5a3a }).play('idle');
@@ -550,6 +559,7 @@ const wispPop = {
 const wisp = {
   entrance: 'fly',
   name: 'Wisp', hp: 6, atk: 2, radius: 0.5, height: 2.3, boss: false, elusive: true,
+  sfx: { charge: 'magic', bounce: 'magic', miss: 'poof' }, // its own voice (see enemySfx in battle.js)
   build(e) {
     spriteEnemy(e, SHEET, 'wisp', { burst: 0x6ab8ff }).play('idle');
     e.body.position.y = WISP_Y;
@@ -823,6 +833,7 @@ const warden = {
   // at 2/3 scale the back is ~2.9 units up and the antler tips reach ~6. `height` is where the HP bar goes.
   entrance: 'rise',
   name: 'Antlered Warden', hp: 90, atk: 4, radius: 2.0, height: 4.2, boss: true,
+  sfx: { charge: 'roar', heal: 'magic', shoot: 'whoosh' }, // its own voice (see enemySfx in battle.js)
   build(e) {
     const d = e.data;
     const body = spriteEnemy(e, BOSS, 'body', { burst: 0x8a6a48, hurtFrame: 'body_hurt', scale: W_SCALE });
@@ -1371,6 +1382,9 @@ const GROUPS = [
   { id: 'thornHedge', tier: 3, ids: ['thornling', 'thornling', 'stumpkin'], guard: 2 }, // a wall of bark, needles behind: break it or go wide
   { id: 'rootAmbush', tier: 3, ids: ['puffcap', 'nightwing', 'stumpkin'], opener: [2] }, // a slam to stagger while the medic heals
   { id: 'midnightCourt', tier: 3, ids: ['wisp', 'puffcap', 'stumpkin'], guard: 2, night: true }, // the stump guards the flame and the healer
+  // ENEMY PASSIVES (src/battle.js): a 4-monster crowd and the new passives
+  { id: 'sproutSwarm', tier: 2, ids: ['thornling', 'wisp', 'thornling', 'thornling'] }, // spiky sprouts everywhere: go wide, or hit once and hard
+  { id: 'overgrowth', tier: 3, ids: ['puffcap', 'stumpkin', 'thornling'] },  // the mushroom keeps growing behind a stump that covers it
   { id: 'wardenAlone', tier: 'boss', ids: ['warden'] },
   { id: 'wardenHerd', tier: 'boss', ids: ['puffcap', 'warden', 'thornling'] }, // he comes with a medic and a thornling
 ];

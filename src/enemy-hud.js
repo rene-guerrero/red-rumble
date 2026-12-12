@@ -12,7 +12,13 @@ const C = {
   sky: '#8fd8ff', skyD: '#3d8fc4',
 };
 // cells in public/ui/icons.png (16px grid), same as src/ui-icons.css
-const ICON = { warn: [3, 5], block: [5, 1], feet: [6, 3], vamp: [6, 2], fire: [1, 4], star: [6, 6], burn: [2, 4], down: [2, 6] };
+const ICON = { warn: [3, 5], block: [5, 1], feet: [6, 3], vamp: [6, 2], fire: [1, 4], star: [6, 6], burn: [2, 4], down: [2, 6],
+  // monster passives (src/battle.js ENEMY PASSIVES): pack leader, thick hide, grows, spiky, stepped-up cover
+  'route-boss': [5, 8], vest: [6, 4], 'relic-acorn': [6, 10], thorns: [3, 4], guard: [6, 1],
+  // hidden behind an ally, Sugar Rush (src/battle.js HIDE, Buzzlet)
+  lock: [1, 5], swift: [2, 23],
+  // Miro's support moves on it: Intimidate, Sand Toss (src/battle.js SUPPORT)
+  skull: [4, 6], cloak: [7, 11] };
 const PUSH = 0.45;          // world units toward the camera from the head point
 const RENDER_ORDER = 1000;  // after every opaque and transparent scene object
 

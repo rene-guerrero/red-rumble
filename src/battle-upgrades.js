@@ -126,6 +126,23 @@ export const UPGRADES = [
   { id: 'gale', icon: 'gale', name: 'Gale', rarity: 'rare', max: 1, needs: 'wind',
     desc: () => 'Wind Slash sends a second wave', apply: (s) => { s.windWaves += 1; } },
   // /KATANA
+  // ---- SIGNATURE power-ups (src/signature.js; effects in src/battle.js "---- SIGNATURE") ----
+  { id: 'focuscharm', icon: 'focuscharm', name: 'Focus Charm', rarity: 'common', max: 2,
+    desc: () => 'Your signature needs 1 less step', apply: (s) => { s.sigFocus = (s.sigFocus || 0) + 1; } },
+  { id: 'battlehymn', icon: 'battlehymn', name: 'Battle Hymn', rarity: 'common', max: 2,
+    desc: () => 'Start every fight with 1 signature step filled', apply: (s) => { s.sigStart = (s.sigStart || 0) + 1; } },
+  // one per weapon, sold at the forge like the move upgrades (weapon: only on that weapon's runs)
+  { id: 'stormedge', icon: 'stormedge', name: 'Storm Edge', rarity: 'rare', max: 1, weapon: 'sword',
+    desc: () => 'Blade Storm also sets monsters on fire', apply: (s) => { s.sigBurn = true; } },
+  { id: 'aftershock', icon: 'aftershock', name: 'Aftershock', rarity: 'rare', max: 1, weapon: 'axe',
+    desc: () => 'Earthsplitter stuns for 2 turns', apply: (s) => { s.sigStun = 2; } },
+  { id: 'barbedrain', icon: 'barbedrain', name: 'Barbed Rain', rarity: 'rare', max: 1, weapon: 'bow',
+    desc: () => 'Sky Rain also poisons', apply: (s) => { s.sigPoison = true; } },
+  { id: 'impaler', icon: 'impaler', name: 'Impaler', rarity: 'rare', max: 1, weapon: 'spear',
+    desc: () => 'Dragon Lance heals 1 HP per monster hit', apply: (s) => { s.sigHeal = 1; } },
+  { id: 'seconddraw', icon: 'seconddraw', name: 'Second Draw', rarity: 'rare', max: 1, weapon: 'katana',
+    desc: () => 'An Iaido Flash execute refills the meter at once', apply: (s) => { s.sigRedraw = true; } },
+  // ---- /SIGNATURE ----
 ];
 
 localize(UPGRADES, 'up'); // name/desc follow the language setting
@@ -191,7 +208,7 @@ export function baseStats() {
     skewerBonus: 0, // Skewer full charge = x3.5 + this
     // /SPEAR
     // BOW
-    shots: 2, // Quick Shot arrows
+    shots: 3, // Quick Shot arrows (the sword's Slash hits 3 times too)
     aimedCost: 2,
     aimedBonus: 0, // Aimed Shot full draw = x3.5 + this
     volleyCost: 3,

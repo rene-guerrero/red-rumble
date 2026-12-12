@@ -37,12 +37,13 @@ export const FORGE_UPS = ['combo', 'heavy', 'heavyhead', 'boomerang', 'widearc',
   'splitarrow', 'longdraw', 'arrowstorm', 'barbed']; // BOW
 FORGE_UPS.push('longshaft', 'ironroot', 'impale'); // SPEAR move upgrades
 FORGE_UPS.push('flowing', 'honed', 'gale'); // KATANA move upgrades
+FORGE_UPS.push('stormedge', 'aftershock', 'barbedrain', 'impaler', 'seconddraw'); // SIGNATURE upgrades (one per weapon)
 export const NOT_SOLD = ['sharp', 'crit'];
 
 // relics: rule-changers that make a build. Each has build tags (shown as chips) so combos are easy to spot;
 // some bridge two tags. Picked 1 of 3 after elite fights and bosses, sometimes sold in the shop.
 // icon: the pixel icon to use until the relic has its own (default relic-<id>). Effects live in src/battle.js (hasRelic).
-export const RELIC_TAGS = ['perfect', 'parry', 'fire', 'blood', 'gold', 'ep', 'crit'];
+export const RELIC_TAGS = ['perfect', 'parry', 'fire', 'blood', 'gold', 'ep', 'crit', 'sig'];
 export const RELICS = {
   // PERFECT: the streak
   keeper: { tags: ['perfect'] },
@@ -73,6 +74,12 @@ export const RELICS = {
   lamp: { tags: ['gold', 'ep'] },
   // EP: moves
   aurora: { tags: ['ep'], apply: (s) => { s.maxEp *= 2; s.epRegen = 0; } },
+  // SIGNATURE: the weapon's big move (src/signature.js)
+  echo: { tags: ['sig'] },
+  crown: { tags: ['sig'] },
+  hunger: { tags: ['sig', 'blood'] },
+  goldedge: { tags: ['sig', 'gold'] },
+  sigil: { tags: ['sig', 'ep'] },
 };
 export const relicIcon = (id) => RELICS[id]?.icon || 'relic-' + id;
 /** the small tag chips for a relic's tooltip */
@@ -92,6 +99,8 @@ export const WEAPON_MOVES = {
   spear: ['thrust', 'vault', 'spinsweep', 'brace', 'skewer'], // SPEAR
   katana: ['swift', 'iaido', 'thousand', 'wind', 'kstance'], // KATANA
 };
+// SUPPORT moves for every weapon (src/battle.js SUPPORT): id → [icon, {n} in its line as at the start of a run]
+export const SUPPORT_MOVES = { focus2: ['focus', 0], haste: ['adrenaline', 0], sharpen: ['sharp', 1], intimidate: ['skull', 0], sandtoss: ['cloak', 0], secondwind: ['heal', 3] };
 
 // ---- merchandise art: what each thing looks like on the stall (src/ui-icons.css .pi-m-*) ----
 const MERCH = new Set(['hp', 'reflex', 'energy', 'adrenaline', 'antidote', 'vamp', 'fire', 'juice', 'sap', 'cocoa',

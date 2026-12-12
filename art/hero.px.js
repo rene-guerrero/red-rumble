@@ -24,6 +24,7 @@ pal({
   g: "#6f6a72", G: "#b4b8c4", L: "#f1f3f7", // steel
   y: "#d9a441", n: "#7a4a2e", // gold, grip
   x: "#ffffff", // smear core
+  u: "#8fd0ee", // sweat drop (wounded idle)
   // gear (the run items he wears): steel underside / mid tone, sand cloak, fur
   m: "#3d3848", M: "#8a8d9c",
   t: "#6d4526", A: "#9a6a36", a: "#cf9c4e", z: "#f0d391", // cloak: deep fold, shadow, base, light
@@ -1058,6 +1059,11 @@ function compose(dir, s, gear = null) {
   }
   b.outline("k", "o")
   if (s.fx) s.fx(b)
+  const sw = s.sweatI !== undefined && s.sweat !== null && WOUND_SWEAT[D.side ? "E" : "S"][s.sweatI]
+  if (sw && dir !== "N" && dir !== "NE" && dir !== "NW") {
+    const x = hx + (dir === "S" ? sw[0] : sw[0]), y = hy + sw[1]
+    b.set(x, y, "u"); b.set(x, y + 1, "u"); b.set(x, y - 1, "k"); b.set(x - 1, y, "k"); b.set(x + 1, y, "k"); b.set(x - 1, y + 1, "k"); b.set(x + 1, y + 1, "k"); b.set(x, y + 2, "k")
+  }
   if (s.smear || s.star || s.lines || s.glint) {
     const sm = layer((l) => {
       if (s.smear) smear(l, ...s.smear)
@@ -1130,6 +1136,15 @@ const RUN_BOB = [0, 1, 0, 0, 1, 0]
 const RUN_LIFT = [0, 0, 1, 3, 3, 2]
 const RUN_SWING = [2, 1, -1, -2, -1, 1]
 const RUN_HAND = [0, -1, 0, 1, 0, 0]
+// wounded idle: body height per frame (px down from standing) and the scarf tail, which lags it
+const WOUND_BOB = [0, 1, 2, 1], WOUND_SCARF = [0, 0, 1, 2]
+// the sweat drop: [dx, dy] from the head grid's corner, per frame (null = none)
+const WOUND_SWEAT = { S: [[20, 9], [20, 11], null, null], E: [[21, 8], [21, 10], null, null] }
+function wounded(pose) {
+  const o = {}
+  WOUND_BOB.forEach((bob, i) => { o["wounded_" + i] = { bob, headDy: 1, sweatI: i, ...pose(i) } })
+  return o
+}
 function walkS() {
   const o = {}
   for (let i = 0; i < WALK_N; i++) {
@@ -1210,6 +1225,10 @@ const POSE_S = {
   happy_0: { armR: [-3, -3], sword: 90, bob: 1, n: { swordFront: true } },
   happy_1: { armR: [-4, -7], sword: 90, legs: [1, 1], scarf: 1, n: { swordFront: true } },
   happy_2: { armR: [-4, -6], sword: 90, scarf: 2, n: { swordFront: true } },
+  // wounded: the idle below 30% HP. Slumped (the body sunk onto the legs, the head hanging), the free
+  // hand pressed to his belly, the weapon arm hanging with the point resting on the ground, and a
+  // heavy, slow breath: the body sinks and rises 2 px (the weapon hand stays where it is). A sweat drop runs down as he sinks.
+  ...wounded((i) => ({ armR: [-2, 2 - WOUND_BOB[i]], sword: 225, armL: [-6, 0], low: true, scarf: WOUND_SCARF[i], n: { sweat: null } })),
   // sitting (the title screen's house): the idle breathing, legs still
   sit_0: { sword: 135, sit: true },
   sit_1: { sword: 135, sit: true, scarf: 1 },
@@ -1292,6 +1311,12 @@ const POSE_E = {
   happy_0: { armR: [2, -3], sword: 90, bob: 1, nef: { armR: [4, -4] } },
   happy_1: { armR: [3, -7], sword: 90, legs: "tuck", scarf: 1, e: { armR: [5, -7] }, nef: { armR: [6, -8] } },
   happy_2: { armR: [3, -6], sword: 90, scarf: 2, e: { armR: [5, -6] }, nef: { armR: [6, -7] } },
+  // wounded: hunched forward, the near hand on his belly, the weapon hanging in front of him with
+  // its point on the ground (at his back in the NE view)
+  ...wounded((i) => ({
+    lean: 1, headDx: 1, armR: [0, 3 - WOUND_BOB[i]], sword: 315, low: true, armL: [7, 1], offFront: true, scarf: WOUND_SCARF[i],
+    w: { armL: [-3, 1] }, ne: { sword: 315, armL: [3, 1] }, nef: { sword: 225, armL: [-3, 1] }, t: { back: [0, 2 - WOUND_BOB[i]] },
+  })),
   // sitting on a stool: the weapon hand rests on his knee, the blade leans up and forward
   sit_0: { sword: 45, legs: "sit", armR: [-1, 2], t: { back: [0, 0], sword: 135 } },
   sit_1: { sword: 45, legs: "sit", armR: [-1, 2], scarf: 1, t: { back: [0, 0], sword: 135 } },
@@ -1561,6 +1586,8 @@ META.anims = {
   // one more dip to land, then `hold` until the celebration ends
   happy: { frames: ["happy_0", "happy_1"], ms: [110, 300], jumps: 3, hold: "happy_2" },
   sit: { frames: ["sit_0", "sit_1", "sit_2", "sit_3"], ms: [700, 700, 700, 700], loop: true },
+  // the idle below 30% HP (4 fps); face: the expression that goes with it
+  wounded: { frames: ["wounded_0", "wounded_1", "wounded_2", "wounded_3"], ms: [250, 250, 250, 250], loop: true, face: "hurt" },
   // played once, then the frames from loopFrom on repeat (he is down) until the runtime resets him.
   // Only drawn for the directions in `dirs`; the others fall back (NE -> E, NW -> W).
   ko: { frames: ["ko_0", "ko_1", "ko_2", "ko_3", "ko_4", "ko_5", "ko_6"], ms: [130, 110, 90, 110, 160, 240, 240], loopFrom: 5, dirs: KO_DIRS },
@@ -1598,6 +1625,13 @@ for (const d of DRAWN) {
   strip(`zz_${d}_misc`, ["parry_0", "parry_1", "dodge_0", "hurt_0"].map((n) => `${d}_${n}`))
   strip(`zz_${d}_sit`, ["sit_0", "sit_1", "sit_2", "sit_3"].map((n) => `${d}_${n}`))
   strip(`zz_${d}_happy`, ["idle_0", "happy_0", "happy_1", "happy_2"].map((n) => `${d}_${n}`))
+}
+// idle next to wounded (with the hurt face, as the game shows it)
+const hurtFace = (d, n, x) => { const f = META.frames[n].face, fd = d === "W" ? "E" : d === "NW" ? "NE" : d; return f && META.faces[fd] ? [stamp(`face_${fd}_hurt`, x + 8 + f[0], 8 + f[1])] : [] }
+for (const d of DRAWN) {
+  sprite(`zz_wounded_${d}`, { w: 64 * 8, h: 56 },
+    ...[0, 1, 2, 3].map((i) => stamp(`_pv_${d}_idle_${i}`, i * 64, 0)),
+    ...[0, 1, 2, 3].flatMap((i) => [stamp(`_pv_${d}_wounded_${i}`, (4 + i) * 64, 0), ...hurtFace(d, `${d}_wounded_${i}`, (4 + i) * 64)]))
 }
 for (const d of KO_DIRS) {
   sprite(`zz_ko_${d}`, { w: 64 * 7, h: 56 }, ...[0, 1, 2, 3, 4, 5, 6].map((i) => stamp(`_pv_${d}_ko_${i}`, i * 64, 0, d === "W" ? { flip: "x" } : {})))
