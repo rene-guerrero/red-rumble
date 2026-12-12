@@ -391,6 +391,17 @@ a { color: inherit; }
 .run-sig .pi { margin-top: 1px; }
 .run-wpn.on { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--gold-l), 0 0 0 6px var(--ink); background-color: #fbeed2; }
 .run-wpn:active { transform: translateY(3px); filter: brightness(0.92); }
+/* PETS: the pet row under the weapons (src/pets.js petIcon: its idle frame, 36 x 28 art px, whole-pixel scales) */
+.pet-ico { display: inline-block; flex: none; vertical-align: middle; width: 36px; height: 28px;
+  background: no-repeat 0 0 / 100% 100%; image-rendering: crisp-edges; image-rendering: pixelated; font-size: 0; line-height: 0; }
+.run-pet .pet-ico { width: 72px; height: 56px; }
+.run-pet .pi { margin: 4px 0; }
+.run-pet.locked { background-color: #d9c4a0; filter: saturate(0.6); }
+.run-pet.locked:active { transform: none; filter: saturate(0.6); }
+.run-pet.locked .wn { display: flex; align-items: center; gap: 3px; --pi-s: 1; color: var(--wood); }
+.run-pet.locked .pi { margin: 0; }
+.run-pet .wd { text-align: center; }
+.run-sig .rs-d b { color: var(--gold-l); font-weight: normal; }
 /* collection: tabs, a grid of flat tiles, and the shop tooltip's box under it */
 .col-tabs { display: flex; gap: 6px; width: 100%; max-width: 360px; }
 .col-tab { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 2px 3px; --pi-s: 2;
@@ -984,6 +995,10 @@ button:focus-visible, input[type=range]:focus-visible, a:focus-visible {
 .shop-slot.ticket .shop-item { flex-direction: column; gap: 2px; }
 .shop-slot.ticket .shop-item .tk-wpn { position: relative; --pi-s: 1; margin-bottom: 2px; }
 @media (hover: hover) and (pointer: fine) and (min-width: 900px) and (min-height: 600px) { .shop-slot.ticket .shop-item .tk-wpn { --pi-s: 2; } }
+/* PETS: a pet-treat coupon shows the pet (its picture, src/pets.js petIcon) instead of the weapon; with it the three
+   coupons reach over under the second card too */
+.shop-slot.ticket .shop-item .tk-pet { position: relative; margin-bottom: 2px; }
+.shop-coupons.wide { grid-column: 1 / span 2; }
 
 /* ---- holographic shine on rare / epic / legendary items, in their own colour tones (the markup only adds r-rare / r-epic / r-legendary: common and uncommon stay plain) ---- */
 .shop-slot.r-rare { --h1: rgba(150, 210, 255, 0.55); --h2: rgba(90, 170, 255, 0.6); --h3: rgba(220, 245, 255, 0.75); --h4: rgba(130, 255, 230, 0.45); }

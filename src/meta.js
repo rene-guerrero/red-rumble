@@ -2,6 +2,7 @@
 // `icon` is a pixel-icon name from art/ui.px.js (rendered as <i class="pi pi-NAME">).
 import { localize } from './i18n.js';
 import { sigLine } from './signature.js';
+import { PETS } from './pets.js';
 
 const KEY = 'rr-save-v1';
 
@@ -14,12 +15,14 @@ const KEY = 'rr-save-v1';
 //   ?admin&shiny=mirror        ...with that ability (gilded, mirror, swift, lucky)
 //   ?admin&death=shatter       every monster dies that way (shatter | dissolve; normally 50/50)
 //   ?admin&lowhp               every fight starts at 25% HP (the low-HP warning; src/lowhp.js, read in src/battle.js)
+//   ?admin&pet=hawk            every admin run takes that pet (cat | dog | hawk | tortoise | capybara | none; src/pets.js)
 const PARAMS = new URLSearchParams(location.search);
 export const ADMIN = PARAMS.has('admin');
 export const ADMIN_ZONE = ADMIN ? PARAMS.get('zone') : null;
 export const ADMIN_BATTLE = ADMIN ? Math.max(1, parseInt(PARAMS.get('battle') || '1', 10) || 1) : 1;
 export const ADMIN_SHINY = ADMIN && PARAMS.has('shiny') ? PARAMS.get('shiny') || 'any' : null;
 export const ADMIN_DEATH = ADMIN && ['shatter', 'dissolve'].includes(PARAMS.get('death')) ? PARAMS.get('death') : null;
+export const ADMIN_PET = ADMIN && PARAMS.has('pet') ? (PETS.some((p) => p.id === PARAMS.get('pet')) ? PARAMS.get('pet') : 'none') : null;
 
 export const WEAPONS = [
   { id: 'sword', icon: 'sword', name: 'Sword', desc: 'Balanced and quick.', ready: true },
@@ -46,8 +49,8 @@ localize(ZONES, 'zone');
 for (const w of WEAPONS) Object.defineProperty(w, 'sig', { get: () => sigLine(w.id), enumerable: false, configurable: true });
 
 const DEFAULT = {
-  unlocked: { weapons: ['sword'] },
-  equipped: { weapon: 'sword' }, // the weapon picked last: preselected on the next NEW RUN
+  unlocked: { weapons: ['sword'], pets: [] }, // PETS: unlocked when their zone's boss is first beaten (unlockPet)
+  equipped: { weapon: 'sword', pet: null }, // the weapon (and PET) picked last: preselected on the next NEW RUN
   cleared: [],
   best: {},
   wins: 0,
@@ -59,16 +62,22 @@ const ADMIN_KEY = 'rr-admin-gear-v1'; // admin's own weapon pick
 export function loadSave() {
   if (ADMIN) {
     const s = structuredClone(DEFAULT);
-    s.unlocked = { weapons: WEAPONS.map((w) => w.id) };
+    s.unlocked = { weapons: WEAPONS.map((w) => w.id), pets: PETS.map((p) => p.id) };
     s.cleared = ZONES.map((z) => z.id);
     // admin keeps its own weapon choice (never the real save)
-    try { s.equipped.weapon = JSON.parse(localStorage.getItem(ADMIN_KEY))?.weapon || 'sword'; } catch {}
+    try { const g = JSON.parse(localStorage.getItem(ADMIN_KEY)); s.equipped.weapon = g?.weapon || 'sword'; s.equipped.pet = g?.pet || null; } catch {}
     return s;
   }
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
     // saves from before the collection also carry armour / charm fields: they are simply ignored
-    if (s && s.unlocked) return { ...structuredClone(DEFAULT), ...s, unlocked: { weapons: s.unlocked.weapons || ['sword'] } };
+    if (s && s.unlocked) {
+      const out = { ...structuredClone(DEFAULT), ...s, unlocked: { weapons: s.unlocked.weapons || ['sword'], pets: s.unlocked.pets || [] } };
+      out.equipped = { ...structuredClone(DEFAULT.equipped), ...s.equipped };
+      // PETS: a save from before pets already has the pets of every zone it has beaten (no toast for those)
+      for (const p of PETS) if (!out.unlocked.pets.includes(p.id) && out.cleared.includes(p.zone)) out.unlocked.pets.push(p.id);
+      return out;
+    }
   } catch {}
   return structuredClone(DEFAULT);
 }
@@ -84,6 +93,14 @@ export function unlockWeapon(save, id) {
   if (list.includes(id)) return null;
   list.push(id);
   return WEAPONS.find((x) => x.id === id);
+}
+
+/** PETS: `zoneId`'s boss is beaten: unlocks that zone's pet; returns it when it's new */
+export function unlockPet(save, zoneId) {
+  const p = PETS.find((x) => x.zone === zoneId);
+  if (!p || save.unlocked.pets.includes(p.id)) return null;
+  save.unlocked.pets.push(p.id);
+  return p;
 }
 
 /** the furthest zone a run has reached (every run starts in the Plains): { zone, cleared } or null */

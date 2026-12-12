@@ -9,7 +9,8 @@ import { FX } from './fx.js';
 import { addFace } from './battle-enemies.js';
 import { UPGRADES, baseStats } from './battle-upgrades.js';
 import { isBlockItem, RELICS, RELIC_TAGS, relicIcon, relicTags, FORGE, FORGE_UPS, NOT_SOLD, UP_PRICE, CHEST_PRICE, CHEST_ODDS, chestDesc, MOVE_PRICE, MOVE_RARITY, RELIC_PRICE, RELIC_CHANCE, JEWEL, POTION_PRICE, POTION_BATTLES, POTION_CHANCE, PREMIUM_FROM, PREMIUM_MULT, merchIcon, shopFx, holoFx } from './shop-catalog.js';
-import { WEAPONS, ZONES, loadSave, saveSave, unlockWeapon, bestProgress, ADMIN, ADMIN_ZONE, ADMIN_BATTLE, ADMIN_SHINY, ADMIN_DEATH } from './meta.js';
+import { WEAPONS, ZONES, loadSave, saveSave, unlockWeapon, unlockPet, bestProgress, ADMIN, ADMIN_ZONE, ADMIN_BATTLE, ADMIN_SHINY, ADMIN_DEATH, ADMIN_PET } from './meta.js';
+import { PETS, PET_TREATS, TREAT_PRICE, PetRig, petDef, petName, petLines, petIcon, petStats, treatView } from './pets.js'; // PETS
 import { ensureMeta, isOpen, checkUnlocks, markSeen, itemInfo } from './unlocks.js';
 import { openCollection } from './collection.js';
 import { initAudio, playMusic, playJingle, playSfx, stopSfx } from './audio.js';
@@ -119,6 +120,9 @@ function runTasks(dt) {
   }
   tasks = keep.concat(tasks);
 }
+
+// PETS: this run's companion in the world (src/pets.js); the game logic is under "PETS" further down
+const pet = new PetRig(scene, camera, { tween, wait });
 
 // ---------------------------------------------------------------------------
 // Hero adapter (works with the old ball and the new human hero)
@@ -850,6 +854,7 @@ async function strike(e, { damage, dodge = 1, block = 1, parry = true, thorns = 
     if (pressed) rate('miss', HERO_HOME, 3);
     else { breakStreak(); if (missWhy?.late) lateCheck(missWhy.late, HERO_HOME, 3.4); }
     missWhy = null;
+    if (petShell()) return 'block'; // PETS: Tank's Shell takes the first hit(s) of the battle
     if (S.sap && !state.sapUsed) {
       // Sap Shield: the first hit each battle is soaked up
       state.sapUsed = true;
@@ -2684,6 +2689,7 @@ async function playerTurn(first) {
     await heroMove();
   }
   state.hasteNow = state.hasteTurn = false;
+  if (state.hp > 0 && realAlive().length) await petTurn(); // PETS: once per player turn (a Haste double turn too)
   supportTick(); // SUPPORT: buffs count down at the end of his turn
 }
 /** one move: the menu, then the move */
@@ -2692,6 +2698,7 @@ async function heroMove() {
   if (!cmd) return; // nothing left to fight
   state.moveSeq = (state.moveSeq || 0) + 1; // ENEMY PASSIVES: Spiky pricks once per move
   target = coverRedirect(cmd, target); // ENEMY PASSIVES: a step-up defender takes the blow
+  state.petTarget = target || null; // PETS: the pet goes for the monster he went for
   state.epMove = cmd.cost() > 0; // Old Hourglass relic: a PERFECT in this move refunds 1 EP
   if (cmd.id === 'sig') await doSignature(target); // SIGNATURE
   else if (cmd.id === 'slash') await doSlash(target);
@@ -3223,6 +3230,7 @@ async function enemyTurn(e) {
         e.charging = atk;
         hint(`${ico('warn')} ${t('charging', { enemy: tx(e.name), move: atk.name ? tx(atk.name) : t('bigMove') })}`);
         await wait(0.6);
+        if (state.pet === 'dog') await petBark(); // PETS: Bruno warns about the big one
       } else if (atk) {
         await atk.run(e.ctx);
       }
@@ -3239,6 +3247,122 @@ async function enemyTurn(e) {
   e.busy = false;
   heroFace(null);
   await wait(0.3);
+}
+
+// ---------------------------------------------------------------------------
+// PETS (src/pets.js; numbers in PET_TUNE). After Miro's move, once per player turn, his pet attacks: the monster he
+// just went for, or the nearest one it can reach when that one has fallen (Talon reaches flyers too). Its blows
+// pierce armour and carry a label, and run with no rating / move of his on the books, so none of the hero's own
+// hooks (signature meter, spotlight crits, streaks, shiny checks, Frozen Edge, ice breakers) see them.
+//   Mango  Luck: + crit chance (recomputeStats)        Bruno  Gold: digs up coins after a win (petDig), barks
+//   Talon  Hunter: finishes a monster under huntHp       Tank   Shell: the first hit of every battle (strike)
+//   Coco   Calm: heals every calmEvery turns, once per battle washes off poison / burn / slow
+// PET TREATS bought in the shop (state.petLv) change those numbers: petStats() in src/pets.js has them all; Frenzy
+// gives the pet a chance of a second attack in the same turn (petTurn).
+// ---------------------------------------------------------------------------
+const petReach = (e) => e.alive && !e.decoy && !e.burrowed && !e.entering && (pet.def?.flies || !e.high);
+/** who the pet goes for: { e, hunt } or null (nothing it can reach) */
+function petPick() {
+  if (state.pet === 'hawk') { // Talon's Hunter: the weakest monster under huntHp, never a boss
+    const hunt = petStats(state.pet, state.petLv).hunt;
+    const prey = alive().filter((e) => petReach(e) && !e.boss && e.hp < hunt).sort((a, b) => a.hp - b.hp)[0];
+    if (prey) return { e: prey, hunt: true };
+  }
+  const last = state.petTarget;
+  if (last && petReach(last)) return { e: last, hunt: false };
+  const p = pet.root.position;
+  const near = targetable().filter(petReach).sort((a, b) => a.root.position.distanceTo(p) - b.root.position.distanceTo(p))[0];
+  return near ? { e: near, hunt: false } : null;
+}
+/** the pet's blow lands: pierces armour, labelled (no hero hooks), with his rating / move set aside meanwhile */
+function petHit(e, hunt) {
+  if (!e.alive) return;
+  let dmg = petStats(state.pet, state.petLv).dmg; // Sharper Teeth on top
+  if (hunt) {
+    dmg = Math.max(1, Math.ceil(e.hp));
+    e.iced = false; // (talons go through ice)
+    fx.damageNumber(e.root.position, e.height + 1.0, t('pet.hunt'), 'rating perfect');
+  }
+  const keep = [state.lastRating, state.curMove];
+  state.lastRating = null;
+  state.curMove = 'pet';
+  damageEnemy(e, dmg, { label: `${ico('feet')}${dmg}`, pierce: true });
+  [state.lastRating, state.curMove] = keep;
+}
+async function petTurn() {
+  if (!pet.def || state.mode !== 'battle') return;
+  state.petTurns = (state.petTurns || 0) + 1;
+  const strike = async (pick) => {
+    const e = pick.e;
+    const point = pet.def.flies ? aimPoint(e) : e.root.position.clone();
+    await pet.attack(e, point, { onHit: () => petHit(e, pick.hunt), sfx: (n) => playSfx(n) });
+  };
+  const pick = petPick();
+  if (pick) {
+    await strike(pick);
+    // Frenzy (treat): now and then a second full attack, on the same monster or, if it fell, the nearest one
+    if (Math.random() < petStats(state.pet, state.petLv).twice && state.hp > 0 && state.mode === 'battle' && realAlive().length) {
+      const again = petReach(pick.e) && !pick.hunt ? { e: pick.e, hunt: false } : petPick();
+      if (again) {
+        fx.damageNumber(pet.root.position, 1.9, t('pet.frenzy'), 'rating good');
+        await strike(again);
+      }
+    }
+  }
+  if (state.pet === 'capybara' && state.hp > 0) await petCalm();
+}
+/** Coco's Calm: a little heal every calmEvery turns; once per battle poison, burn and slow are washed off
+ *  (her Hot Spring treat: a bigger heal, every turn, then a wash every cleanseEvery turns) */
+async function petCalm() {
+  const S = petStats('capybara', state.petLv);
+  const bad = state.heroPoison > 0 || state.heroBurn > 0 || state.heroSlow > 0;
+  const cleanse = bad && (S.cleanseEvery ? !(state.petCalmAt > 0) || state.petTurns - state.petCalmAt >= S.cleanseEvery : !state.petCalmUsed);
+  const heal = state.petTurns % S.calmEvery === 0 && state.hp < state.stats.maxHp;
+  if (!cleanse && !heal) return;
+  pet.act(); // the heal glow
+  await wait(0.25);
+  if (cleanse) {
+    state.petCalmUsed = true;
+    state.petCalmAt = state.petTurns;
+    state.heroPoison = state.heroBurn = state.heroSlow = 0;
+    fx.damageNumber(HERO_HOME, 3.6, `${ico('heal')}${t('pet.calm')}`, 'rating good');
+    if (!heal) playSfx('heal');
+  }
+  if (heal) healHero(S.calmHeal);
+  updateHud();
+  await wait(0.3);
+}
+/** Tank's Shell (strike, on a hit): true when he takes this one (the first hit of the battle; more with Thick Shell) */
+function petShell() {
+  if (state.pet !== 'tortoise' || (state.petBlocks || 0) >= petStats('tortoise', state.petLv).blocks || state.mode !== 'battle') return false;
+  state.petBlocks = (state.petBlocks || 0) + 1;
+  pet.shell();
+  fx.damageNumber(HERO_HOME, 3, `${ico('guard')}${t('pet.block', { pet: petName('tortoise') })}`, 'rating good');
+  playSfx('thud');
+  playSfx('clang');
+  return true;
+}
+/** Bruno's bark: a monster has just started winding up a charged attack */
+async function petBark() {
+  if (!pet.def) return;
+  pet.bark();
+  playSfx('alert');
+  fx.damageNumber(pet.root.position, 1.9, t('pet.woof'), 'rating good');
+  hint(`${ico('warn')} ${t('pet.bark', { pet: petName('dog') })}`);
+  await wait(0.5);
+}
+/** Bruno's Gold: after every won battle he digs up a few coins (Truffle Nose: more) */
+async function petDig() {
+  if (state.pet !== 'dog' || !pet.def) return;
+  const [lo, hi] = petStats('dog', state.petLv).dig;
+  const n = lo + Math.floor(Math.random() * (hi - lo + 1));
+  state.gold = (state.gold || 0) + n;
+  pet.act(); // digging
+  await wait(0.35);
+  fx.damageNumber(pet.root.position, 1.7, `${ico('coin')}+${n}`, 'gold');
+  for (let i = 0; i < n; i++) playSfx('coin', { step: i });
+  updateHud();
+  await wait(0.4);
 }
 
 // ---------------------------------------------------------------------------
@@ -3658,6 +3782,11 @@ function setupBattle(n) {
   state.fightKills = 0;
   state.fightShiny = 0;
   state.sapUsed = false;
+  state.petBlocks = 0; // PETS: Tank's Shell, Coco's cleanse and turn count start over
+  state.petCalmUsed = false;
+  state.petCalmAt = 0;
+  state.petTurns = 0;
+  state.petTarget = null;
   state.gloveCrit = false;
   state.heartGain = 0;
   state.heroBurn = 0;
@@ -3692,6 +3821,7 @@ async function walkOn(zone, withEnemies = false) {
   tr.start();
   state.heroFacing = HERO_HOME.clone().add(new THREE.Vector3(0, 0, -20));
   state.heroMove = 0.5; // a walk (not a run) on the spot while the land comes towards the camera
+  state.landWalk = true; // PETS: the pet hops along beside him
   // the monsters of the next fight are already out there: far up the road, off to the right side, they
   // come out onto the road and ride the land in, standing in their places as the walk ends.
   // Burrowers and bosses keep their own entrance (rising / dropping in) once the walk is over.
@@ -3731,6 +3861,7 @@ async function walkOn(zone, withEnemies = false) {
   daytimeWalk(null); // ...and blink in again around the new spot
   for (const r of riders) { r.e.root.position.copy(r.e.home); r.e.entering = false; r.e._rideRel = null; }
   state.heroMove = 0;
+  state.landWalk = false;
   state.heroFacing = null;
   if (later.length) await Promise.all(later.map((e, i) => enemyEntrance(e, i * 0.22)));
 }
@@ -3932,6 +4063,7 @@ function saveRun() {
       sellerAfter: state.sellerAfter, encounter: state.encounter, relics: state.relics, eliteBattle: state.eliteBattle, phoenixUsed: state.phoenixUsed,
       forge: state.forge, extra: state.extra, healBuys: state.healBuys, zoneHeal: state.zoneHeal, potions: state.potions, // stats are rebuilt from these (recomputeStats)
       post: state.post || null, // the pay / road / shop / event screen after a win, so CONTINUE lands right there
+      pet: state.pet || null, petLv: state.petLv || {}, // PETS (+ the treats bought)
     }));
   } catch {}
 }
@@ -3957,6 +4089,7 @@ function recomputeStats() {
   for (const u of UPGRADES) for (let i = 0; i < upLevel(u.id); i++) u.apply(s, scratch);
   for (const id of state.relics || []) RELICS[id]?.apply?.(s, scratch);
   for (const [id, f] of Object.entries(FORGE)) for (let i = 0; i < (state.forge?.[id] || 0); i++) f.apply(s);
+  if (state.pet === 'cat') s.crit += petStats('cat', state.petLv).crit; // PETS: Mango's Luck (+ Lucky Bell)
   if (s.halfHp) s.maxHp = Math.ceil(s.maxHp / 2); // Glass Fang relic
   s.maxHp = Math.max(8, s.maxHp + (state.extra?.maxHp || 0));
   state.stats = s;
@@ -4002,12 +4135,17 @@ async function run(zone, resume = null) {
       weapon: resume.weapon, levels: resume.levels || {}, moves: new Set((resume.moves || []).map((id) => (resume.weapon === 'bow' && BOW_OLD_MOVES[id]) || id)),
       gold: resume.gold, sellerAfter: resume.sellerAfter, relics: (resume.relics || []).filter((id) => RELICS[id]), eliteBattle: resume.eliteBattle || 0, phoenixUsed: !!resume.phoenixUsed, hp: resume.hp, ep: resume.ep, kills: resume.kills, wins: resume.wins,
       forge: resume.forge || {}, extra: resume.extra || { maxHp: 0 }, healBuys: resume.healBuys || 0, zoneHeal: resume.zoneHeal ?? -1, potions: resume.potions || {},
+      pet: petDef(resume.pet) ? resume.pet : null, petLv: resume.petLv || {}, // PETS (+ the treats bought)
     });
     recomputeStats();
     // a save from before stats were rebuilt: keep the max HP that events had changed
     if (!resume.extra && resume.stats?.maxHp) { state.extra.maxHp = resume.stats.maxHp - state.stats.maxHp; state.hp = resume.hp; recomputeStats(); }
   } else {
     state.weapon = save.equipped.weapon; // picked on the NEW RUN screen
+    // PETS: picked there too (admin: ?admin&pet=<id> forces one, pet=none none)
+    const petId = ADMIN_PET ?? save.equipped.pet;
+    state.pet = petDef(petId) && save.unlocked.pets.includes(petId) ? petId : null;
+    state.petLv = {}; // its treats, bought in the shop (src/pets.js PET_TREATS)
     state.levels = {};
     state.forge = {};
     state.extra = { maxHp: 0 };
@@ -4031,6 +4169,7 @@ async function run(zone, resume = null) {
   hero.noLeft = false; // the camera can orbit: every side of him may show
   hero.noFront = true; // ...except his front: in battle the side drawing is used instead
   hero.setWeapon && hero.setWeapon(state.weapon);
+  pet.set(state.pet); // PETS
   renderRelics();
   state.stance = false;
   state.kStance = false; // KATANA
@@ -4116,6 +4255,7 @@ async function run(zone, resume = null) {
     saveSave(save);
     hero.celebrate(1.8);
     playJingle('victory');
+    await petDig(); // PETS: Bruno's Gold
     if (n === total) {
       toast(t('toast.clear'));
       await wait(1.6);
@@ -4259,10 +4399,12 @@ function zoneCleared(zone) {
   const next = ZONES.find((z) => z.requires === zone.id);
   if (!next) save.runsWon = (save.runsWon || 0) + 1; // the last boss is down: the whole journey is won
   const weapon = ZONE_REWARDS[zone.id] && unlockWeapon(save, ZONE_REWARDS[zone.id]);
+  const newPet = unlockPet(save, zone.id); // PETS: beating a zone's boss unlocks its pet (Plains: Mango)
   const items = newUnlocks(); // saves
   $('clear-stats').innerHTML = t('clear.stats', { zone: tx(zone.name), ko: t('ko', { n: state.kills }) });
   $('rewards').innerHTML =
     (weapon ? `<div class="reward">${ico(weapon.icon)}<span>${t('clear.unlocked', { item: weapon.name })}${weapon.ready === false ? t('soon') : ''}</span></div>` : '') +
+    (newPet ? `<div class="reward">${petIcon(newPet.id)}<span>${t('toast.newPet', { pet: petName(newPet.id) })}</span></div>` : '') +
     items.map((i) => `<div class="reward">${ico(i.icon)}<span>${t('toast.newItem', { item: i.name })}</span></div>`).join('') +
     (firstClear && next ? `<div class="reward">${ico(next.icon)}<span>${t('clear.found', { zone: next.name })}${next.soon && !getZone(next.id) ? t('soon') : ''}</span></div>` : '');
   // the run goes on into the next zone once its zone file exists (Snowpeak -> The Red Rift); else it is won here
@@ -4422,6 +4564,16 @@ function forgeOptions() {
   }
   return out;
 }
+/** PET TREATS (src/pets.js PET_TREATS): only with a pet along; leveled like the forge, run-only (state.petLv) */
+function treatOptions() {
+  if (!petDef(state.pet)) return [];
+  const out = [];
+  for (const [id, tr] of Object.entries(PET_TREATS)) {
+    const l = state.petLv?.[id] || 0;
+    if (l < tr.max) out.push({ k: 'pet', id, rar: tr.rarity, price: price(TREAT_PRICE.base + TREAT_PRICE.step * l) });
+  }
+  return out;
+}
 function takeWeighted(list) {
   let r = Math.random() * list.reduce((a, d) => a + RAR_WEIGHT[d.rar], 0);
   const i = list.findIndex((d) => (r -= RAR_WEIGHT[d.rar]) <= 0);
@@ -4455,7 +4607,8 @@ function premiumItem() {
   const d = epics[Math.floor(Math.random() * epics.length)];
   return d ? { ...d, price: Math.round(d.price * PREMIUM_MULT), premium: true } : null;
 }
-/** the 2 weapon-upgrade tickets under the cards (the forge: Damage, Crit, move upgrades; and new moves for the weapon) */
+/** the 2 weapon-upgrade tickets under the cards (the forge: Damage, Crit, move upgrades; and new moves for the weapon),
+ *  + with a pet along, a third one: one of its treats it can still take (treatOptions) */
 const SHOP_TICKETS = 2;
 function rollTickets() {
   const forge = [...forgeOptions(), ...lockedMoves().map((m) => ({ k: 'move', id: m.id, rar: MOVE_RARITY, price: price(MOVE_PRICE) }))], out = [];
@@ -4463,6 +4616,8 @@ function rollTickets() {
   const sup = SUPPORT.filter((m) => !state.moves.has(m.id));
   if (sup.length && Math.random() < SUPPORT_TICKET) forge.push({ k: 'move', id: sup[Math.floor(Math.random() * sup.length)].id, rar: MOVE_RARITY, price: price(MOVE_PRICE) });
   while (out.length < SHOP_TICKETS && forge.length) out.push({ ...takeWeighted(forge), ticket: true });
+  const treats = treatOptions(); // PETS
+  if (treats.length) out.push({ ...treats[Math.floor(Math.random() * treats.length)], ticket: true });
   return out;
 }
 /** the chest's rarity, rolled when the shop opens: mostly common early, better later in the run and in later zones */
@@ -4495,6 +4650,7 @@ function itemViewRaw(d) {
     return { icon: u.icon, name: `${(u.needs && moveById(u.needs)?.name) || weapon}: ${u.name}`, desc: u.desc(l), rar: u.rarity, lvl: l + 1 };
   }
   if (d.k === 'move') { const m = moveById(d.id); return m && { icon: m.icon, name: m.name, desc: `${t('choice.newMove')} · ${m.desc()}`, rar: MOVE_RARITY }; }
+  if (d.k === 'pet') return treatView(state.pet, d.id, (state.petLv?.[d.id] || 0) + 1); // PETS: a treat
   if (d.k === 'heal') return { icon: 'heart', name: t('shop.heal'), desc: t('shop.heal.d'), rar: 'common' };
   if (d.k === 'potion') return potionView(d.id, t('potion.lasts', { n: POTION_BATTLES }));
   if (d.k === 'relic') return RELICS[d.id] ? relicView(d.id) : null;
@@ -4512,6 +4668,7 @@ function giveItem(d) {
   if (d.k === 'up' || (d.k === 'forge' && !FORGE[d.id])) gainUpgrade(upById(d.id));
   else if (d.k === 'forge') { state.forge[d.id] = (state.forge[d.id] || 0) + 1; recomputeStats(); }
   else if (d.k === 'move') state.moves.add(d.id);
+  else if (d.k === 'pet') { state.petLv = { ...state.petLv, [d.id]: (state.petLv?.[d.id] || 0) + 1 }; recomputeStats(); } // PETS
   else if (d.k === 'heal') healHero(Math.ceil(state.stats.maxHp * 0.25));
   else if (d.k === 'potion') drinkPotion(d.id);
   else if (d.k === 'relic') addRelic(d.id);
@@ -4712,6 +4869,7 @@ async function visitSeller(saved = null) {
       const weapon = WEAPONS.find((w) => w.id === state.weapon)?.name || '';
       for (const [id, l] of Object.entries(state.forge || {})) if (l > 0 && FORGE[id]) extras.push({ icon: FORGE[id].icon, lvl: l, name: `${weapon}: ${t('forge.' + id)}`, desc: t('forge.' + id + '.d'), rar: FORGE[id].rarity });
       for (const id of FORGE_UPS) { const l = state.levels[id] || 0, u = upById(id); if (l > 0 && u) extras.push({ icon: u.icon, lvl: l, name: u.name, desc: u.desc(l - 1), rar: u.rarity }); }
+      for (const id of Object.keys(PET_TREATS)) { const l = state.petLv?.[id] || 0, v = l > 0 && treatView(state.pet, id, l, true); if (v) extras.push(v); } // PETS
       for (const m of allMoves()) if (state.moves.has(m.id) && !(START_MOVES[state.weapon] || START_MOVES.sword).includes(m.id)) extras.push({ icon: m.icon, name: m.name, desc: m.desc(), rar: MOVE_RARITY });
       for (const id of state.relics || []) extras.push(relicView(id));
       for (const [id, n] of Object.entries(state.potions || {})) { const v = potionView(id, potionLeft(n)); if (v) extras.push({ ...v, left: n }); }
@@ -4729,13 +4887,13 @@ async function visitSeller(saved = null) {
         const cost = itemPrice(d);
         const cls = `${i === sel ? ' sel' : ''}${d.sold ? ' sold' : state.gold < cost ? ' poor' : ''}${d.k === 'chest' || d.chestSlot ? ' chest' : ''}${d.k === 'chest' ? ' chesttile' : ''}${d.ticket ? ' ticket' : ''}${d.premium ? ' premium' : ''}${HOLO.includes(v.rar) ? ' r-' + v.rar : ''}`; // rare+ items (chests too) get a holographic shine
         // coupons (weapon upgrades): a plain half-width card with the price on top like the others; details in the tooltip
-        return `<div class="shop-slot${cls}"><button class="shop-item" data-i="${i}">${d.ticket ? `<i class="pi pi-w-${state.weapon || 'sword'} tk-wpn"></i>` : ''}${d.ticket && v.badge ? `<span class="tk-scroll">${ico(v.icon)}<i class="pi pi-${v.badge} mbadge"></i></span>` : ico(v.icon)}${v.badge && !d.ticket ? `<i class="pi pi-${v.badge} mbadge"></i>` : ''}<span class="price">${ico('coin')}${cost}</span>${HOLO.includes(v.rar) && !d.sold ? holoFx(i) : ''}</button>${d.sold ? '' : shopFx(v.icon, d.k === 'chest' ? d.rar : '', i)}`
+        return `<div class="shop-slot${cls}"><button class="shop-item" data-i="${i}">${d.ticket ? (d.k === 'pet' ? petIcon(state.pet, false, 'tk-pet') : `<i class="pi pi-w-${state.weapon || 'sword'} tk-wpn"></i>`) : ''}${d.ticket && v.badge ? `<span class="tk-scroll">${ico(v.icon)}<i class="pi pi-${v.badge} mbadge"></i></span>` : ico(v.icon)}${v.badge && !d.ticket ? `<i class="pi pi-${v.badge} mbadge"></i>` : ''}<span class="price">${ico('coin')}${cost}</span>${HOLO.includes(v.rar) && !d.sold ? holoFx(i) : ''}</button>${d.sold ? '' : shopFx(v.icon, d.k === 'chest' ? d.rar : '', i)}`
           + (i === sel ? `<button class="shop-buy" data-buy="${i}">${t('shop.buy')}</button>` : '') + '</div>';
       }).map((html, i, all) => {
         // the coupons go together, side by side, under the first card
         const tk = shop.items.map((d, j) => (d.ticket ? j : -1)).filter((j) => j >= 0);
         if (!tk.includes(i)) return html;
-        return i === tk[0] ? `<div class="shop-coupons">${tk.map((j) => all[j]).join('')}</div>` : '';
+        return i === tk[0] ? `<div class="shop-coupons${tk.length > 2 ? ' wide' : ''}">${tk.map((j) => all[j]).join('')}</div>` : '';
       }).join('');
       const rp = rerollPrice(shop.rerolls);
       $('shop-reroll').classList.toggle('poor', state.gold < rp);
@@ -5298,18 +5456,66 @@ function showEnemyInfo(e) {
   setTargets(e);
   camGoal = enemyCam(e);
 }
+/** PETS: tap the pet on your turn: close-up + its attack and ability, in the monster panel's look */
+function petCam() {
+  const c = pet.root.position.clone();
+  const fly = Math.max(0, pet.body.position.y - 0.3); // Talon hovers above his spot
+  const side = isLandscape() ? 1.1 : 0, up = isLandscape() ? 0 : -0.5;
+  const look = c.clone().add(new THREE.Vector3(side, fly + up + 0.4, 0));
+  return { pos: look.clone().add(new THREE.Vector3(0.5, 1.6, 4.6)), look };
+}
+function showPetInfo() {
+  if (!pet.def) return;
+  const L = petLines(state.pet, state.petLv); // its numbers with the treats bought
+  const box = $('runinfo-box');
+  $('runinfo-zone').textContent = '';
+  const items = [['feet', t('pet.info.atk'), L.attack], [pet.def.icon, t('pet.info.ab'), L.ability]];
+  // the treats bought for it (x[3]: the level)
+  for (const id of Object.keys(PET_TREATS)) {
+    const l = state.petLv?.[id] || 0, v = l > 0 && treatView(state.pet, id, l, true);
+    if (v) items.push([v.icon, v.name, v.desc, l]);
+  }
+  box.innerHTML = `<div class="ehead"><div class="ename">${petIcon(state.pet)}${petName(state.pet)}</div></div>
+    <div class="row">${items.map((x, i) => `<button class="slot" data-i="${i}">${ico(x[0])}${x[3] > 1 ? `<b>${x[3]}</b>` : ''}</button>`).join('')}</div>
+    <div class="desc" id="runinfo-desc"></div>`;
+  const desc = $('runinfo-desc');
+  const show = (x) => { desc.innerHTML = `${ico(x[0])}<div class="txt"><div class="nm">${x[1]}${x[3] ? ` · ${t('shop.lv', { n: x[3] })}` : ''}</div><div class="ds">${x[2]}</div></div>`; };
+  box.querySelectorAll('.slot').forEach((b) => {
+    const x = items[+b.dataset.i];
+    b.onmouseenter = b.onfocus = () => { box.querySelectorAll('.slot.sel').forEach((y) => y.classList.remove('sel')); b.classList.add('sel'); show(x); };
+    b.onclick = (ev) => { ev.stopPropagation(); b.onfocus(); };
+  });
+  show(items[0]);
+  box.querySelector('.slot').classList.add('sel');
+  box.onclick = (ev) => ev.stopPropagation();
+  $('runinfo').classList.add('show', 'enemy');
+  $('cmd-panel').classList.remove('show');
+  setTargets(null);
+  camGoal = petCam();
+}
 function showRunInfo() {
   // every item is a button: hover / arrow-key focus shows its name + one line in the strip at the bottom
   const items = [];
-  const slot = (icon, name, desc, lvl = 0) => {
-    items.push({ icon, name, desc, lvl });
-    return `<button class="slot" data-i="${items.length - 1}">${ico(icon)}${lvl > 1 ? `<b>${lvl}</b>` : ''}</button>`;
+  // (pic: other markup than a pixel icon, e.g. the pet's picture)
+  const slot = (icon, name, desc, lvl = 0, pic = null) => {
+    items.push({ icon, name, desc, lvl, pic });
+    return `<button class="slot" data-i="${items.length - 1}">${pic || ico(icon)}${lvl > 1 ? `<b>${lvl}</b>` : ''}</button>`;
   };
   const sec = (key, list) => `<div><h4>${t(key)}</h4><div class="row">${list.length ? list.join('') : `<span class="none">${t('info.none')}</span>`}</div></div>`;
   const w = WEAPONS.find((x) => x.id === state.weapon);
   const gear = w ? [slot(w.icon, w.name, `${w.desc} · ${w.sig}`)] : []; // SIGNATURE: spelled out in the run info
   // forge levels bought in the shop sit with the weapon
   for (const [id, f] of Object.entries(FORGE)) if (state.forge?.[id]) gear.push(slot(f.icon, `${w?.name || ''}: ${t('forge.' + id)}`, t('forge.' + id + '.d'), state.forge[id]));
+  // PETS: this run's pet sits with the weapon
+  if (petDef(state.pet)) {
+    const L = petLines(state.pet, state.petLv);
+    gear.push(slot(null, petName(state.pet), `${L.attack} ${L.ability}`, 0, petIcon(state.pet)));
+    // ...and the treats bought for it
+    for (const id of Object.keys(PET_TREATS)) {
+      const l = state.petLv?.[id] || 0, v = l > 0 && treatView(state.pet, id, l, true);
+      if (v) gear.push(slot(v.icon, v.name, v.desc, l));
+    }
+  }
   const moves = allMoves().filter((m) => state.moves.has(m.id)).map((m) => slot(m.icon, m.name, m.desc()));
   const ups = Object.entries(state.levels).filter(([id, l]) => l > 0 && UPGRADES.some((u) => u.id === id))
     .map(([id, l]) => { const u = UPGRADES.find((x) => x.id === id); return slot(u.icon, u.name, u.desc(l - 1), l); });
@@ -5317,14 +5523,14 @@ function showRunInfo() {
   const box = $('runinfo-box');
   const z = state.zone;
   $('runinfo-zone').textContent = z ? t('hud.where', { zone: tx(z.name).toUpperCase(), n: state.battle > z.battles ? t('hud.boss') : state.battle }) : '';
-  box.innerHTML = `<div class="pair">${sec('info.gear', gear)}${sec('info.moves', moves)}</div>
+  box.innerHTML = `<div class="pair">${sec(petDef(state.pet) ? 'info.gearPet' : 'info.gear', gear)}${sec('info.moves', moves)}</div>
     <div class="pair">${sec('info.ups', ups)}${sec('info.relics', relics)}</div>
     <div class="desc" id="runinfo-desc"></div>
     <button class="back" id="runinfo-back">${ico('back')}</button>`;
   const desc = $('runinfo-desc');
   const show = (it) => {
     const plain = String(it?.desc ?? '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim(); // icons never inside the text
-    desc.innerHTML = it ? `${ico(it.icon)}<div class="txt"><div class="nm">${it.name}${it.lvl > 1 ? ` · Lv ${it.lvl}` : ''}</div><div class="ds">${plain}</div></div>` : '';
+    desc.innerHTML = it ? `${it.pic || ico(it.icon)}<div class="txt"><div class="nm">${it.name}${it.lvl > 1 ? ` · Lv ${it.lvl}` : ''}</div><div class="ds">${plain}</div></div>` : '';
   };
   box.querySelectorAll('.slot').forEach((b) => {
     const it = items[+b.dataset.i];
@@ -5359,6 +5565,11 @@ function heroAt(cx, cy) {
   const [x, y] = tapToScreen(hero.root.position.clone().setY(1.1));
   return Math.abs(cx - x) < 48 && Math.abs(cy - y) < 70;
 }
+function petAt(cx, cy) { // PETS: a small box round the pet (Talon's up in the air)
+  if (!pet.def || !pet.root.visible) return false;
+  const [x, y] = tapToScreen(pet.root.position.clone().setY(pet.body.position.y + 0.5));
+  return Math.abs(cx - x) < 40 && Math.abs(cy - y) < 40;
+}
 function enemyAt(cx, cy, list = alive()) {
   let best = null, bestD = Infinity;
   for (const e of list) {
@@ -5378,6 +5589,7 @@ function enemyAt(cx, cy, list = alive()) {
 // a tap outside the panel: on another monster (or Miro) switches to it, anywhere else closes it
 $('runinfo').addEventListener('click', (ev) => {
   playSfx('menu');
+  if (petAt(ev.clientX, ev.clientY)) return showPetInfo();
   const e = enemyAt(ev.clientX, ev.clientY);
   if (e) return showEnemyInfo(e);
   if (heroAt(ev.clientX, ev.clientY) && $('runinfo').classList.contains('enemy')) return showRunInfo();
@@ -5400,6 +5612,7 @@ renderer.domElement.addEventListener('click', (ev) => {
     return;
   }
   if (!cmdMain) return;
+  if (petAt(ev.clientX, ev.clientY)) { playSfx('menu'); showPetInfo(); return; } // PETS: before Miro, it stands in front of him
   if (heroAt(ev.clientX, ev.clientY)) { playSfx('menu'); showRunInfo(); return; }
   const best = enemyAt(ev.clientX, ev.clientY);
   if (best) { playSfx('menu'); showEnemyInfo(best); }
@@ -5510,7 +5723,32 @@ function renderZones() {
       renderZones();
     };
   });
+  renderPetPicker();
   $('run-best').innerHTML = bestText();
+}
+/** PETS: the pet row (No pet + every pet; locked ones show where they are met), its two lines under it */
+function renderPetPicker() {
+  const has = (id) => save.unlocked.pets.includes(id);
+  if (save.equipped.pet && !has(save.equipped.pet)) save.equipped.pet = null;
+  const eq = save.equipped.pet || null;
+  const none = `<button class="run-wpn run-pet${eq ? '' : ' on'}" data-id="">${ico('nocharm')}<span class="wn">${t('pet.none')}</span></button>`;
+  $('run-pets').innerHTML = none + PETS.map((p) => (has(p.id)
+    ? `<button class="run-wpn run-pet${p.id === eq ? ' on' : ''}" data-id="${p.id}">${petIcon(p.id)}<span class="wn">${petName(p.id)}</span></button>`
+    : `<button class="run-wpn run-pet locked" data-id="${p.id}" data-locked="1">${petIcon(p.id, true)}<span class="wn">${ico('lock')}???</span>`
+      + `<span class="wd">${t('pet.unlock', { zone: tx(ZONES.find((z) => z.id === p.zone)?.name || p.zone) })}</span></button>`)).join('');
+  const L = eq && petLines(eq);
+  $('run-pet-sig').innerHTML = eq
+    ? `<span class="rs-d"><b>${petName(eq)}</b> · ${L.attack}</span><span class="rs-s">${ico(petDef(eq).icon)}<span>${L.ability}</span></span>`
+    : `<span class="rs-d">${t('pet.none.d')}</span>`;
+  $('run-pets').querySelectorAll('.run-pet').forEach((b) => {
+    b.onclick = () => {
+      if (b.dataset.locked) return;
+      playSfx('menu');
+      save.equipped.pet = b.dataset.id || null;
+      saveSave(save);
+      renderPetPicker();
+    };
+  });
 }
 /** how far the best run got, e.g. "Best: Snowpeak" (admin: nothing, everything counts as cleared there) */
 function bestText() {
@@ -5526,9 +5764,9 @@ $('run-go').onclick = () => {
 };
 
 function startNewRun() {
-  // one weapon: nothing to choose, go straight in
+  // one weapon and no pet met yet: nothing to choose, go straight in
   const weapons = runWeapons();
-  if (weapons.length <= 1) {
+  if (weapons.length <= 1 && !save.unlocked.pets.length) {
     save.equipped.weapon = weapons[0]?.id || 'sword';
     startRun(firstZone());
     return;
@@ -5819,6 +6057,17 @@ if (ADMIN) {
     // DISTANCE (bow runs only): move every monster to a distance, animated; and a free Leap Shot on your turn
     ...[0, 1, 2].map((d) => [`Dist ${d}`, () => { if (inBattle()) for (const e of alive()) if (hasDist(e) && e.dist !== d) setDist(e, d, d < e.dist ? 'step' : 'push'); }, () => distMode() && d <= distMax()]),
     ['Leap Shot', () => adminLeap(), () => state.weapon === 'bow'],
+    // PETS: the next pet in line (no pet → Mango → … → Coco → no pet), live, mid-fight
+    ['Next pet', () => {
+      const ids = [null, ...PETS.map((p) => p.id)];
+      state.pet = ids[(ids.indexOf(state.pet || null) + 1) % ids.length];
+      state.petBlocks = 0;
+      state.petLv = {}; // the treats were for the last one
+      pet.set(state.pet);
+      recomputeStats();
+      updateHud();
+      toast(state.pet ? `${petIcon(state.pet)} ${petName(state.pet)}` : t('pet.none'));
+    }],
   ];
   const only = []; // [button, shown()] for the weapon-only tools
   for (const [label, fn, shown] of tools) {
@@ -5938,6 +6187,19 @@ renderer.setAnimationLoop(() => {
   d = Math.atan2(Math.sin(d), Math.cos(d));
   hero.root.rotation.y += d * (1 - Math.exp(-12 * dt));
   hero.update(dt, state.heroMove);
+  pet.update(dt, HERO_HOME, !!state.landWalk, state.mode === 'battle' && hero.root.visible); // PETS
+  // PETS facing: waiting at its spot it looks at the monsters on screen (the art faces right), so a camera turned
+  // round mirrors it the way monsters mirror to face Miro; its attack does its own facing (pet.face)
+  if (pet.sp && !pet.busy && state.mode === 'battle') {
+    const live = alive();
+    if (live.length) {
+      let mx = 0;
+      for (const e of live) mx += _faceE.copy(e.root.position).project(camera).x;
+      const dx = (mx / live.length - _faceE.copy(pet.root.position).project(camera).x) * camera.aspect;
+      if (dx < -FACE_DEAD) pet.sp.flip = true;
+      else if (dx > FACE_DEAD) pet.sp.flip = false;
+    }
+  }
   if (seller) seller.update(dt);
 
   // FACING: every monster looks at the hero on screen. The art faces screen-left; one standing (or moving) to his
@@ -6066,6 +6328,7 @@ renderer.setAnimationLoop(() => {
 });
 
 // dev-only hook for quick testing in the console
-if (import.meta.env.DEV) window.__rr = { scene, hero, renderer, showEnemyInfo: (e) => showEnemyInfo(e), showRunInfo: () => showRunInfo(), house, state, alive, save, damageEnemy, visitSeller: () => visitSeller(), spawnEnemy, SLOTS, choosePath, mysteryEvent, showEvent, makeShiny, recomputeStats, pickEncounter, payDay: () => payDay(state.battle, state.zone),
+if (import.meta.env.DEV) window.__rr = { scene, hero, renderer, camYaw: (y) => { camYaw = y; camTouched = performance.now(); }, showEnemyInfo: (e) => showEnemyInfo(e), showRunInfo: () => showRunInfo(), house, state, alive, save, damageEnemy, visitSeller: () => visitSeller(), spawnEnemy, SLOTS, choosePath, mysteryEvent, showEvent, makeShiny, recomputeStats, pickEncounter, payDay: () => payDay(state.battle, state.zone),
   addRelic, relicPick: (ids) => relicPick(ids, false), setDist, rollAtk, rollPay: () => rollPay(state.battle, state.zone), healHero, killEnemy, breakStreak };
 if (import.meta.env.DEV) Object.assign(window.__rr, { spot, spotOn, camera }); // SPOTLIGHT: try it from the console
+if (import.meta.env.DEV) Object.assign(window.__rr, { pet, petTurn, petBark, petDig }); // PETS

@@ -24,7 +24,8 @@
     "rift": "node art/build-rift.mjs",
     "paintings": "node art/build-paintings.mjs",
     "favicon": "node art/build-favicon.mjs",
-    "rumble": "node art/build-rumble.mjs"
+    "rumble": "node art/build-rumble.mjs",
+    "pets": "node art/build-pets.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

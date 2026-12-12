@@ -414,7 +414,6 @@ const wolf = {
         await rootTo(ctx, wolfSpot(ctx, WOLF_REACH + 1.1), 0.2, ease.out, (k) => { e.body.position.z = lerp(-0.3, 0.35, k); });
         ctx.fx.burst(e.root.position, COL.dust, 5, 2);
         ctx.sfx('charge'); // a growl
-        ctx.hint("WAIT FOR IT… don't press early!"); // what to do, not the move's name
         sp.show('idle_0');
         await anim(ctx, ctx.rand(0.4, 0.85), (k) => {
           e.body.position.z = lerp(0.35, 0, ease.out(Math.min(1, k * 3)));

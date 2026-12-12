@@ -1,4 +1,4 @@
-// The collection (title screen): every weapon, relic, power-up and monster (the bestiary), and how far you've got.
+// The collection (title screen): every weapon, relic, power-up, monster (the bestiary) and pet, and how far you've got.
 //   discovered (met in a run) = full colour · unlocked but not met yet = dimmed · locked = dark silhouette + how to unlock
 // Tapping a tile shows it in the box under the grid (the shop tooltip's look).
 import { t, tx } from './i18n.js';
@@ -8,6 +8,7 @@ import { RELICS, NOT_SOLD, relicIcon, relicTags, merchIcon } from './shop-catalo
 import { isOpen, condText } from './unlocks.js';
 import { loadSpriteSheet } from './zones/sprite-enemy.js';
 import { bossPuppet } from './zones/boss-rig.js';
+import { PETS, PET_SHEET, petName, petLines } from './pets.js';
 
 // bestiary portraits: zone:id -> [sheet, sprite]; layered bosses show whole, assembled like in the game
 // (src/zones/boss-rig.js, keyed by the sheet); the sprite named here is only a fallback
@@ -20,7 +21,8 @@ const portraitOf = (zone, id) => PORTRAIT[`${zone}:${id}`] || [SHEET_OF[zone], i
 
 const $ = (id) => document.getElementById(id);
 const ico = (name) => `<i class="pi pi-${name}"></i>`;
-const TABS = [['weapons', 'sword'], ['relics', 'relic-keeper'], ['ups', 'j-hp'], ['monsters', 'skull']];
+const TABS = [['weapons', 'sword'], ['relics', 'relic-keeper'], ['ups', 'j-hp'], ['monsters', 'skull'], ['pets', 'feet']];
+const PORTRAIT_TABS = ['monsters', 'pets']; // tiles drawn from a sprite sheet (portrait)
 let tab = 'weapons', pick = -1;
 
 /** found = met in a run · open = in the pool, not met yet · locked */
@@ -47,6 +49,14 @@ function entries(save, zones) {
       chips: `<span class="rar-chip ${u.rarity}">${t('rarity.' + u.rarity).toUpperCase()}</span>`, lock: condText('up:' + u.id),
     }));
   }
+  // PETS (src/pets.js): met = unlocked (a run reached its zone)
+  if (tab === 'pets') {
+    return PETS.map((p) => {
+      const L = petLines(p.id), zone = zoneName(p.zone);
+      return { mon: [PET_SHEET, p.id], state: ADMIN || (save.unlocked.pets || []).includes(p.id) ? 'found' : 'locked', name: petName(p.id),
+        desc: `${L.attack}<br>${ico(p.icon)} ${L.ability}`, chips: `<span class="rar-chip common">${zone}</span>`, lock: t('col.petHow', { zone }) };
+    });
+  }
   // monsters: every monster of every zone, bosses last; found = beaten once (a beaten shiny counts too and gets a star)
   const out = [];
   for (const z of ZONES) {
@@ -70,9 +80,9 @@ export function openCollection(save, zones) {
   const list = entries(save, zones);
   $('col-tabs').innerHTML = TABS.map(([id, icon]) => `<button class="col-tab${id === tab ? ' on' : ''}" data-tab="${id}">${ico(icon)}<span>${t('col.' + id)}</span></button>`).join('');
   $('col-count').textContent = t('col.count', { n: list.filter((e) => e.state === 'found').length, total: list.length });
-  $('col-grid').className = 'col-grid' + (tab === 'monsters' ? ' mons' : '');
+  $('col-grid').className = 'col-grid' + (PORTRAIT_TABS.includes(tab) ? ' mons' : '');
   $('col-grid').innerHTML = list.map((e, i) => `<button class="col-item ${e.state}${i === pick ? ' sel' : ''}" data-i="${i}">${e.mon ? '<canvas></canvas>' : ico(e.icon)}${e.shiny ? `<i class="pi pi-star col-star"></i>` : ''}</button>`).join('');
-  if (tab === 'monsters') $('col-grid').querySelectorAll('canvas').forEach((cv, i) => portrait(cv, list[i], 3));
+  if (PORTRAIT_TABS.includes(tab)) $('col-grid').querySelectorAll('canvas').forEach((cv, i) => portrait(cv, list[i], 3));
   const e = list[pick];
   const text = (e) => `<div class="nm">${e.name}</div>${e.chips || ''}<div class="ds">${e.desc}</div>${e.state === 'open' ? `<div class="ds col-new">${t('col.notYet')}</div>` : ''}`;
   $('col-tip').innerHTML = !e ? `<div class="ds">${t('col.tap')}</div>`

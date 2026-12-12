@@ -579,42 +579,49 @@ sprite("shadow_s", { w: 14, h: 6 }, ellipse(7, 3, 6, 2, "e"))
 // ---------------------------------------------------------------------------------------------
 // life in the room: the cat, the clock, the stew pot and its steam, herbs, cobwebs, shelves
 // ---------------------------------------------------------------------------------------------
-// a ginger cat asleep in a loaf, head on the left. 2 frames: breathing out / in (the back rises 1 px)
+// MANGO, the hero's ginger tabby (the pet in art/pets.px.js: same colours, the same head mirrored to
+// face left), asleep in a loaf with his head on the left: pointed pink-lined ears, striped forehead,
+// cream muzzle with a pink nose, tabby stripes down the back, cream paws tucked under the chin.
+// 3 frames: breathing out / in (the back rises 1 px) / startled.
+pal({ "φ": "#f6cd8c", "π": "#ea8d80" }) // Mango's ginger highlight and ear/nose pink (the rest of his palette is already here)
 anim("cat", { outline: "k", fps: 1 }, frame(`
-  .P...P............
-  .pP.Pp...vvvvv....
-  .ppppp.vvpPppPpv..
-  pvPvPvpppppPppPppp
-  pkkpkkPpppppppPppp
-  ppMDMppPppppppppPp
-  pMMMMMpPpppppppppP
-  .MMMMMMPpppppppppP
-  ..MMMM.MMMPPPPPPP.`), frame(`
-  .P...P...vvvvv....
-  .pP.Pp.vvpPppPpv..
-  .ppppp.ppppPppPppp
-  pvPvPvPppppppppppp
-  pkkpkkPpppppppPppp
-  ppMDMppPppppppppPp
-  pMMMMMpPpppppppppP
-  .MMMMMMPpppppppppP
-  ..MMMM.MMMPPPPPPP.`), frame(`
   ..................
-  Pp...pP..vvvvv....
-  .ppppp.vvpPppPpv..
-  pvPvPvpppppPppPppp
-  pYkpYkPpppppppPppp
-  ppMDMppPppppppppPp
-  pMMMMMpPpppppppppP
-  .MMMMMMPpppppppppP
-  ..MMMM.MMMPPPPPPP.`))
-// (frame 2: the rumble wakes it: ears flat out to the sides, eyes wide open)
-// the tail along the cushion; 3 frames: down, tip up, tip curled (a lazy flick)
+  ..........vvvvv...
+  .p.....p.vφvPvvPv.
+  pπp...pπpPpPvpPppP
+  vvpPvPvppPpPppPppP
+  vφvpPvpPpPpPppPppP
+  vvpppppppPpPppPppP
+  pkkMMkkppPppPppPpP
+  MMMπMMMppPpppppppP
+  .MMmMMmnPMMmPPPPP.`), frame(`
+  ..........vvvvv...
+  .........vφvPvvPv.
+  .p.....p.vpPvpPppP
+  pπp...pπpPpPppPppP
+  vvpPvPvppPpPppPppP
+  vφvpPvpPpPpPppPppP
+  vvpppppppPpPppPppP
+  pkkMMkkppPppPppPpP
+  MMMπMMMppPpppppppP
+  .MMmMMmnPMMmPPPPP.`), frame(`
+  ..................
+  ..........vvvvv...
+  .........vφvPvvPv.
+  .pp....ppPpPvpPppP
+  pπpPvPvpπPpPppPppP
+  vφvpPvpPpPpPppPppP
+  vk1ppk1ppPpPppPppP
+  pkYMMkYppPppPppPpP
+  MMMπMMMppPpppppppP
+  .MMmMMmnPMMmPPPPP.`))
+// (frame 2: the rumble wakes it: ears flat out to the sides, his gold eyes wide open)
+// his tail along the cushion (two px thick, striped, cream tip); 3 frames: down, tip up, tip curled (a lazy flick)
 anim("cattail", { w: 8, h: 5, frames: 3, outline: "k" }, (c) => {
-  c.hline(0, 4, 5, "p"); c.px(1, 4, "P"); c.px(3, 4, "P")
-  if (c.frame === 0) { c.hline(5, 4, 2, "p"); c.px(7, 4, "M") }
-  if (c.frame === 1) { c.px(5, 4, "p"); c.px(6, 3, "p"); c.px(7, 2, "M") }
-  if (c.frame === 2) { c.px(5, 3, "p"); c.px(5, 2, "p"); c.px(6, 1, "p"); c.px(7, 1, "M") }
+  c.rect(0, 3, 5, 2, "p"); c.vline(1, 3, 2, "P"); c.vline(3, 3, 2, "P"); c.px(2, 3, "v")
+  if (c.frame === 0) { c.rect(5, 3, 2, 2, "p"); c.vline(7, 3, 2, "M") }
+  if (c.frame === 1) { c.vline(5, 3, 2, "p"); c.vline(6, 2, 2, "p"); c.vline(7, 1, 2, "M") }
+  if (c.frame === 2) { c.vline(5, 2, 3, "p"); c.vline(6, 1, 2, "p"); c.vline(7, 0, 2, "M") }
 })
 
 // wall clock: hood with a face, a case with a glass door where the pendulum swings
@@ -819,7 +826,7 @@ scene("house_contact", { w: 152, h: 100, bg: "f" },
   stamp("charm_clover", 6, 26), stamp("charm_feather", 14, 24), stamp("taper", 24, 30), stamp("flame", 24, 26),
   stamp("clock", 39, 12), stamp("pendulum", 43, 30), stamp("hhand", 43, 17), stamp("mhand", 42, 16),
   stamp("shelf_hi", 56, 6), stamp("rod", 54, 18), stamp("window", 56, 20), stamp("curtain", 55, 20), stamp("curtain", 99, 20, { flip: "x" }),
-  stamp("seat", 57, 58), stamp("cat", 62, 50), stamp("cattail", 80, 54), stamp("pillow", 92, 52),
+  stamp("seat", 57, 58), stamp("cat", 62, 49), stamp("cattail", 80, 54), stamp("pillow", 92, 52),
   stamp("rack", 102, 10), stamp("w_sword", 105, 13), stamp("w_axe", 114, 12), stamp("w_bow", 142, 13), stamp("shelf_lo", 104, 34),
   stamp("herbs_0", 30, 0), stamp("herbs_1", 20, 0), stamp("herbs_2", 38, 0), stamp("cobweb", 0, 0),
   stamp("lantern_on", 50, 0), stamp("rug", 40, 74), stamp("stand_vest", 120, 72), stamp("stand_gel", 134, 72))
