@@ -153,7 +153,8 @@ loadSpriteSheet(PET_SHEET).then((s) => {
 // ---- the pet in the world --------------------------------------------------------------------------------
 const OFFSET = new THREE.Vector3(1.5, 0, 0.7); // from Miro's spot (HERO_HOME): ahead of him and to his right
 const ATK_PACE = 1.8;   // the attack's timings, stretched: 1 = the quick ~0.6 s blow, 1.8 = ~1.1 s you can follow
-const HOVER = 2.4;      // Talon's height over that spot...
+const FLY_OFFSET = new THREE.Vector3(-0.15, 0, 0.1); // Talon: over Miro's head, a little to his left (out of the way of the monsters)
+const HOVER = 2.7;      // Talon's height over that spot (above Miro's head)...
 const HOVER_BOB = 0.12; // ...and his gentle bob
 const FOLLOW = 7;       // how quickly it catches up with Miro's spot (1/s; a small trailing lerp)
 const HOP_H = 0.16, HOP_RATE = 2.6; // its little hop while Miro walks on (it has no walk frames)
@@ -209,7 +210,7 @@ export class PetRig {
     this.t += dt;
     this.sp.update(dt);
     if (!this.busy) {
-      _goal.copy(heroHome).add(OFFSET);
+      _goal.copy(heroHome).add(this.def.flies ? FLY_OFFSET : OFFSET);
       if (!this.placed) { this.root.position.copy(_goal); this.placed = true; }
       else this.root.position.lerp(_goal, 1 - Math.exp(-FOLLOW * dt));
       const moving = walking || this.root.position.distanceTo(_goal) > 0.08;

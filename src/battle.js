@@ -454,8 +454,19 @@ const hitPointOf = (e) => e.home.clone().setY(Math.min(1.2, e.height * 0.5));
 // ---------------------------------------------------------------------------
 // Damage
 // ---------------------------------------------------------------------------
-function damageEnemy(e, amount, { crit = false, label = null, pierce = false } = {}) {
+function damageEnemy(e, amount, { crit = false, label = null, pierce = false, linked = false } = {}) {
   if (!e.alive) return;
+  // LANTERN LINK (Wisps, ctx.link): a blow on one of two linked monsters is split, its partner takes half (rounded
+  // down; a blow too small to split lands on either one, 50/50). Each part then goes through its own armour, elusive
+  // rule and so on.
+  const mate = !linked && !e.decoy && e.linkedTo?.alive ? e.linkedTo : null;
+  if (mate && amount < 2 && Math.random() < 0.5) return damageEnemy(mate, amount, { crit, label, pierce, linked: true });
+  if (mate && amount >= 2) {
+    const half = Math.floor(amount / 2);
+    amount -= half;
+    damageEnemy(mate, half, { crit: false, label: label == null ? null : `${half}`, pierce, linked: true });
+    if (!e.alive) return;
+  }
   // a stand-in target (the Red Rumble's planted fist, e.proxyOf): it flashes, the blow lands on its owner (x proxyMult)
   if (e.proxyOf) {
     e.flash = 0.15;
@@ -532,6 +543,7 @@ function damageEnemy(e, amount, { crit = false, label = null, pierce = false } =
   amount = Math.max(1, Math.round(amount - (pierce ? 0 : (e.armor || 0) + hideCut(e)))); // (ENEMY PASSIVES: Thick Hide; pierce goes through both)
   if (label == null) spikyHit(e); // ENEMY PASSIVES: Spiky
   e.hp -= amount;
+  e.hitSince = true; // (def.afterTurn: the Stumpkin's Regrow only heals a turn nobody hit it)
   e.flash = 0.15;
   e.jolt = 0.2;
   const st = label == null && (state.streak || 0) >= 2 ? ` st${Math.min(5, state.streak)}` : ''; // the hero's own blows grow with the streak
@@ -545,7 +557,10 @@ function damageEnemy(e, amount, { crit = false, label = null, pierce = false } =
   luckyCrit = false;
   playSfx(crit ? 'crit' : 'enemyHit');
   if (e.hp <= 0) killEnemy(e);
-  else rageCheck(e); // LOW-HP RAGE
+  else {
+    rageCheck(e); // LOW-HP RAGE
+    if (e.def?.onHurt && !e.decoy) try { e.def.onHurt(e, amount, e.ctx); } catch (err) { console.error(err); } // (the Puffcap's Spore Seedling)
+  }
 }
 function rollAtk(mult = 1) {
   const low = state.hp < state.stats.maxHp / 2;
@@ -606,6 +621,8 @@ function killEnemy(e) {
   if (e.boss) for (const o of alive()) vanish(o);
   else groupDeath(e); // group hooks: a fallen guard opens its wards, a vengeful one enrages the rest
   if (!e.boss) splitOnDeath(e); // ENEMY PASSIVES: a big slime falls apart into two small ones
+  if (e.linkedTo) { if (e.linkedTo.linkedTo === e) e.linkedTo.linkedTo = null; e.linkedTo = null; } // LANTERN LINK: the thread snaps
+  if (e.def?.onDeath && !e.decoy) try { e.def.onDeath(e, e.ctx); } catch (err) { console.error(err); } // its own last gasp (the Puffcap's Spore Burst)
   if (!realAlive().length) { slowMo = 0.7; camPunch = 1; } // last kill of the battle
 }
 
@@ -799,7 +816,15 @@ function heroStatusClear() {
 // ---------------------------------------------------------------------------
 // Enemy strike resolution (DODGE / BLOCK / PARRY)
 // ---------------------------------------------------------------------------
-async function strike(e, { damage, dodge = 1, block = 1, parry = true, thorns = 0, burn = 0, burnBlock = false, poison = 0, scorched = false, freezeGuard = false, cold = 0, sticky = false, slow = false, blind = false } = {}) {
+/** strike { leech }: the monster heals what its blow took from Miro (a green +N on it) */
+function leechHeal(e, n) {
+  n = Math.min(n, e.maxHp - e.hp);
+  if (!e.alive || n <= 0) return;
+  e.hp += n;
+  fx.damageNumber(e.root.position, e.height + 0.6, '+' + n, 'heal');
+  fx.burst(e.root.position.clone().setY(Math.max(0.6, e.body.position.y)), new THREE.Color(0.5, 1, 0.6), 8, 3);
+}
+async function strike(e, { damage, dodge = 1, block = 1, parry = true, thorns = 0, burn = 0, burnBlock = false, poison = 0, scorched = false, freezeGuard = false, cold = 0, sticky = false, slow = false, blind = false, leech = false } = {}) {
   if (state.frozenGuard) { block = 0; parry = false; } // guard frozen: only dodging works until your turn
   // BOW: no block and no parry. What could only be blocked can be dodged instead, with the block's window
   if (noBlock()) { dodge = Math.max(dodge, block); block = 0; parry = false; }
@@ -873,6 +898,7 @@ async function strike(e, { damage, dodge = 1, block = 1, parry = true, thorns = 
     if (scorched && !S.antidote && !isNight() && state.ep > 0) { state.ep--; fx.damageNumber(HERO_HOME, 3.8, `${ico('scorched')}-1${ico('ep')}`, 'player'); updateHud(); }
     if (S.bramble && e.alive) damageEnemy(e, S.bramble, { label: ico('bramble') + S.bramble, pierce: true });
     if (e.trait === 'vampiric' && e.alive) { e.hp = Math.min(e.maxHp, e.hp + dmg); fx.damageNumber(e.root.position, e.height + 0.6, '+' + dmg, 'heal'); }
+    if (leech) leechHeal(e, dmg); // strike { leech }: the Nightwing's Leech Bite drinks what it took
   } else if (result === 'dodge' || result === 'perfectDodge') {
     rate(result, HERO_HOME, 3);
     if (result === 'perfectDodge') {
@@ -888,6 +914,7 @@ async function strike(e, { damage, dodge = 1, block = 1, parry = true, thorns = 
     if (S.glacier) healHero(1);
     const chip = S.noChip ? 0 : Math.ceil(dmg * 0.25);
     if (chip > 0) damageHero(chip);
+    if (leech && chip > 0) leechHeal(e, chip);
     if (thorns > 0) damageHero(thorns); // spiky attacks punish blocking
     // RED RIFT scorch (Magma Hound): a blocked bite still sets you on fire (a dodge or a parry doesn't)
     if (burnBlock && burn > 0) {
@@ -2300,7 +2327,7 @@ function renderSig() {
   if ($('sig-ico').innerHTML !== icon) $('sig-ico').innerHTML = icon;
   hero.setGlow?.(ready ? def.color : null);
 }
-/** a fight starts: the meter empties (Battle Hymn: a step or two filled) */
+/** a fight starts: the meter keeps what it had from the last fight (Battle Hymn: at least a step or two filled) */
 function sigReset() {
   if (ADMIN_SIG && !state.sigAdminDone) { // admin: hand out the listed boosts once
     state.sigAdminDone = true;
@@ -2309,7 +2336,7 @@ function sigReset() {
   state.sigFight = true;
   state.sigPart = 0;
   state.fightSigGold = 0;
-  state.sigN = ADMIN_SIG != null ? sigNeed() : Math.min(sigCap(), state.stats.sigStart || 0);
+  state.sigN = ADMIN_SIG != null ? sigNeed() : Math.min(sigCap(), Math.max(state.sigN || 0, state.stats.sigStart || 0)); // carried over
   renderSig();
 }
 /** the fight is over: the meter goes away and so does the glow */
@@ -2698,6 +2725,7 @@ async function heroMove() {
   if (!cmd) return; // nothing left to fight
   state.moveSeq = (state.moveSeq || 0) + 1; // ENEMY PASSIVES: Spiky pricks once per move
   target = coverRedirect(cmd, target); // ENEMY PASSIVES: a step-up defender takes the blow
+  target = lureRedirect(cmd, target); // WILL-O'-LURE: a Wisp that swapped places sends the blow to its ally
   state.petTarget = target || null; // PETS: the pet goes for the monster he went for
   state.epMove = cmd.cost() > 0; // Old Hourglass relic: a PERFECT in this move refunds 1 EP
   if (cmd.id === 'sig') await doSignature(target); // SIGNATURE
@@ -2727,7 +2755,7 @@ async function heroMove() {
 // ---------------------------------------------------------------------------
 let hintTimer = null;
 // BOW: the zones' BLOCK cues read as DODGE (there is no guard with a bow)
-const BOW_HINT = { 'BLOCK!': 'DODGE!', 'BLOCK or DODGE!': 'DODGE!', 'BLOCK, then DODGE!': 'DODGE!', 'DODGE or PARRY!': 'DODGE!', 'Crows! BLOCK each one!': 'Crows! DODGE each one!', "WAIT FOR IT… don't press early!": "WAIT FOR IT… don't dodge early!" };
+const BOW_HINT = { 'BLOCK!': 'DODGE!', 'BLOCK or DODGE!': 'DODGE!', 'BLOCK, then DODGE!': 'DODGE!', 'DODGE or PARRY!': 'DODGE!', 'Crows! BLOCK each one!': 'Crows! DODGE each one!', 'Poison spores! BLOCK or DODGE!': 'Poison spores! DODGE!', "WAIT FOR IT… don't press early!": "WAIT FOR IT… don't dodge early!" };
 function hint(text) {
   if (noBlock() && BOW_HINT[text]) text = BOW_HINT[text];
   const h = $('hint');
@@ -3007,6 +3035,26 @@ function makeCtx(e) {
       x.hp = Math.min(x.maxHp, x.hp + n);
       fx.damageNumber(x.root.position, x.height + 0.6, '+' + n, 'heal');
     },
+    /** this fight's own notes for the zone's once-per-battle rules (an empty object at the start of every battle) */
+    fight: () => state.fightData || (state.fightData = {}),
+    /** CALL IN: one more monster of `typeId` comes in near this one (see callIn); canCall says whether there is room */
+    callIn: (typeId, opts) => callIn(e, typeId, opts),
+    canCall: (typeId) => callRoom() > 0 && !!newcomerSpot(typeId, e.slot || e.home),
+    /** LANTERN LINK: tie this monster to `other` (a thread between them; blows on either are shared) */
+    link: (other) => linkUp(e, other),
+    /** SWAP: trade places with an ally (both move); WILL-O'-LURE: lure(ally) sends Miro's next blow on it to that ally */
+    swap: (other) => swapPlaces(e, other),
+    lure: (other) => { e.lureTo = other || null; },
+    /** HERO STATUS without a blow (the Puffcap's Spore Burst): poisoned for n turns; false when it can't take */
+    poisonHero: (n) => {
+      if (state.stats.antidote || state.hp <= 0) return false;
+      state.heroPoison = Math.max(state.heroPoison || 0, n);
+      fx.damageNumber(hero.root.position, 3.4, ico('poison'), 'player');
+      updateHud();
+      return true;
+    },
+    /** DISTANCE: how far it stands on a bow / spear run (null on a melee run) */
+    dist: () => (hasDist(e) ? e.dist : null),
   };
 }
 
@@ -3118,6 +3166,124 @@ async function joinFight(src) {
   j.entering = false;
   return j;
 }
+// CALL IN (ctx.callIn, the Forest's summons: Call of the Night, Sprout, Spore Seedling, Kindle): one more monster
+// comes in near its caller with its own entrance (flies in, digs up), or pops out of `from` in a hop (like a split).
+// Up to FIELD_MAX on the field (4 in a boss fight, as the boss's summons); how often is the zone's rule (ctx.fight).
+// No EP for beating it. opts: { from (a point it pops out of), hp (its max HP instead of the def's) }
+const callRoom = () => (alive().some((o) => o.boss && !o.decoy) ? 4 - alive().length : FIELD_MAX - realAlive().length);
+async function callIn(src, typeId, { from = null, hp = null } = {}) {
+  if (callRoom() <= 0 || !state.zone.enemies[typeId]) return null;
+  const home = newcomerSpot(typeId, src.slot || src.home);
+  if (!home) return null;
+  const j = spawnEnemy(typeId, home, battleLevel());
+  if (!j) return null;
+  j.summoned = true;
+  if (hp) j.maxHp = j.hp = Math.max(1, Math.round(hp));
+  initDist(j, hasDist(src) ? Math.max(1, src.dist) : 1); // DISTANCE: it comes in a step away
+  buildEnemyHud();
+  fx.damageNumber(j.home, j.height + 0.9, t('join.in'), 'rating perfect');
+  if (!from) { await enemyEntrance(j, 0); return j; }
+  const goal = j.home.clone(), r = j.root, p0 = from.clone();
+  j.entering = true;
+  r.position.copy(p0);
+  await tween(0.5, (k) => { r.position.lerpVectors(p0, goal, k); r.position.y = p0.y * (1 - k) + Math.sin(k * Math.PI) * 1.2; });
+  r.position.copy(goal);
+  j.entering = false;
+  return j;
+}
+
+// LANTERN LINK (ctx.link, the Wisp's move): two monsters share what hits them (damageEnemy) while both stand; a
+// light thread hangs between them (updated every frame in the loop: linkThreads). Killing either one snaps it.
+const LINK_COL = 0x9fe0ff;
+function linkUp(a, b) {
+  if (!a?.alive || !b?.alive || a === b || a.linkedTo || b.linkedTo) return false;
+  a.linkedTo = b;
+  b.linkedTo = a;
+  // a string of square light pixels (a constant size on screen, like the pixel art) on a faint line
+  const geo = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 25 }, () => new THREE.Vector3()));
+  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: LINK_COL, transparent: true, opacity: 0.85, depthWrite: false }));
+  line.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xd8f6ff, size: 4 * Math.min(devicePixelRatio, 2), sizeAttenuation: false, transparent: true, opacity: 0.95, depthWrite: false })));
+  line.frustumCulled = line.children[0].frustumCulled = false;
+  line.renderOrder = line.children[0].renderOrder = 5;
+  scene.add(line);
+  (state.links ||= []).push({ a, b, line, t: 0 });
+  buildEnemyHud();
+  return true;
+}
+const _lA = new THREE.Vector3(), _lB = new THREE.Vector3(), _lP = new THREE.Vector3();
+function linkThreads(dt) {
+  const list = state.links;
+  if (!list?.length) return;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const L = list[i];
+    if (!(L.a.alive && L.b.alive && L.a.linkedTo === L.b) || state.mode !== 'battle') {
+      dropThread(L);
+      list.splice(i, 1);
+      continue;
+    }
+    L.t += dt;
+    L.a.body.getWorldPosition(_lA);
+    L.b.body.getWorldPosition(_lB);
+    const pos = L.line.geometry.attributes.position;
+    for (let k = 0; k < pos.count; k++) {
+      const f = k / (pos.count - 1);
+      _lP.lerpVectors(_lA, _lB, f);
+      _lP.y -= Math.sin(f * Math.PI) * (0.35 + 0.08 * Math.sin(L.t * 3)); // it sags and sways a little
+      pos.setXYZ(k, _lP.x, _lP.y, _lP.z);
+    }
+    pos.needsUpdate = true;
+    L.line.material.opacity = 0.6 + 0.3 * Math.sin(L.t * 7);
+    L.line.children[0].material.opacity = 0.75 + 0.25 * Math.sin(L.t * 7 + 1);
+    if (Math.random() < dt * 5) { // little lights run along it
+      const f = Math.random();
+      _lP.lerpVectors(_lA, _lB, f);
+      _lP.y -= Math.sin(f * Math.PI) * 0.35;
+      fx.sparkle(_lP, 0.16, true);
+    }
+  }
+}
+function dropThread(L) {
+  scene.remove(L.line);
+  L.line.geometry.dispose();
+  L.line.material.dispose();
+  L.line.children[0].material.dispose();
+}
+function clearLinks() {
+  for (const L of state.links || []) dropThread(L);
+  state.links = [];
+}
+
+// SWAP (ctx.swap, the Wisp's Will-o'-Lure): two monsters trade places (and DISTANCE steps) in a crossing arc.
+async function swapPlaces(e, o) {
+  if (!e.alive || !o?.alive || o === e || o.burrowed || o.hiding || o.entering) return false;
+  const pe = e.root.position.clone().setY(0), po = o.root.position.clone().setY(0);
+  [e.home, o.home] = [o.home.clone(), e.home.clone()];
+  [e.slot, o.slot] = [o.slot, e.slot];
+  if (hasDist(e) && hasDist(o)) [e.dist, o.dist] = [o.dist, e.dist];
+  o.entering = true;
+  const to = e.home.clone(), back = o.home.clone();
+  await tween(0.6, (k) => {
+    const m = easeOut(k);
+    e.root.position.lerpVectors(pe, to, m);
+    e.root.position.y = Math.sin(k * Math.PI) * 1.1; // over the top
+    if (o.alive) { o.root.position.lerpVectors(po, back, m); o.root.position.y = Math.sin(k * Math.PI) * 0.25; }
+  });
+  e.root.position.copy(e.home);
+  if (o.alive) o.root.position.copy(o.home);
+  o.entering = false;
+  return true;
+}
+/** WILL-O'-LURE: Miro's single-target blow on a luring monster lands on the ally it swapped with (once) */
+function lureRedirect(cmd, target) {
+  const to = target?.lureTo;
+  if (!to) return target;
+  target.lureTo = null;
+  if (!cmd?.target || !to.alive || !pickable(cmd.id).includes(to)) return target; // (that move couldn't reach it anyway)
+  fx.damageNumber(target.root.position, target.height + 0.9, `${ico('mirage-step')}${t('lure.hit')}`, 'rating miss');
+  hint(t('lure.hint', { enemy: tx(target.name) }));
+  playSfx('magic');
+  return to;
+}
 
 /** an attack with minBattle only comes up from the zone's battle n on (so the first fights stay simple) */
 const atkOpen = (a) => !(a.minBattle > state.battle);
@@ -3213,11 +3379,7 @@ async function enemyTurn(e) {
       if (e.rage === 'ready') {
         e.rage = 'used';
         e.rageNow = true;
-        e.tempo *= 0.9;
-        fx.damageNumber(e.root.position, e.height + 1.0, `${ico('fire')}${t('rage.now')}`, 'rating miss');
-        fx.burst(e.root.position.clone().setY(e.height * 0.6), RAGE_RED, 10, 4);
-        playSfx(enemySfx(e, 'charge'));
-        await wait(0.35);
+        e.tempo *= 0.9; // (silent too)
       }
       atk = atk || pickAttack(e);
       if (atk && !atk.charge) await sandSlow(e); // SUPPORT: Sand Toss (a wind-up keeps it for the blow itself)
@@ -3429,12 +3591,10 @@ function groupDeath(e) {
     if (e.vengeful && !o.decoy && !o.boss) {
       rage = true;
       o.atk += Math.max(1, Math.round(o.atk * 0.25));
-      if (!o.trait) o.trait = 'enraged'; // the fire icon; it also hits harder below half health
-      fx.damageNumber(o.root.position, o.height + 1.3, `${ico('fire')}${t('grp.rage')}`, 'rating perfect');
-      fx.burst(o.root.position.clone().setY(o.height * 0.6), new THREE.Color(1, 0.35, 0.2), 12, 4);
+      if (!o.trait) o.trait = 'enraged'; // the fire icon; it also hits harder below half health (silent: no label or flash)
     }
   }
-  if (rage) { shake = Math.max(shake, 0.2); buildEnemyHud(); }
+  if (rage) buildEnemyHud();
 }
 /** elite monsters get one random trait, shown as an icon next to their name */
 const TRAITS = ['armored', 'swift', 'vampiric', 'enraged'];
@@ -3451,7 +3611,7 @@ function giveTrait(e) {
 // per hit, at least 1), 'grows' (+1 attack every 2 of its own turns), 'spiky' (a melee blow costs Miro 1 HP).
 // Also here: STEP UP (def.stepUp: a defender covers its weakest ally for a turn) and SPLIT (def.splitInto: a big
 // monster falls apart into two small ones).
-const PASSIVE_ICON = { pack: 'route-boss', hide: 'vest', grows: 'relic-acorn', spiky: 'thorns' };
+const PASSIVE_ICON = { pack: 'route-boss', hide: 'vest', grows: 'relic-acorn', spiky: 'thorns', regrow: 'heal', spores: 'poison' }; // (regrow, spores: the Forest's Stumpkin and Puffcap, their rules in zones/forest.js)
 const passivesOf = (e) => (e && !e.decoy && e.def?.passives) || [];
 const hasPassive = (e, p) => passivesOf(e).includes(p);
 /** Pack Leader: +1 to every blow while another monster that leads the pack still stands */
@@ -3467,6 +3627,11 @@ function spikyHit(e) {
   state.spikySeq = state.moveSeq;
   fx.damageNumber(e.root.position, e.height + 1.0, `${ico('thorns')}${t('ps.spiky.hit')}`, 'rating miss');
   damageHero(1);
+}
+/** a monster's own end-of-turn rule (def.afterTurn(e, ctx), may be async: the Stumpkin's Regrow) */
+async function afterTurn(e) {
+  if (!e.alive || !e.def?.afterTurn || state.hp <= 0) return;
+  try { await e.def.afterTurn(e, e.ctx); } catch (err) { console.error(err); }
 }
 /** Grows: called after each of its turns */
 function growTurn(e) {
@@ -3496,7 +3661,7 @@ function endStepUp(e) {
 const BOSS_GUARD_CHANCE = 0.25;
 async function tryStepUp(e) {
   endStepUp(e); // last turn's cover ends when its next turn starts
-  if (e.boss || e.decoy || e.charging || isFar(e)) return false;
+  if (e.boss || e.decoy || e.charging || e.burrowed || isFar(e)) return false; // (a burrowed one stays under: it bursts up)
   if (e.stepRest) { e.stepRest = false; return false; }
   const boss = alive().find((o) => o.boss && !o.decoy && !o.burrowed && !covered(o));
   let weak = boss && Math.random() < BOSS_GUARD_CHANCE ? boss : null;
@@ -3573,18 +3738,13 @@ async function unhide(e) {
 }
 
 // LOW-HP RAGE: a normal monster (no boss, no mirage) that drops to RAGE_AT of its health flares up once: a red
-// flash and a hint, and its next attack hits RAGE_BONUS harder per blow and a little faster (enemyTurn). It glows red
+// (silent) and its next attack hits RAGE_BONUS harder per blow and a little faster (enemyTurn). It glows red
 // until then. Not in the Plains' first two fights.
 const RAGE_AT = 0.3, RAGE_BONUS = 1;
-const RAGE_RED = new THREE.Color(1, 0.25, 0.2);
 function rageCheck(e) {
   if (e.rage || e.boss || e.decoy || e.proxyOf || e.hp > e.maxHp * RAGE_AT) return;
   if (zoneTier() === 0 && state.battle <= 2) return;
-  e.rage = 'ready';
-  fx.damageNumber(e.root.position, e.height + 1.3, `${ico('fire')}${t('grp.rage')}`, 'rating perfect');
-  fx.burst(e.root.position.clone().setY(e.height * 0.6), RAGE_RED, 12, 4);
-  hint(t('rage.hint', { enemy: tx(e.name) }));
-  playSfx('alert');
+  e.rage = 'ready'; // silent: no label, flash, hint or sound (the user's call); it only shows in its close-up
   buildEnemyHud();
 }
 const RUSH_TEMPO = 0.72; // Sugar Rush: how much faster its attacks run (e.tempo)
@@ -3796,6 +3956,8 @@ function setupBattle(n) {
   state.heroBlind = 0;
   supportClear(); // SUPPORT: no buffs carried in
   state.joined = false; // JOIN: a howl can call one more wolf per battle
+  state.fightData = {}; // ctx.fight(): the zones' once-per-battle notes (the Forest's summons)
+  clearLinks(); // LANTERN LINK
   state.cold = 0;
   state.round = 0;
   state.tremorRound = 0; // RED RIFT tremors count rounds from the start of every fight
@@ -4017,6 +4179,7 @@ async function battleLoop() {
         await enemyTurn(e);
         intimTick(e); // SUPPORT: Intimidate
         growTurn(e); // ENEMY PASSIVES: Grows
+        await afterTurn(e); // its own end-of-turn rule (def.afterTurn: the Stumpkin's Regrow)
         // quick monsters act twice every other round, a Swift shiny every round
         if (e.alive && state.hp > 0 && (e.shiny === 'swift' || ((e.def.quick || e.quick) && (e.quickTurn = !e.quickTurn)))) { await enemyTurn(e); intimTick(e); }
       }
@@ -4059,7 +4222,7 @@ function saveRun() {
   try {
     localStorage.setItem(RUN_KEY, JSON.stringify({
       zone: state.zone.id, battle: state.battle, weapon: state.weapon, stats: state.stats, levels: state.levels,
-      moves: [...state.moves], hp: state.hp, ep: state.ep, gold: state.gold, kills: state.kills, wins: state.wins,
+      moves: [...state.moves], hp: state.hp, ep: state.ep, sigN: state.sigN || 0, gold: state.gold, kills: state.kills, wins: state.wins,
       sellerAfter: state.sellerAfter, encounter: state.encounter, relics: state.relics, eliteBattle: state.eliteBattle, phoenixUsed: state.phoenixUsed,
       forge: state.forge, extra: state.extra, healBuys: state.healBuys, zoneHeal: state.zoneHeal, potions: state.potions, // stats are rebuilt from these (recomputeStats)
       post: state.post || null, // the pay / road / shop / event screen after a win, so CONTINUE lands right there
@@ -4133,7 +4296,7 @@ async function run(zone, resume = null) {
   if (resume) {
     Object.assign(state, {
       weapon: resume.weapon, levels: resume.levels || {}, moves: new Set((resume.moves || []).map((id) => (resume.weapon === 'bow' && BOW_OLD_MOVES[id]) || id)),
-      gold: resume.gold, sellerAfter: resume.sellerAfter, relics: (resume.relics || []).filter((id) => RELICS[id]), eliteBattle: resume.eliteBattle || 0, phoenixUsed: !!resume.phoenixUsed, hp: resume.hp, ep: resume.ep, kills: resume.kills, wins: resume.wins,
+      gold: resume.gold, sellerAfter: resume.sellerAfter, relics: (resume.relics || []).filter((id) => RELICS[id]), eliteBattle: resume.eliteBattle || 0, phoenixUsed: !!resume.phoenixUsed, hp: resume.hp, ep: resume.ep, sigN: resume.sigN || 0, kills: resume.kills, wins: resume.wins,
       forge: resume.forge || {}, extra: resume.extra || { maxHp: 0 }, healBuys: resume.healBuys || 0, zoneHeal: resume.zoneHeal ?? -1, potions: resume.potions || {},
       pet: petDef(resume.pet) ? resume.pet : null, petLv: resume.petLv || {}, // PETS (+ the treats bought)
     });
@@ -4156,6 +4319,7 @@ async function run(zone, resume = null) {
     state.relics = [];
     state.eliteBattle = 0;
     state.phoenixUsed = false;
+    state.sigN = 0; // SIGNATURE: a new run starts with an empty meter (it carries over from fight to fight after that)
     state.hp = null;
     recomputeStats();
     // the seller turns up in some runs only, at most once, after a random battle
@@ -5410,6 +5574,9 @@ function enemyTraits(e) {
   if (e.weakNext) out.push(['down', t('ei.weak'), t('ei.weak.d'), 0, true]);
   if (e.pinTurns > 0) out.push(['lock', t('ei.pinned'), t('ei.pinned.d'), e.pinTurns, true]); // BOW
   if (e.hiding) out.push(['lock', t('ei.hiding'), t('ei.hiding.d', { enemy: tx(e.hiding.name) }), 0, true]); // HIDE
+  if (e.linkedTo?.alive) out.push(['relic-lantern', t('ei.linked'), t('ei.linked.d', { enemy: tx(e.linkedTo.name) }), 0, true]); // LANTERN LINK
+  if (e.lureTo?.alive) out.push(['mirage-step', t('ei.lure'), t('ei.lure.d', { enemy: tx(e.lureTo.name) }), 0, true]); // WILL-O'-LURE
+  if (e.acorn) out.push(['relic-acorn', t('ei.acorn'), t('ei.acorn.d'), 0, true]); // Acorn Toss (Stumpkin): +1 armour
   if (e.rush > 0) out.push(['swift', t('ei.rush'), t('ei.rush.d'), e.rush, true]); // Sugar Rush
   if (e.rage === 'ready') out.push(['fire', t('ei.rage'), t('ei.rage.d'), 0, true]); // LOW-HP RAGE
   if (e.intimTurns > 0) out.push(['skull', t('ei.intim'), t('ei.intim.d'), e.intimTurns, true]); // SUPPORT: Intimidate
@@ -5895,6 +6062,9 @@ function updateEnemyHud() {
     for (const p of passivesOf(e)) icons.push(PASSIVE_ICON[p]); // ENEMY PASSIVES
     if (covered(e)) icons.push('guard'); // ENEMY PASSIVES: a defender stepped up for it
     if (e.hiding) icons.push('lock'); // HIDE
+    if (e.linkedTo?.alive) icons.push('relic-lantern'); // LANTERN LINK
+    if (e.lureTo?.alive) icons.push('mirage-step'); // WILL-O'-LURE
+    if (e.acorn) icons.push('relic-acorn'); // Acorn Toss
     if (e.rush > 0) icons.push('swift'); // Sugar Rush
     if (e.rage === 'ready') icons.push('fire'); // LOW-HP RAGE
     if (e.intimTurns > 0) icons.push('skull'); // SUPPORT: Intimidate
@@ -6227,13 +6397,14 @@ renderer.setAnimationLoop(() => {
       else if (dx > FACE_DEAD) sp.faceFlip = false;
     }
   }
+  linkThreads(dt); // LANTERN LINK: the light threads follow their wisps
   for (const e of state.enemies) {
     e.t += dt;
     // shiny monsters: a light, steady trickle of pixel sparkles (about 8 a second)
     if (e.shinyLook && e.alive && Math.random() < dt * 8) sparkleAround(e);
     e.flash = Math.max(0, e.flash - dt);
     const f = e.flash / 0.15;
-    const red = e.alive && (e.rush > 0 || e.rushNow || e.rage === 'ready' || e.rageNow) ? 0.22 + 0.12 * Math.sin(e.t * 9) : 0; // Sugar Rush / LOW-HP RAGE: a red pulse
+    const red = e.alive && (e.rush > 0 || e.rushNow) ? 0.22 + 0.12 * Math.sin(e.t * 9) : 0; // Sugar Rush: a red pulse (LOW-HP RAGE shows nothing)
     for (const m of e.mats) {
       if (!m.emissive) continue;
       if (red) m.emissive.setRGB(red + f, f, f);

@@ -11,6 +11,7 @@ import { ease, lerp, squash, settle, front, chest, anim, rootTo, recoil, fire, p
 import { PX, loadScenery, SpriteBatch, makeGround, makeSilhouette } from './scenery.js';
 import { loadSpriteSheet, spriteEnemy, spriteLayer, spriteProp } from './sprite-enemy.js';
 import { getDaytime, DAY, tickDaytime } from '../daytime.js';
+import { t } from '../i18n.js';
 
 const SHEET = 'forest-enemies', BOSS = 'warden';
 for (const n of [SHEET, BOSS]) loadSpriteSheet(n);
@@ -31,6 +32,8 @@ const COL = {
   wisp: new THREE.Color(0.45, 0.75, 1),
   moon: new THREE.Color(0.8, 0.92, 1),
   fire: new THREE.Color(1, 0.55, 0.15),
+  poison: new THREE.Color(0.55, 0.95, 0.35),
+  dirt: new THREE.Color(0.36, 0.25, 0.16),
 };
 const WARN = 0xff3040; // cue colour for unavoidable moves
 
@@ -42,6 +45,17 @@ function drop(ctx, p) {
 }
 /** the ground under the hero */
 const underHero = (ctx) => ctx.heroPos().setY(0);
+/** a fresh roll in 0..1 */
+const roll = (ctx) => ctx.rand(0, 1);
+
+// SUMMONS (ctx.callIn in src/battle.js): like the Plains' Howl and slime split, some Forest monsters bring more into
+// the fight. Never in the zone's first fight, never past the field cap (FIELD_MAX; 4 in a boss fight), and each one
+// is rationed per battle (ctx.fight(): this fight's notes) or per monster (e.data):
+//   Nightwing  Call of the Night  from battle 3, once a battle: another Nightwing flies in
+//   Stumpkin   Sprout             a Thornling digs up beside it, once per Stumpkin
+//   Puffcap    Spore Seedling     hit hard or beaten, sometimes a Little Puffcap pops out: 2 a battle at most
+//   Wisp       Kindle             at night, once a battle: a spark flares up into a new Wisp
+const SUMMON_FROM = 2; // the zone's first fight with summons
 
 // =================================================================================================
 // PUFFCAP – a grumpy mushroom, part-time medic. Kill it first.
@@ -71,11 +85,90 @@ const puffSoothe = {
   },
 };
 
+const puffCloud = {
+  id: 'sporeCloud', name: 'Spore Cloud', weight: 1.2, ranged: true, minBattle: 2,
+  // shakes its cap and lobs a fat ball of spores in a high arc. BLOCK it or step aside: caught in it, Miro is poisoned
+  // for 2 turns (strike { poison }: 1 damage at the start of each of his turns). A guard keeps the poison out.
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    sp.show('puff_0');
+    await anim(ctx, 0.5, (k) => {
+      squash(e, 1 + 0.06 * Math.sin(k * PI));
+      e.body.position.x = Math.sin(k * 45) * 0.04 * k; // the cap shakes
+    });
+    e.body.position.x = 0;
+    ctx.sfx('spore');
+    ctx.hint('Poison spores! BLOCK or DODGE!');
+    sp.show('puff_1');
+    const ball = prop(ctx, 'spore');
+    ball.play('drift');
+    ball.scale = 0.75;
+    const from = e.root.position.clone();
+    from.y = e.height * 0.85;
+    anim(ctx, 0.3, (k) => squash(e, lerp(1.08, 1, ease.back(k)))).then(() => sp.play('idle'));
+    const res = await fire(ctx, ball.object, from, chest(ctx), {
+      dur: 0.75, arc: 1.6, color: COL.poison,
+      strike: { damage: Math.max(1, e.atk - 1), dodge: 1.2, block: 1.2, poison: 2, label: 'Spore Cloud' },
+    });
+    drop(ctx, ball);
+    if (res === 'hit') {
+      // a green cloud settles over him
+      ctx.fx.ring(underHero(ctx), 1.3, 0x8ce860, 0.5);
+      ctx.fx.burst(chest(ctx, 1.2), COL.poison, 16, 2.5);
+    }
+    settle(e);
+  },
+};
+
+// SPORE BURST (def.onDeath, a passive: 'spores'): beaten, it pops in a cloud of spores. Miro right up close (a melee
+// weapon's blow, or a bow / spear run's distance 0) breathes it in: poisoned for 2 turns. Finish it from afar.
+// SPORE SEEDLING (SUMMONS): beaten, or hit hard (one blow of HARD_HIT of its max HP), sometimes a Little Puffcap
+// pops out of it.
+const SEEDLINGS = 2;                         // a battle, at most
+const SEED_DEATH = 0.5, SEED_HURT = 0.35;    // chances
+const HARD_HIT = 0.35;
+function sporeBurst(e, ctx) {
+  const at = e.root.position.clone().setY(e.height * 0.5);
+  const cloud = prop(ctx, 'spore');
+  cloud.show('pop');
+  cloud.object.position.copy(at);
+  ctx.scene.add(cloud.object);
+  ctx.tween(0.8, (k) => {
+    cloud.scale = 1.3 + 1.4 * ease.out(k);
+    cloud.object.position.y = at.y + 0.6 * k;
+  }).then(() => drop(ctx, cloud));
+  ctx.sfx('burst');
+  ctx.fx.ring(e.root.position.clone().setY(0.05), 2.4, 0xb080ff, 0.55);
+  ctx.fx.burst(at, COL.spore, 24, 4.5);
+  ctx.fx.burst(at, COL.poison, 10, 3);
+  ctx.fx.damageNumber(e.root.position, e.height + 1.5, t('spore.burst'), 'rating miss');
+  const d = ctx.dist();
+  const near = d != null ? d === 0 : ctx.heroPos().setY(0).distanceTo(e.root.position.clone().setY(0)) < e.radius + 2.2;
+  if (near && ctx.poisonHero(2)) ctx.fx.burst(chest(ctx, 1.3), COL.spore, 12, 2.5);
+}
+function sporeSeedling(e, ctx, chance) {
+  const f = ctx.fight();
+  if (ctx.battle() < SUMMON_FROM || (f.seedlings || 0) >= SEEDLINGS || roll(ctx) >= chance || !ctx.canCall('puffcapSmall')) return;
+  f.seedlings = (f.seedlings || 0) + 1;
+  ctx.hint('A little Puffcap pops up!');
+  ctx.sfx('seed');
+  const from = e.root.position.clone().setY(e.height * 0.6);
+  ctx.fx.burst(from, COL.spore, 10, 3);
+  ctx.callIn('puffcapSmall', { from, hp: e.maxHp * 0.4 });
+}
+
 const puffcap = {
   entrance: 'dig',
   name: 'Puffcap', hp: 11, atk: 3, radius: 0.65, height: 1.7, boss: false,
-  sfx: { heal: 'poof', charge: 'poof', shoot: 'poof' }, // its own voice (see enemySfx in battle.js)
-  passives: ['grows'], // ENEMY PASSIVES: a mushroom that keeps on growing
+  sfx: { heal: 'poof', charge: 'poof', shoot: 'poof', spore: 'hiss', burst: 'poof', seed: 'grow' }, // its own voice (see enemySfx in battle.js)
+  passives: ['grows', 'spores'], // ENEMY PASSIVES: a mushroom that keeps on growing, and pops when beaten (Spore Burst)
+  onDeath(e, ctx) {
+    sporeBurst(e, ctx);
+    sporeSeedling(e, ctx, SEED_DEATH);
+  },
+  onHurt(e, n, ctx) {
+    if (n >= e.maxHp * HARD_HIT) sporeSeedling(e, ctx, SEED_HURT);
+  },
   build(e) {
     spriteEnemy(e, SHEET, 'puffcap', { burst: 0x58c8c0 }).play('idle');
     e.data.lastHeal = -9;
@@ -165,25 +258,166 @@ const puffcap = {
         settle(e);
       },
     },
+    puffCloud,
     puffSoothe,
   ],
+};
+
+// SPORE SEEDLING: a Little Puffcap, the same mushroom at 60% (ctx.callIn sets its HP to 40% of the big one's). It
+// bonks and spits spores but never heals, seeds or bursts. Not in the bestiary (it is the Puffcap).
+const SMALL_CAP = 0.6;
+const puffcapSmall = {
+  hidden: true,
+  entrance: 'dig',
+  name: 'Little Puffcap', hp: 5, atk: 2, radius: 0.65 * SMALL_CAP, height: 1.7 * SMALL_CAP, boss: false,
+  sfx: { charge: 'poof', shoot: 'poof', spore: 'hiss' }, // its own voice (see enemySfx in battle.js)
+  build(e) { spriteEnemy(e, SHEET, 'puffcap', { burst: 0x58c8c0, scale: SMALL_CAP }).play('idle'); },
+  idle: puffcap.idle,
+  attacks: [puffcap.attacks[1], puffCloud], // Cap Bonk, Spore Cloud
 };
 
 // =================================================================================================
 // THORNLING – a bramble ball with one eye. Spiky: blocking it hurts, so dodge.
 // frames: idle_0/1, volley_0..3, hurt · anim roll · prop: needle
 // =================================================================================================
+// BURROW: like the Dune Worm (src/zones/desert.js), it digs in for a turn (e.burrowed: no move can pick it; a dark
+// hole marks where it is), then tunnels over and bursts up under Miro (Burst Up).
+const DIG_EVERY = 3;   // its turns between two burrows, at least
+const DIG_CHANCE = 0.3;
+const HOLE = new THREE.CircleGeometry(1, 12);
+/** the hole it sits in while it is under (a child of its root: it goes wherever it goes, and with it) */
+function thornHole(e, on) {
+  let h = e.data.hole;
+  if (on && !h) {
+    h = new THREE.Mesh(HOLE, new THREE.MeshBasicMaterial({ color: 0x1e140c, transparent: true, opacity: 0.85, depthWrite: false }));
+    h.rotation.x = -PI / 2;
+    h.position.y = 0.03;
+    h.scale.set(0.55, 0.45, 1);
+    h.renderOrder = -1;
+    e.root.add(h);
+    e.data.hole = h;
+  }
+  if (h) h.visible = !!on;
+}
+/** out of sight (under the ground) or back */
+function thornShow(e, on) {
+  e.sprite.mesh.visible = on && e.sprite.ready;
+  if (e.shadow) e.shadow.visible = on;
+}
+
+const thornBurrow = {
+  id: 'burrow', name: 'Burrow', weight: 0, ranged: true, // only picked by chooseAttack
+  // curls up, spins and screws itself into the ground. No blow this turn.
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    ctx.hint('It digs underground!');
+    ctx.sfx('dig');
+    sp.play('roll', { restart: true, speed: 0.6 });
+    const at = e.root.position.clone().setY(0.2);
+    await anim(ctx, 0.6, (k) => {
+      sp.speed = 0.6 + 1.6 * k;
+      squash(e, 1 - 0.85 * ease.in(k));
+      if (roll(ctx) < 0.35) ctx.fx.burst(at, COL.dirt, 2, 3, true);
+    });
+    ctx.fx.burst(at, COL.dirt, 12, 4);
+    ctx.shake(0.12);
+    e.burrowed = true;
+    thornShow(e, false);
+    thornHole(e, true);
+    settle(e);
+  },
+};
+
+const thornErupt = {
+  id: 'burstUp', name: 'Burst Up', weight: 0, ranged: true, // only picked by chooseAttack (always, while it is under)
+  // the hole closes, the ground cracks under Miro for an uneven moment, then it bursts up under him. Block or dodge.
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    const spot = front(ctx, 0.1);
+    const at = underHero(ctx).lerp(spot, 0.6); // the cracks: at his feet, on the side it comes up
+    thornHole(e, false);
+    ctx.hint('The ground cracks under you!');
+    ctx.sfx('rumble');
+    // it tunnels over (unseen: only its bar slides along), a trail of dirt behind
+    const from = e.root.position.clone();
+    await anim(ctx, 0.5, (k) => {
+      e.root.position.lerpVectors(from, spot, ease.inOut(k));
+      if (roll(ctx) < 0.4) ctx.fx.burst(e.root.position.clone().setY(0.1), COL.dirt, 1, 2.5, true);
+    });
+    // the ground cracks: a dark patch opens at his feet, rings and grit, more and more
+    const crack = new THREE.Mesh(HOLE, new THREE.MeshBasicMaterial({ color: 0x2a1a0e, transparent: true, opacity: 0, depthWrite: false }));
+    crack.rotation.x = -PI / 2;
+    crack.position.copy(at).setY(0.03);
+    crack.renderOrder = -1;
+    ctx.scene.add(crack);
+    const tell = ctx.rand(0.55, 0.95);
+    let next = 0;
+    await anim(ctx, tell, (k) => {
+      const s = 0.4 + 0.8 * ease.out(k) + 0.04 * Math.sin(k * 60);
+      crack.scale.set(s, s * 0.75, 1);
+      crack.material.opacity = 0.8 * Math.min(1, k * 3);
+      if (k >= next) {
+        next = k + 0.18;
+        ctx.fx.ring(at.clone().setY(0.04), 0.6 + 0.7 * k, 0xa07848, 0.3);
+        ctx.fx.burst(at.clone().setY(0.15), COL.dirt, 4 + Math.round(5 * k), 3);
+        ctx.sfx('rumble');
+      }
+      ctx.shake(0.04 + 0.05 * k);
+    });
+    ctx.hint('BLOCK or DODGE!');
+    ctx.cue(chest(ctx), 0.4);
+    await anim(ctx, 0.3, () => { if (roll(ctx) < 0.6) ctx.fx.burst(at.clone().setY(0.15), COL.dirt, 3, 3.5); });
+    ctx.scene.remove(crack);
+    crack.material.dispose();
+    // up!
+    e.burrowed = false;
+    sp.show('volley_3');
+    thornShow(e, true);
+    await anim(ctx, 0.1, (k) => { e.body.position.y = lerp(-1.2, 0.6, k); squash(e, 1.2); });
+    const res = await ctx.strike({ damage: e.atk + 1, dodge: 1.2, block: 1.1, label: 'Burst Up' });
+    ctx.sfx('erupt');
+    ctx.shake(0.3);
+    ctx.fx.ring(at.clone().setY(0.05), 1.4, 0xd8b890, 0.35);
+    ctx.fx.burst(at.clone().setY(0.4), res === 'hit' ? COL.thorn : COL.dirt, 14, 5);
+    sp.show('idle_1');
+    await anim(ctx, 0.25, (k) => { e.body.position.y = 0.6 * (1 - ease.in(k)); squash(e, lerp(1.2, 1, k)); });
+    settle(e);
+    if (res === 'parry') { sp.show('hurt'); await recoil(ctx); }
+    sp.show('idle_1');
+    await ctx.goHome();
+    settle(e);
+  },
+};
+
 const thornling = {
   entrance: 'dig',
   name: 'Thornling', hp: 7, atk: 2, radius: 0.55, height: 1.5, boss: false,
-  sfx: { shoot: 'sting', charge: 'creak' }, // its own voice (see enemySfx in battle.js)
+  sfx: { shoot: 'sting', charge: 'creak', dig: 'rock', rumble: 'crackle', erupt: 'thud' }, // its own voice (see enemySfx in battle.js)
   passives: ['spiky'], // ENEMY PASSIVES: a sprout covered in thorns
-  build(e) { spriteEnemy(e, SHEET, 'thornling', { burst: 0x5a8a3a }).play('idle'); },
+  build(e) {
+    spriteEnemy(e, SHEET, 'thornling', { burst: 0x5a8a3a }).play('idle');
+    e.data.turn = 0;
+    e.data.lastDig = -DIG_EVERY;
+  },
   idle(e) {
     e.sprite.play('idle');
     e.sprite.rot = 0;
     e.body.position.set(0, 0, 0);
     e.body.scale.set(1, 1, 1);
+    // under the ground: unseen, its hole puffs a little dirt now and then
+    thornShow(e, !e.burrowed);
+    thornHole(e, e.burrowed);
+    if (e.burrowed && Math.random() < 0.04) e.ctx.fx.burst(e.root.position.clone().setY(0.1), COL.dirt, 1, 2, true);
+  },
+  chooseAttack(e, ctx) {
+    const d = e.data;
+    d.turn++;
+    if (e.burrowed) return thornErupt;
+    if (ctx.battle() >= 2 && !e.rageNow && d.turn - d.lastDig >= DIG_EVERY && roll(ctx) < DIG_CHANCE) {
+      d.lastDig = d.turn;
+      return thornBurrow;
+    }
+    return null; // the weighted pick of the rest
   },
   attacks: [
     {
@@ -243,6 +477,8 @@ const thornling = {
         settle(e);
       },
     },
+    thornBurrow,
+    thornErupt,
   ],
 };
 
@@ -251,10 +487,102 @@ const thornling = {
 // anim fly · frames: rise, dive, pull, rake_0/1, hurt   (anchored at the body's centre: it hovers)
 // =================================================================================================
 const OWL_Y = 1.9;
+const SCREECH_CHANCE = 0.22, CALL_CHANCE = 0.2;
+
+const owlScreech = {
+  id: 'screech', name: 'Screech', weight: 0, ranged: true, // only picked by chooseAttack
+  // climbs, fluffs up and SCREECHES: rings of sound roll over the ground to Miro. Dodge them; a guard takes the blow
+  // but not the noise: caught (hit or blocked), he is blinded for 2 turns (strike { blind }: no timing rings, src/battle.js
+  // HERO STATUS; once per monster a battle).
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    sp.show('rise');
+    await anim(ctx, 0.5, (k) => {
+      e.body.position.y = lerp(OWL_Y, OWL_Y + 0.6, ease.out(k));
+      squash(e, 1 + 0.1 * ease.out(k));
+    });
+    ctx.hint('A screech! It blinds!');
+    sp.show('pull');
+    await ctx.hang(0.1, 0.4);
+    ctx.sfx('screech');
+    const from = e.root.position.clone().setY(0.05), to = underHero(ctx).setY(0.05);
+    const dur = 0.55;
+    ctx.cue(chest(ctx), dur);
+    let next = 0;
+    await anim(ctx, dur, (k) => {
+      e.body.position.x = Math.sin(k * 80) * 0.04; // shaking with it
+      if (k >= next) {
+        next = k + 0.16;
+        ctx.fx.ring(from.clone().lerp(to, k), 0.5 + 0.9 * k, 0xd8c8ff, 0.3);
+      }
+    });
+    e.body.position.x = 0;
+    const res = await ctx.strike({ damage: Math.max(1, e.atk - 2), dodge: 1.2, block: 1, blind: true, label: 'Screech' });
+    ctx.fx.burst(chest(ctx, 1.4), res === 'hit' || res === 'block' ? COL.feather : COL.dust, 8, 3);
+    sp.play('fly');
+    const y0 = e.body.position.y;
+    await anim(ctx, 0.35, (k) => { e.body.position.y = lerp(y0, OWL_Y, ease.out(k)); squash(e, lerp(1.1, 1, k)); });
+    settle(e);
+    e.body.position.y = OWL_Y;
+  },
+};
+
+const owlLeech = {
+  id: 'leechBite', name: 'Leech Bite', weight: 1.2, minBattle: 2,
+  // glides in low, hangs with its beak open for an uneven beat, then bites: BLOCK it. What it takes from Miro it drinks
+  // (strike { leech }: it heals that much, a green +N).
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    const f = e.data.night ? 0.82 : 1;
+    ctx.hint('BLOCK!');
+    sp.play('fly');
+    await rootTo(ctx, front(ctx, 1.2), 0.55 * f, ease.inOut, (k) => { e.body.position.y = lerp(OWL_Y, 1.4, ease.inOut(k)); });
+    sp.show('rake_0');
+    await ctx.hang(0.1, 0.45);
+    const wind = 0.5 * f;
+    ctx.cue(chest(ctx), wind);
+    await anim(ctx, wind - 0.1, (k) => { e.body.position.z = -0.3 * ease.out(k); });
+    sp.show('rake_1');
+    await anim(ctx, 0.1, (k) => { e.body.position.z = lerp(-0.3, 0.5, k); });
+    const res = await ctx.strike({ damage: e.atk, dodge: 0.9, block: 1.2, leech: true, label: 'Leech Bite' });
+    ctx.sfx('bite');
+    if (res === 'hit') ctx.hint('It drinks your strength!');
+    if (res === 'parry') { e.body.position.z = 0; sp.show('hurt'); await recoil(ctx); }
+    sp.play('fly');
+    const y0 = e.body.position.y, z0 = e.body.position.z;
+    await anim(ctx, 0.25, (k) => { e.body.position.y = lerp(y0, OWL_Y, k); e.body.position.z = z0 * (1 - k); });
+    await rootTo(ctx, e.home, 0.55 * f, ease.inOut);
+  },
+};
+
+const owlCall = {
+  id: 'callOfTheNight', name: 'Call of the Night', weight: 0, ranged: true, // only picked by chooseAttack
+  // rises and hoots into the dark: another Nightwing flies in (SUMMONS; from battle 3, once a battle). No blow this turn.
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    ctx.hint('Another Nightwing is coming! Get ready!');
+    sp.show('rise');
+    ctx.sfx('call');
+    await anim(ctx, 0.5, (k) => { e.body.position.y = lerp(OWL_Y, OWL_Y + 0.5, ease.out(k)); });
+    ctx.sfx('screech', { gain: 0.5 });
+    sp.show('pull');
+    await anim(ctx, 0.7, (k) => {
+      squash(e, 1 + 0.12 * Math.sin(k * PI));
+      e.body.position.x = Math.sin(k * 50) * 0.02;
+    });
+    settle(e);
+    e.body.position.y = OWL_Y + 0.5;
+    sp.play('fly');
+    const p = ctx.callIn('nightwing');
+    await anim(ctx, 0.35, (k) => { e.body.position.y = lerp(OWL_Y + 0.5, OWL_Y, ease.out(k)); });
+    await p;
+  },
+};
+
 const nightwing = {
   entrance: 'fly',
   name: 'Nightwing', hp: 8, atk: 3, radius: 0.75, height: 3.0, boss: false, fast: true, // DISTANCE (bow): dashes all the way in and attacks in the same turn
-  sfx: { charge: 'flap', bounce: 'flap', shoot: 'whoosh' }, // its own voice (see enemySfx in battle.js)
+  sfx: { charge: 'flap', bounce: 'flap', shoot: 'whoosh', screech: 'alert', bite: 'bite', call: 'flap' }, // its own voice (see enemySfx in battle.js)
   build(e) {
     spriteEnemy(e, SHEET, 'nightwing', { burst: 0x6a58b0 }).play('fly');
     e.body.position.y = OWL_Y;
@@ -267,6 +595,18 @@ const nightwing = {
     sp.rot = 0;
     e.body.position.set(0, OWL_Y + Math.sin(e.t * 2.4) * 0.14, 0);
     e.body.scale.set(1, 1, 1);
+  },
+  chooseAttack(e, ctx) {
+    // Call of the Night (once a battle, from the 3rd fight), Screech (once it has blinded him it stops), never on its
+    // LOW-HP RAGE turn (that one is a blow) and never two screeches running
+    const d = e.data, f = ctx.fight(), b = ctx.battle();
+    if (b >= 3 && !e.rageNow && !f.owlCalled && !e.summoned && ctx.canCall('nightwing') && roll(ctx) < CALL_CHANCE) {
+      f.owlCalled = true;
+      return owlCall;
+    }
+    if (b >= 2 && !e.rageNow && !e.blinded && d.last !== owlScreech && roll(ctx) < SCREECH_CHANCE) d.last = owlScreech;
+    else d.last = pick(ctx, nightwing.attacks);
+    return d.last;
   },
   attacks: [
     {
@@ -341,6 +681,9 @@ const nightwing = {
         await rootTo(ctx, e.home, 0.55 * f, ease.inOut);
       },
     },
+    owlLeech,
+    owlScreech,
+    owlCall,
   ],
 };
 
@@ -440,11 +783,108 @@ const stumpSlam = {
   },
 };
 
+// ACORN TOSS: it lobs an acorn to an ally, who wears it as a little shell: +1 armour for the rest of the fight (once
+// per monster; e.acorn shows it in the monster's close-up, the armour line counts it).
+// The acorn is the Acorn relic's own pixel icon (public/ui/icons.png, cell 6,10), as a billboard.
+const ACORN_CHANCE = 0.25, SPROUT_CHANCE = 0.25;
+let acornTex = null;
+function acornSprite() {
+  if (!acornTex) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 16;
+    acornTex = new THREE.CanvasTexture(c);
+    acornTex.magFilter = acornTex.minFilter = THREE.NearestFilter;
+    acornTex.colorSpace = THREE.SRGBColorSpace;
+    const img = new Image();
+    img.onload = () => { c.getContext('2d').drawImage(img, 6 * 16, 10 * 16, 16, 16, 0, 0, 16, 16); acornTex.needsUpdate = true; };
+    img.src = import.meta.env.BASE_URL + 'ui/icons.png';
+  }
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: acornTex, transparent: true, alphaTest: 0.5 }));
+  s.scale.setScalar(0.7);
+  return s;
+}
+if (typeof document !== 'undefined') acornSprite().material.dispose(); // load the icon early
+/** who gets the acorn: the most hurt ally without one (never a boss, nor another bark-armoured Stumpkin) */
+const acornFor = (ctx) => ctx.enemies().filter((o) => o !== ctx.e && o.typeId !== 'stumpkin' && !o.decoy && !o.boss && !o.burrowed && !o.acorn)
+  .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0] || null;
+
+const stumpAcorn = {
+  id: 'acornToss', name: 'Acorn Toss', weight: 0, ranged: true, // only picked by chooseAttack
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    const ally = acornFor(ctx);
+    if (!ally) { await stumpSnare.run(ctx); return; }
+    sp.show('snare_0');
+    await anim(ctx, 0.45, (k) => squash(e, 1 - 0.08 * Math.sin(k * PI)));
+    ctx.sfx('acorn');
+    sp.show('idle_1');
+    const nut = acornSprite();
+    const from = e.root.position.clone().setY(e.height * 0.85);
+    const to = ally.root.position.clone().setY(Math.max(ally.height * 0.45, ally.body.position.y));
+    ctx.scene.add(nut);
+    await anim(ctx, 0.65, (k) => {
+      nut.position.lerpVectors(from, to, k);
+      nut.position.y += Math.sin(k * PI) * 1.8;
+      nut.material.rotation = k * 9;
+    });
+    ctx.scene.remove(nut);
+    nut.material.dispose();
+    if (ally.alive) {
+      ally.armor += 1;
+      ally.acorn = true;
+      ally.jolt = 0.15;
+      ctx.sfx('shell');
+      ctx.hint('An acorn shell!');
+      ctx.fx.ring(ally.root.position, ally.radius * 1.6, 0xd8a050, 0.45);
+      ctx.fx.burst(to, COL.bark, 12, 3);
+      ctx.fx.damageNumber(ally.root.position, ally.height + 0.9, t('acorn.up'), 'shiny');
+    }
+    await anim(ctx, 0.3);
+    settle(e);
+  },
+};
+
+const stumpSprout = {
+  id: 'sprout', name: 'Sprout', weight: 0, ranged: true, // only picked by chooseAttack
+  // both hands go into the ground, its eyes glow, and a Thornling digs its way up beside it (SUMMONS: once per
+  // Stumpkin a battle, from the zone's 2nd fight). No blow this turn.
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    ctx.hint('A Thornling sprouts!');
+    sp.show('snare_0');
+    ctx.sfx('charge');
+    await anim(ctx, 0.5, (k) => squash(e, 1 + 0.05 * Math.sin(k * PI * 2)));
+    sp.show('snare_1');
+    ctx.shake(0.12);
+    ctx.sfx('sprout');
+    ctx.fx.burst(e.root.position.clone().setY(0.3), COL.root, 10, 3);
+    await ctx.callIn('thornling');
+    sp.show('idle_1');
+    await anim(ctx, 0.2);
+    settle(e);
+  },
+};
+
+// REGROW (def.afterTurn, a passive: 'regrow'): after each of its turns in which nothing hit it (e.hitSince, set by
+// damageEnemy in src/battle.js), it heals REGROW HP. Leaving it alone lets it grow back.
+const REGROW = 2;
+
 const stumpkin = {
   entrance: 'dig',
   name: 'Stumpkin', hp: 16, atk: 3, radius: 1.0, height: 2.8, boss: false, armor: 2,
-  sfx: { charge: 'creak', slam: 'thud' }, // its own voice (see enemySfx in battle.js)
+  sfx: { charge: 'creak', slam: 'thud', regrow: 'grow', acorn: 'whoosh', shell: 'rock', sprout: 'crackle' }, // its own voice (see enemySfx in battle.js)
   stepUp: true, // ENEMY PASSIVES: the armoured stump covers a hurt friend
+  passives: ['regrow'], // ENEMY PASSIVES: and grows back when left alone
+  async afterTurn(e, ctx) {
+    const fresh = !e.hitSince;
+    e.hitSince = false;
+    if (!fresh || e.hp >= e.maxHp) return;
+    ctx.sfx('regrow');
+    ctx.fx.ring(e.root.position, e.radius * 1.5, 0x7dffa0, 0.45);
+    ctx.fx.burst(e.root.position.clone().setY(e.height * 0.5), COL.root, 12, 2.5);
+    ctx.healEnemy(e, Math.min(REGROW, e.maxHp - e.hp));
+    await ctx.wait(0.4);
+  },
   build(e) {
     const d = e.data;
     spriteEnemy(e, SHEET, 'stumpkin', { burst: 0x8a5a3a }).play('idle');
@@ -464,15 +904,21 @@ const stumpkin = {
     }
   },
   chooseAttack(e, ctx) {
-    const d = e.data;
+    const d = e.data, b = ctx.battle();
     d.turn++;
     if (d.turn >= 2 && d.turn - d.lastCharge >= 3 && ctx.rand(0, 1) < 0.5) {
       d.lastCharge = d.turn;
       return stumpSlam;
     }
-    return stumpSnare;
+    // Sprout (once per Stumpkin a battle) and Acorn Toss (never twice running) mix in from the 2nd fight
+    if (b >= SUMMON_FROM && d.turn >= 2 && !d.sprouted && !e.rageNow && ctx.canCall('thornling') && roll(ctx) < SPROUT_CHANCE) {
+      d.sprouted = true;
+      return stumpSprout;
+    }
+    d.last = b >= 2 && !e.rageNow && d.last !== stumpAcorn && acornFor(ctx) && roll(ctx) < ACORN_CHANCE ? stumpAcorn : stumpSnare;
+    return d.last;
   },
-  attacks: [stumpSnare, stumpSlam],
+  attacks: [stumpSnare, stumpSlam, stumpAcorn, stumpSprout],
 };
 
 // =================================================================================================
@@ -556,10 +1002,94 @@ const wispPop = {
   },
 };
 
+// LANTERN LINK (ctx.link): two Wisps tie themselves together with a thread of light; every blow on either is split
+// between the two (damageEnemy in src/battle.js) until one of them goes out.
+// WILL-O'-LURE (ctx.swap + ctx.lure): it trades places with an ally (not another Wisp); Miro's next single blow aimed
+// at it lands on that ally instead (once, until its next turn).
+// KINDLE (SUMMONS): at night, once a battle, it splits off a spark that flares up into a new Wisp.
+const LINK_CHANCE = 0.5, LURE_CHANCE = 0.3, KINDLE_CHANCE = 0.3;
+/** a Wisp it could link with: another one, neither linked yet */
+const linkMate = (ctx) => (ctx.e.linkedTo?.alive ? null
+  : ctx.enemies().find((o) => o !== ctx.e && o.typeId === 'wisp' && !o.decoy && !o.linkedTo?.alive) || null);
+/** an ally it could swap with: anyone but a Wisp or a boss, standing in plain sight */
+function lureAlly(ctx) {
+  const list = ctx.enemies().filter((o) => o !== ctx.e && o.typeId !== 'wisp' && !o.decoy && !o.boss && !o.burrowed && !o.hiding && !o.entering);
+  return list.length ? list[Math.floor(ctx.rand(0, list.length - 0.001))] : null;
+}
+
+const wispLink = {
+  id: 'lanternLink', name: 'Lantern Link', weight: 0, ranged: true, // only picked by chooseAttack
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    const mate = linkMate(ctx);
+    if (!mate) { await wispFlicker.run(ctx); return; }
+    ctx.hint('The wisps link up! Hits are shared');
+    ctx.sfx('link');
+    sp.show('idle_2');
+    await anim(ctx, 0.5, (k) => { sp.scale = 1 + 0.25 * Math.sin(k * PI); });
+    sp.scale = 1;
+    const p = new THREE.Vector3();
+    for (const o of [e, mate]) {
+      o.body.getWorldPosition(p);
+      ctx.fx.burst(p.clone(), COL.wisp, 12, 3);
+      ctx.fx.ring(o.root.position, 1.0, 0x9fe0ff, 0.45);
+    }
+    ctx.link(mate);
+    await anim(ctx, 0.45);
+    sp.play('idle');
+  },
+};
+
+const wispLure = {
+  id: 'lure', name: "Will-o'-Lure", weight: 0, ranged: true, // only picked by chooseAttack
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    const ally = lureAlly(ctx);
+    if (!ally) { await wispFlicker.run(ctx); return; }
+    ctx.sfx('lure');
+    sp.show('idle_2');
+    await anim(ctx, 0.35, (k) => { sp.scale = 1 + 0.15 * Math.sin(k * PI * 3); });
+    sp.scale = 1;
+    const p = new THREE.Vector3();
+    e.body.getWorldPosition(p);
+    ctx.fx.burst(p.clone(), COL.wisp, 10, 3);
+    const swapped = await ctx.swap(ally);
+    if (swapped) {
+      ctx.lure(ally);
+      ctx.hint('The wisp swapped places!');
+      e.body.getWorldPosition(p);
+      ctx.fx.burst(p.clone(), COL.wisp, 10, 3);
+      ctx.fx.ring(ally.root.position, ally.radius * 1.5, 0x9fe0ff, 0.4);
+    }
+    await anim(ctx, 0.3);
+    sp.play('idle');
+  },
+};
+
+const wispKindle = {
+  id: 'kindle', name: 'Kindle', weight: 0, ranged: true, // only picked by chooseAttack (at night)
+  async run(ctx) {
+    const e = ctx.e, sp = e.sprite;
+    ctx.hint('The wisp lights a new wisp!');
+    ctx.sfx('charge');
+    sp.show('idle_2');
+    await anim(ctx, 0.6, (k) => { sp.scale = 1 + 0.35 * ease.in(k) + 0.06 * Math.sin(k * 40); });
+    ctx.sfx('kindle');
+    const from = new THREE.Vector3();
+    e.body.getWorldPosition(from);
+    ctx.fx.burst(from.clone(), COL.wisp, 16, 4);
+    const born = ctx.callIn('wisp', { from });
+    await anim(ctx, 0.3, (k) => { sp.scale = lerp(1.35, 1, ease.out(k)); });
+    sp.scale = 1;
+    sp.play('idle');
+    await born;
+  },
+};
+
 const wisp = {
   entrance: 'fly',
   name: 'Wisp', hp: 6, atk: 2, radius: 0.5, height: 2.3, boss: false, elusive: true,
-  sfx: { charge: 'magic', bounce: 'magic', miss: 'poof' }, // its own voice (see enemySfx in battle.js)
+  sfx: { charge: 'magic', bounce: 'magic', miss: 'poof', link: 'chill', lure: 'magic', kindle: 'crackle' }, // its own voice (see enemySfx in battle.js)
   build(e) {
     spriteEnemy(e, SHEET, 'wisp', { burst: 0x6ab8ff }).play('idle');
     e.body.position.y = WISP_Y;
@@ -573,10 +1103,19 @@ const wisp = {
     e.body.position.set(Math.sin(e.t * 1.3) * 0.12, WISP_Y + Math.sin(e.t * 2.6) * 0.12, 0);
     e.body.scale.set(1, 1, 1);
   },
-  chooseAttack(e) {
-    return e.hp <= e.maxHp * 0.5 ? wispPop : wispFlicker;
+  chooseAttack(e, ctx) {
+    e.lureTo = null; // last turn's lure is over
+    if (e.hp <= e.maxHp * 0.5) return wispPop;
+    const d = e.data, f = ctx.fight(), b = ctx.battle();
+    if (b >= SUMMON_FROM && isNight() && !f.kindled && !e.rageNow && ctx.canCall('wisp') && roll(ctx) < KINDLE_CHANCE) {
+      f.kindled = true;
+      return wispKindle;
+    }
+    if (b >= 2 && !e.rageNow && linkMate(ctx) && roll(ctx) < LINK_CHANCE) return wispLink;
+    d.last = b >= 2 && !e.rageNow && d.last !== wispLure && lureAlly(ctx) && roll(ctx) < LURE_CHANCE ? wispLure : wispFlicker;
+    return d.last;
   },
-  attacks: [wispFlicker, wispPop],
+  attacks: [wispFlicker, wispPop, wispLink, wispLure, wispKindle],
 };
 
 // =================================================================================================
@@ -1403,5 +1942,5 @@ export default {
   battles: 4, // + the boss (battle 5)
   groups: GROUPS,
   boss: 'warden',
-  enemies: { puffcap, thornling, nightwing, stumpkin, wisp, warden },
+  enemies: { puffcap, puffcapSmall, thornling, nightwing, stumpkin, wisp, warden },
 };

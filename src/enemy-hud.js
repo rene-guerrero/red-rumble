@@ -18,7 +18,9 @@ const ICON = { warn: [3, 5], block: [5, 1], feet: [6, 3], vamp: [6, 2], fire: [1
   // hidden behind an ally, Sugar Rush (src/battle.js HIDE, Buzzlet)
   lock: [1, 5], swift: [2, 23],
   // Miro's support moves on it: Intimidate, Sand Toss (src/battle.js SUPPORT)
-  skull: [4, 6], cloak: [7, 11] };
+  skull: [4, 6], cloak: [7, 11],
+  // the Forest's monsters (src/zones/forest.js): Regrow, Spore Burst, Lantern Link, Will-o'-Lure
+  heal: [5, 2], poison: [4, 12], 'relic-lantern': [1, 11], 'mirage-step': [5, 11] };
 const PUSH = 0.45;          // world units toward the camera from the head point
 const RENDER_ORDER = 1000;  // after every opaque and transparent scene object
 
